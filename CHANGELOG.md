@@ -7,6 +7,41 @@
 
 ## [未发布]
 
+### ✨ 新增：单节点文件 KV `FileKvStore`（补齐 F6 计划中的文件型实现）
+
+- 新类型 `cactor_platform.kv.FileKvStore`：`KvStore` 的文件持久化实现，补齐 F6 计划中的
+  "单节点文件 + 租约" 形态（原计划名 SqliteKvStore；不引入 SQLite 依赖，语义等价）；
+- 每个 key 对应 `FileDurableStateStore` 的一条记录，复用其"临时文件 + 原子 rename"与修订号 CAS；
+  进程内并发由互斥锁串行化，删除留下墓碑、修订号不回退，删除后可继续写入；
+- 新增 `FileKvStore(basePath, lease)` 构造器：写入经 `FencedDurableStateStore` +
+  `FileFencingTokenStore` 校验 fencing token，未持有租约抛 `LeaseNotHeldException`、
+  被新持有者取代的旧 token 抛 `StaleFencingTokenException`；读不受租约约束；
+- 不经租约的跨进程同时写入会因修订号冲突抛 `DurableStateConflictException`；
+- `incr` 在当前值上按修订号 CAS 累加，单进程并发下结果精确；
+- 用例 `FileKvStoreTest` 3/3（往返/列举/删除/重开持久化/墓碑后重写、8 线程并发 incr、
+  租约释放后拒绝写入且新持有者可继续写）。
+
+### ✨ 新增：版本化 socket 协议平台门面 `cactor_platform.protocol`（F5）
+
+- 新包 `cactor_platform.protocol`：不复制编解码逻辑，只把平台使用方需要的协议类型收进一个稳定命名空间
+  （重导出 `WireProtocol`、`PeerWireProfile`、`GoAwayReason`/`GoAwayInfo`、
+  `LeaseLostReason`/`LeaseLostException`、`OfferResult`/`AskBackpressuredException`）；
+- 新类型 `ProtocolCapabilities(profile)`：从握手协商结果读 `shortTypeIds / compression / chunking /
+  maxFrameBytes / goAwayWithReason / backpressureMetadata`，并保留 `rawCapabilities` 原始能力位
+  （未知位不被丢弃）；旧对端（未宣告能力）一律按保守值 `false`、`maxFrameBytes=0` 处理，
+  与 remote 层策略一致；`summary()` 供日志/管理端点使用；
+- 用例 `ProtocolCapabilitiesTest` 3/3（已协商对端的能力快照、旧对端保守降级与类型重导出、
+  更高版本对端的未知能力位在 `rawCapabilities` 与摘要中保留）。
+
+### ✨ 新增：`SleepableActor` 睡醒资源重挂载钩子（F1 延伸）
+
+- 新增 `SleepableActor.detachResources()`（`state()` 之后、实例停止之前）与
+  `reattachResources()`（`restore()` 之后、首条用户消息之前；仅从睡眠恢复时调用），
+  供沙箱句柄、连接、文件描述符等不可序列化资源跨睡眠重建（对标 Rivet "actor 睡醒后工具仍可用"）；
+- 两者默认空实现，既有 `SleepableActor` 子类无需改动；
+- 用例 `SleepableTest.wakeReattachesExternalResources`：睡前 detach、睡后实例消失、
+  醒后 reattach 且触发消息处理时资源已可用（`SleepableTest` 4/4）。
+
 ### ✨ 新增：会话级事件存储隔离 ScopedEventStore（对标"每 actor 一个库"）
 
 - 新类型 `cactor_platform.session.ScopedEventStore(inner, scope)`：给 persistenceId / actorId 加

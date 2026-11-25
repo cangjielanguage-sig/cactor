@@ -257,6 +257,16 @@ cactor_platform.kv :: DDataKvStore.public func keys(): Array<String>
 cactor_platform.kv :: DDataKvStore.public func list(prefix: String): Array<String>
 cactor_platform.kv :: DDataKvStore.public func put(key: String, value: String): Unit
 cactor_platform.kv :: DDataKvStore.public init(replicator: Replicator, namespace!: String = "")
+cactor_platform.kv :: FileKvStore.public func delete(key: String): Bool
+cactor_platform.kv :: FileKvStore.public func get(key: String): Option<String>
+cactor_platform.kv :: FileKvStore.public func getMajority(key: String, timeout!: Duration): Option<String>
+cactor_platform.kv :: FileKvStore.public func incr(key: String, delta: Int64): Int64
+cactor_platform.kv :: FileKvStore.public func keys(): Array<String>
+cactor_platform.kv :: FileKvStore.public func list(prefix: String): Array<String>
+cactor_platform.kv :: FileKvStore.public func put(key: String, value: String): Unit
+cactor_platform.kv :: FileKvStore.public init(basePath: String)
+cactor_platform.kv :: FileKvStore.public init(basePath: String, lease: Lease)
+cactor_platform.kv :: FileKvStore.public init(store: DurableStateStore)
 cactor_platform.kv :: KvReadConsistencyException.public init(message: String)
 cactor_platform.kv :: KvStore.func delete(key: String): Bool
 cactor_platform.kv :: KvStore.func get(key: String): Option<String>
@@ -274,6 +284,7 @@ cactor_platform.kv :: MemoryKvStore.public func list(prefix: String): Array<Stri
 cactor_platform.kv :: MemoryKvStore.public func put(key: String, value: String): Unit
 cactor_platform.kv :: MemoryKvStore.public init()
 cactor_platform.kv :: public class DDataKvStore <: KvStore
+cactor_platform.kv :: public class FileKvStore <: KvStore
 cactor_platform.kv :: public class KvReadConsistencyException <: Exception
 cactor_platform.kv :: public class MemoryKvStore <: KvStore
 cactor_platform.kv :: public interface KvStore
@@ -305,6 +316,8 @@ cactor_platform.lifecycle :: SleepableActor.public func restore(state: String): 
 cactor_platform.lifecycle :: SleepableActor.public func state(): String
 cactor_platform.lifecycle :: SleepableActor.public init()
 cactor_platform.lifecycle :: SleepableActor.public init(restored: Option<String>)
+cactor_platform.lifecycle :: SleepableActor.public open func detachResources(): Unit
+cactor_platform.lifecycle :: SleepableActor.public open func reattachResources(): Unit
 cactor_platform.lifecycle :: SleepableHandle.public func pathString(): String
 cactor_platform.lifecycle :: SleepableHandle.public func sleep(): Unit
 cactor_platform.lifecycle :: SleepableHandle.public func tell(message: Message): Unit
@@ -484,6 +497,19 @@ cactor_platform.party :: public class PartySummary
 cactor_platform.party :: public struct PartyAdminOutcome
 cactor_platform.party :: public struct PartyInviteOutcome
 cactor_platform.party :: public struct PartyJoinOutcome
+cactor_platform.protocol :: ProtocolCapabilities.public func summary(): String
+cactor_platform.protocol :: ProtocolCapabilities.public func toString(): String
+cactor_platform.protocol :: ProtocolCapabilities.public init(profile: PeerWireProfile)
+cactor_platform.protocol :: ProtocolCapabilities.public let backpressureMetadata: Bool
+cactor_platform.protocol :: ProtocolCapabilities.public let chunking: Bool
+cactor_platform.protocol :: ProtocolCapabilities.public let compression: Bool
+cactor_platform.protocol :: ProtocolCapabilities.public let goAwayWithReason: Bool
+cactor_platform.protocol :: ProtocolCapabilities.public let maxFrameBytes: Int64
+cactor_platform.protocol :: ProtocolCapabilities.public let negotiated: Bool
+cactor_platform.protocol :: ProtocolCapabilities.public let protocolVersion: Int64
+cactor_platform.protocol :: ProtocolCapabilities.public let rawCapabilities: UInt64
+cactor_platform.protocol :: ProtocolCapabilities.public let shortTypeIds: Bool
+cactor_platform.protocol :: public struct ProtocolCapabilities <: ToString
 cactor_platform.session :: ScopedEventStore.public func append(persistenceId: String, events: Array<Event>, expectedSeq: Int64): Int64
 cactor_platform.session :: ScopedEventStore.public func close(): Unit
 cactor_platform.session :: ScopedEventStore.public func deleteEvents(actorId: String): Unit

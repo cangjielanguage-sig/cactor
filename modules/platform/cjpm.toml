@@ -9,12 +9,14 @@ output-type = "static"
 
 # 平台层（L6）：只提供通用原语，不被任何库模块反向依赖。
 # 依赖 cluster 的分片/接收者；ClusterSharding 的公开 API 需要门面 CActorSystem，故直接依赖 cactor。
+# 依赖 patterns：protocol 门面重导出 OfferResult/AskBackpressuredException（背压容量）。
 [dependencies]
 cactor_foundation = { path = "../foundation" }
 cactor_core = { path = "../core" }
 cactor_runtime = { path = "../runtime" }
 cactor_remote = { path = "../remote" }
 cactor_persistence = { path = "../persistence" }
+cactor_patterns = { path = "../patterns" }
 cactor_streams = { path = "../streams" }
 cactor_cluster = { path = "../cluster" }
 cactor = { path = "../cactor" }

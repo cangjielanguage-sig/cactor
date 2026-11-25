@@ -58,6 +58,69 @@ class CountSession <: SleepableActor {
     }
 }
 
+/** 带外部资源（用 attached 模拟沙箱句柄）的会话：睡前 detach、醒后 reattach */
+class SandboxSession <: SleepableActor {
+    let attached: AtomicBool
+    let detaches: AtomicInt64
+    let reattaches: AtomicInt64
+    let attachedSeen: AtomicInt64
+    let observed: AtomicInt64
+    var count: Int64 = 0
+
+    init(restored: Option<String>, attached: AtomicBool, detaches: AtomicInt64, reattaches: AtomicInt64,
+        attachedSeen: AtomicInt64, observed: AtomicInt64) {
+        super(restored)
+        this.attached = attached
+        this.detaches = detaches
+        this.reattaches = reattaches
+        this.attachedSeen = attachedSeen
+        this.observed = observed
+        match (restored) {
+            case Some(s) => count = Int64.parse(s)
+            case None => count = 0
+        }
+    }
+
+    public prop name: String {
+        get() { "sandbox-session" }
+    }
+
+    public prop description: String {
+        get() { "sleepable sandbox session" }
+    }
+
+    public func state(): String {
+        count.toString()
+    }
+
+    public func restore(state: String): Unit {
+        count = Int64.parse(state)
+    }
+
+    public override func detachResources(): Unit {
+        detaches.fetchAdd(1)
+        attached.store(false)
+    }
+
+    public override func reattachResources(): Unit {
+        reattaches.fetchAdd(1)
+        attached.store(true)
+    }
+
+    public func onMessage(message: Message, context: ActorContext): MessageResult {
+        match (message) {
+            case _: StringMessage =>
+                if (attached.load()) {
+                    attachedSeen.fetchAdd(1)
+                }
+                count++
+                observed.store(count)
+                MessageResult.Handled
+            case _ => MessageResult.Unhandled
+        }
+    }
+}
+
 @Test
 public class SleepableTest {
     @TestCase
@@ -132,6 +195,43 @@ public class SleepableTest {
             // 唤醒后状态继续
             handle.tell(StringMessage("y"))
             @Expect(awaitCondition(Duration.second * 10, { => observed.load() == 2 }), true)
+        } finally {
+            registry.stop()
+            system.terminate()
+        }
+    }
+
+    /** F1 延伸：睡时释放外部资源、醒后重新挂载（对标 Rivet "睡醒后工具仍可用"） */
+    @TestCase
+    public func wakeReattachesExternalResources(): Unit {
+        let system = CActorSystemFactory.create("sleep-reattach")
+        let registry = SleepRegistry(system, "reattach")
+        try {
+            let baseline = system.actorBudgetUsage().liveActors
+            let attached = AtomicBool(false)
+            let detaches = AtomicInt64(0)
+            let reattaches = AtomicInt64(0)
+            let attachedSeen = AtomicInt64(0)
+            let observed = AtomicInt64(0)
+            let handle = registry.handle("s1", { restored =>
+                SandboxSession(restored, attached, detaches, reattaches, attachedSeen, observed)
+            })
+            handle.tell(StringMessage("a"))
+            @Expect(awaitCondition(Duration.second * 10, { => observed.load() == 1 }), true)
+            // 首次创建不调用 reattach（首次挂载由 factory 负责）
+            @Expect(reattaches.load(), 0)
+
+            handle.sleep()
+            @Expect(awaitCondition(Duration.second * 10, { => detaches.load() == 1 }), true)
+            @Expect(awaitCondition(Duration.second * 10, { => system.actorBudgetUsage().liveActors == baseline }), true)
+            @Expect(attached.load(), false)
+
+            // 唤醒：restore 之后、首条消息之前重新挂载，消息处理时资源已可用
+            handle.tell(StringMessage("b"))
+            @Expect(awaitCondition(Duration.second * 10, { => observed.load() == 2 }), true)
+            @Expect(reattaches.load(), 1)
+            @Expect(attachedSeen.load(), 1)
+            @Expect(attached.load(), true)
         } finally {
             registry.stop()
             system.terminate()

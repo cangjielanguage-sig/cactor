@@ -59,12 +59,30 @@ public abstract class SleepableActor <: Actor {
     /** 子类的消息处理（平台控制消息已被基类截获） */
     public func onMessage(message: Message, context: ActorContext): MessageResult
 
+    /**
+     * 睡前释放不可序列化的外部资源（沙箱句柄、连接、文件描述符等）。
+     *
+     * 调用时机：`state()` 之后、Actor 停止之前，在 Actor 线程上。默认空实现。
+     * 抛异常会中止本次睡眠（状态不会落盘），由监督策略处理——宁可保持实例存活，也不要
+     * "资源没释放却以为已经睡了"。
+     */
+    public open func detachResources(): Unit {}
+
+    /**
+     * 醒后重新挂载外部资源（对标 Rivet "actor 睡醒后工具仍可用"）。
+     *
+     * 调用时机：`restore()` 之后、第一条用户消息之前，在 Actor 线程上；只在**从睡眠恢复**时调用，
+     * 首次创建不调用（首次挂载由子类构造/工厂负责）。默认空实现。
+     */
+    public open func reattachResources(): Unit {}
+
     public func preStart(): Unit {
         match (restoredState) {
             case Some(s) =>
                 // 恢复后立即释放状态字符串：睡眠期间状态只应存在于存储里
                 restoredState = None<String>
                 restore(s)
+                reattachResources()
             case None => ()
         }
     }
@@ -72,7 +90,9 @@ public abstract class SleepableActor <: Actor {
     public func receive(message: Message, context: ActorContext): MessageResult {
         match (message) {
             case c: CaptureSleep =>
-                c.replyTo.tell(SleepStateMsg(c.replyKey, c.generation, state()))
+                let snapshot = state()
+                detachResources()
+                c.replyTo.tell(SleepStateMsg(c.replyKey, c.generation, snapshot))
                 MessageResult.Handled
             case _ => onMessage(message, context)
         }
