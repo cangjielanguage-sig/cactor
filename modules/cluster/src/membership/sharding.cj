@@ -31,6 +31,7 @@ import std.sync.*
 import std.time.*
 import std.collection.*
 import std.convert.*
+import std.sort.*
 import cactor.api.{CActorSystem}
 import cactor_core.actor.{Actor, ActorContext, ActorRef, Terminated, PoisonPill}
 import cactor_core.message.{Message, MessageResult, MessageSerializer, MessageCodec, MessageCodecRegistry}
@@ -2605,7 +2606,7 @@ public class ClusterSharding {
             let pending = ArrayList<String>(shared.pendingAcquireMembers)
             pending.sort()
             let blocked = ArrayList<String>(shared.unreachableAcquireMembers)
-            blocked.sort()
+            sort(blocked)
             AcquisitionHealth(shared.hostedShards, shared.acquiringShards, shared.slowAcquires,
                 shared.oldestAcquireMs, pending.toArray(), shared.acquireSlowWarnings, shared.leaseWaitingSince.size,
                 blocked.toArray())

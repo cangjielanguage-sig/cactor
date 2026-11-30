@@ -12,8 +12,9 @@
 > | 节点间 TLS 1.3 双向认证（mTLS，只信任配置的 CA，基于 stdx） | `RemoteTls.fromPemFiles(cert, key, ca)` + `RemotingSettings.withTls(tls)`；接口 `TransportSecurity` 在 `cactor_foundation` | `cactor_remote` |
 > | 按 actor 路径与操作授权的令牌（自定义 HMAC 格式，非 RFC 7519 JWT） | `ScopedToken`、`ScopedTokenCodec`、`TokenAuthorizer` / `ScopedTokenAuthorizer`、`AuthGate` | `cactor_platform.auth` |
 > | Edge 断线重连恢复令牌（HMAC 签名、带过期） | `EdgeRecoveryToken`、`EdgeTokenResult` | `cactor_platform.edge` |
+> | MCP HTTP 入口鉴权与请求体上限 | `McpServer(authGate:, maxBodyBytes:)`、`MCP_DEFAULT_MAX_BODY_BYTES` | `cactor_platform.mcp` |
 >
-> 共享密钥和 TLS 默认都不开启，可以叠加使用；TLS 配置示例见 `modules/remote/src/remote_tls.cj` 文件头，CI 用 `tools/cluster_demo.sh --tls` 验证。库不提供消息级签名/加密、RBAC、输入校验框架、限流器、安全审计或异常检测。平台 MCP HTTP 入口目前没有请求鉴权和请求体上限，加固前不要暴露到公网，见 [生产加固计划](../plan/20261130.md) P0-1。
+> 共享密钥和 TLS 默认都不开启，可以叠加使用；TLS 配置示例见 `modules/remote/src/remote_tls.cj` 文件头，CI 用 `tools/cluster_demo.sh --tls` 验证。库不提供消息级签名/加密、RBAC、输入校验框架、限流器、安全审计或异常检测。平台 MCP HTTP 入口：`McpServer(authGate: Some(gate))` 接入 `AuthGate` 后要求 `Authorization: Bearer <token>`（无票/坏票/过期 401，路径或 scope 不符 403）；请求体默认上限 4MB（`MCP_DEFAULT_MAX_BODY_BYTES`，超限 413）；未配置 authGate 时 `start` 拒绝绑定非回环地址，除非显式传 `allowUnauthenticatedNonLoopback: true`。进程内 `handle(path, body)` 不鉴权，只用于嵌入已鉴权的宿主。尚无限流，公网暴露请放在网关后面。
 
 ## 📋 安全概览
 

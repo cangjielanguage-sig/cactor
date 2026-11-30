@@ -239,6 +239,7 @@ class CallTimeoutRef<T> <: TypedActorRef<Any> {
     }
 
     public func equals(other: TypedActorRef<Any>): Bool {
-        refEq(this, other)
+        // 每次调用一个实例，路径里含调用名；只用于诊断，不参与路由
+        other.pathString() == pathString()
     }
 }

@@ -390,9 +390,11 @@ cactor_platform.mcp :: McpHttpResponse.public init(status: UInt16, body: String)
 cactor_platform.mcp :: McpHttpResponse.public let body: String
 cactor_platform.mcp :: McpHttpResponse.public let status: UInt16
 cactor_platform.mcp :: McpServer.public func handle(path: String, body: String): McpHttpResponse
+cactor_platform.mcp :: McpServer.public func handleRequest(path: String, body: String, authorization!: Option<String>= None): McpHttpResponse
 cactor_platform.mcp :: McpServer.public func mount(path: String, provider: McpToolProvider): McpServer
-cactor_platform.mcp :: McpServer.public func start(address!: String = "", port!: UInt16 = 0): RunningMcpServer
-cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30)
+cactor_platform.mcp :: McpServer.public func requiresAuth(): Bool
+cactor_platform.mcp :: McpServer.public func start(address!: String = "", port!: UInt16 = 0, allowUnauthenticatedNonLoopback!: Bool = false): RunningMcpServer
+cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate>= None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES)
 cactor_platform.mcp :: McpToolBusinessException.public init(detail: String)
 cactor_platform.mcp :: McpToolBusinessException.public let detail: String
 cactor_platform.mcp :: McpToolProvider.func call(name: String, argsJson: String, ctx: McpCallContext): TypedPromise<String>
@@ -408,6 +410,7 @@ cactor_platform.mcp :: public class McpServer
 cactor_platform.mcp :: public class McpToolBusinessException <: Exception
 cactor_platform.mcp :: public class RunningMcpServer
 cactor_platform.mcp :: public interface McpToolProvider
+cactor_platform.mcp :: public let MCP_DEFAULT_MAX_BODY_BYTES: Int64
 cactor_platform.mcp :: public let MCP_INTERNAL_ERROR: Int64
 cactor_platform.mcp :: public let MCP_INVALID_PARAMS: Int64
 cactor_platform.mcp :: public let MCP_INVALID_REQUEST: Int64

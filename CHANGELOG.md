@@ -7,6 +7,76 @@
 
 ## [未发布]
 
+### 🛡️ 生产加固（docs/plan/20261130.md G0 / G1）
+
+本轮修复了 2026-11-30 生产可用性评估中列出的全部 P0，以及四项 P1。每项都先写复现用例，确认在修复前失败后再修。
+全量测试从 1090 增加到 1120，全部通过。新增的公开 API 都是追加，并带默认参数，旧代码源码层面兼容。
+
+#### 🐛 修复
+
+- **停止排空丢消息（P0-5 / G0-4，`runtime/guardian/actor_cell.cj`）**：
+  - 原因：`mboxClose()` 是空函数，停止方和正在入队的发送方之间没有同步。发送方持锁读到 `TERM_BIT=0`、还没置提示位时，停止方已经排空完邮箱。这条消息因此既没有投递，也没有记入死信。
+  - 修复：`mboxClose()` 改为获取一次邮箱锁再释放，作为屏障。这样只在 Actor 终止时多一次加锁和解锁，tell 与 drain 的热路径不受影响。
+  - 证据：在锁内注入 200µs 抢占时，修复前 400 轮中有 7 轮各丢 1 条，修复后 800 轮没有丢失。
+  - 回归用例：`StopRaceTestSuite.testStopDrainStress`，不带注入，作为冒烟测试。
+- **有界邮箱 Block 策略停止时生产者被卡住（P1-5 / G1-4）**：Actor 停止时一次唤醒所有被阻塞的外部生产者，排空时归还 slot 计数。被阻塞的生产者最长等待时间从约 43–54ms 降到 25ms 以内。用例：`BackpressureTest.testBlockedProducersWokenOnStop`。
+- **远程把序列化失败当作连接失败重试（P0-3 / G0-3，`remote/remoting.cj`、`simple_remote.cj`）**：
+  - 修复后：编码或序列化失败的可靠消息立即放弃，计入 `serializationFailed` 并限速记日志。不重发，不等到 `giveUp`，也不隔离对端。连接失败仍保留原有的重试语义。
+  - 序号处理：在通道中途放弃一条消息时，不会留下序号缺口（缺口会让接收端永远缓存后续消息）。分两种情况：
+    - 队尾消息：直接收回它的序号。
+    - 其他位置：把剩余的未确认消息迁到新一代通道，从 1 重新编号。
+- **DurableStream 同 path 并发 append 丢写（P0-2 / G0-2，`platform/durable/durable_stream.cj`）**：
+  - 原因：每个句柄只锁自己，多个句柄同时写同一 path 时会互相覆盖。复现：8 个线程各写 50 条，修复前 400 条只剩 384 条，`nextOffset` 是 385 而不是 401。
+  - 修复：registry 按 path 哈希把请求分到 64 个条带锁上串行执行；`fork` 固定按 registry → 条带的顺序加锁。
+  - 边界：多个 registry 或多个进程共享同一存储时，这一层仍不保证串行。
+- **经典 `EventSourcedActor` 恢复不校验序号缺口（P1-3 / G0-5，`persistence/event_sourced_actor.cj`）**：
+  - 修复后与类型化引擎一致：从「快照序号 + 1」重放到最高序号，序号必须连续。中途跳号，或重放结束后最高序号仍大于最后应用的序号，都抛 `PersistenceException`。`postRestart` 时同样校验。
+  - 合法场景不受影响：`deleteTo` 只删到快照及之前时，正常恢复。
+  - 用例：`ClassicRecoveryGapTest`，7 例。
+
+#### ✨ 新增
+
+- **MCP HTTP 入口的鉴权、请求体上限和绑定保护（P0-1 / G0-1，`cactor_platform.mcp`）**：
+  - `McpServer(authGate!: Option<AuthGate> = None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES)`：
+    - 读取 `Authorization: Bearer <token>`。无票、坏票或过期返回 401，并带 `WWW-Authenticate`；路径或 scope 不符返回 403。
+    - 鉴权在读取请求体之前完成，被拒绝的请求不会调用 provider。
+  - 请求体默认上限 4MB，超过返回 413。`Content-Length` 超限时直接拒绝；没有声明长度时，最多读到 `max + 1` 字节就截止。
+  - `start(..., allowUnauthenticatedNonLoopback!: Bool = false)`：绑定非回环地址且没有 `authGate` 时拒绝启动。`tools/call` 相当于远程执行，所以默认不允许。
+  - 新增 `handleRequest(path, body, authorization!)` 和 `requiresAuth()`。进程内的 `handle(path, body)` 不变。
+  - 用例：`McpServerSecurityTest`，5 例，在真实 HTTP 上测试。
+- **调用方可以感知可靠发送是否被接受（P0-4 / G0-3，`cactor_remote`）**：
+  - `SimpleRemoteManager.tryTellReliable(target, message[, sender]): ReliableSendResult`，返回值取以下之一：`Accepted`、`ChannelLimitReached(n)`、`ChannelFull(n)`、`NodeBudgetExhausted(n)`、`SerializationFailed(reason)`。
+  - Unit 版本的 `tellReliable` 行为不变。文档注释写明：「按序、至少一次」只对 `Accepted` 的消息成立。
+  - `ReliableDeliveryStats.serializationFailed` 新增字段，init 新增命名参数 `serializationFailed!: Int64 = 0`。
+- **心跳超时引起的隔离可以恢复（P1-1 / G1-1，可选）**：
+  - `RemotingSettings.withHeartbeatQuarantine(duration)`，字段 `heartbeatQuarantineFor: Option<Duration>`，默认 `None`，即保持永久隔离。开启后，只有心跳超时引起的隔离会在到期后惰性解除，并允许同一 uid 重新握手。手动隔离、对端重启、`giveUp` 和集群移除这几种情况仍然永久隔离，并会覆盖尚未到期的心跳隔离。
+  - 新增 `SimpleRemoteManager.liftedQuarantineCount()`。
+  - 默认保持永久隔离的原因：此时监视方已经收到 `Terminated`，如果放同一实例回来，会破坏 DeathWatch 的保证。这一点与 Akka 一致。
+  - 用例：`HeartbeatQuarantineRecoveryTest`，4 例；`ReliableFailureSemanticsTest`，5 例。
+- **分片和单例移交卡住时可观测（P1-2 / G1-2，`cactor_cluster.membership`）**：
+  - 单活语义不变，不做超时强推。
+  - 单例：新增 `ClusterSingleton.handOverHealth(): SingletonHandOverHealth`，可以看到在等谁、等了多久、哪些成员不可达。等待超过 `ClusterSingletonSettings.handOverWarnAfter`（默认 10s，`withHandOverWarnAfter`）后，按时间窗口重复记录 WARN。
+  - 分片：`AcquisitionHealth` 新增 `unreachablePending` 字段和 8 参数 init；告警中附带当前 downing 策略，并提示「NoDowning 下请手动 down 或配置 SBR」。
+  - 新增 `Cluster.downingStrategy()`。在 `ClusterSettings.defaults()` 等处的注释中写明 NoDowning 的风险。
+  - 用例：`HandOverPendingHealthTest`，2 例，用 BlackholeTransport 双向断网。
+
+#### 🔧 变更
+
+- **`SupervisedCall` 协作式取消（P1-4 / G1-3，`cactor_platform.exec`）**：
+  - 超时后 Promise 立即失败（由调度器回调触发，不经过协调者邮箱，支持 ManualTime）。
+  - 取消后返回的结果直接丢弃，不回写；抛出的异常也不再触发监督重启。
+  - 协调 Actor 改用默认调度器。
+  - `IsolationLevel.Process` 的错误信息写明这个模式尚未实现，并且不会静默降级。
+  - 文件头写明协作式取消的约定，以及「不检查取消令牌的无限阻塞会占住线程」这一边界。
+- **文档**：
+  - README「当前限制」与实现同步，例如 TLS 1.3 mTLS 已经可用，项目版本统一为 1.2.1。
+  - `docs/SECURITY.md` 标明哪些是应用层示范代码、哪些是库实际提供的安全能力。
+
+#### ⚠️ 已知问题（已记入计划）
+
+- `ThreadPerActorExecutor` 的专属线程要在 Actor 停止后空闲约 10s 才回收。线程总数上限 1024，超出后会静默回退到共享池，导致持续负载下 ThreadPerTask 的隔离可能失效。
+- 默认 downing 策略仍是 `NoDowning`，建议在 2.0 改为 `KeepMajority`。
+
 ### ✨ 新增：单节点文件 KV `FileKvStore`（补齐 F6 计划中的文件型实现）
 
 - 新类型 `cactor_platform.kv.FileKvStore`：`KvStore` 的文件持久化实现，补齐 F6 计划中的

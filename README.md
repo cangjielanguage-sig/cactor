@@ -540,12 +540,11 @@ workspace 目前共有 366 个测试用例（`tools/ci.sh`），在仓颉 1.2.0 
 
 以下问题已经确认，正在按 [开发计划](docs/plan/20261028.md) 和 [生产加固计划](docs/plan/20261130.md) 逐步处理：
 
-- **平台 MCP / HTTP 入口**：`cactor_platform` 的 MCP HTTP 服务目前没有请求鉴权和请求体上限（见加固计划 P0-1 / G0-1）。加固完成前只在本机或受信内网使用，不要直接暴露到公网。
-
+- **平台 MCP / HTTP 入口**：`McpServer(authGate: Some(gate))` 接入 `cactor_platform.auth.AuthGate` 后，HTTP 请求必须带 `Authorization: Bearer <token>`，无票、坏票、过期返回 401，路径或 scope 不符返回 403。请求体上限默认 4MB（`maxBodyBytes`，常量 `MCP_DEFAULT_MAX_BODY_BYTES`），超限返回 413。没有配置 authGate 时，`start` 拒绝绑定非回环地址，除非显式传 `allowUnauthenticatedNonLoopback: true`。进程内的 `handle(path, body)` 不经过鉴权，只适合嵌入已鉴权的宿主。目前还没有限流，对公网暴露时建议放在网关后面。
 - **调度**：在默认调度器的 `receive` 中阻塞会占住工作线程，同一线程上的其他 Actor 也会被拖慢。与 Akka 的扇出差距以历史报告为限，当前实现需要同机复测。
+- **专属线程调度**：使用 `DispatcherMode.ThreadPerActor` 或 `IsolationLevel.ThreadPerTask`（底层同为专属线程）时，Actor 停止后它的线程要空闲约 10 秒才回收（`CACTOR_THREAD_PER_ACTOR_IDLE_MS`）；专属线程总数上限 1024（`CACTOR_THREAD_PER_ACTOR_MAX`），超过后新 Actor 会静默回退到共享池，失去阻塞隔离。
 - **远程通信**：基于 `std.net` 的 TCP 传输。普通 `tell` 是至多一次；需要可靠性时用 `tellReliable`（序号、确认、重发、去重）。支持远程 ask、跨节点回复和远程 watch。消息编解码器带版本号，可以滚动升级（新字段由新代码按旧版本解析，旧节点明确拒绝更新的版本）。节点间鉴权有两层，可叠加：共享密钥 HMAC 握手（`RemotingSettings.withSecureCookie`）和 TLS 1.3 双向认证（`cactor_remote.RemoteTls`，基于 stdx，经 `RemotingSettings.withTls` 配置；CI 用 `tools/cluster_demo.sh --tls` 验证）。两者默认都不开启，跨主机部署时应自行配置。
 - **集群**：`cactor_cluster.membership` 提供 gossip 成员协议、脑裂处理（KeepMajority / KeepOldest / StaticQuorum）、Cluster Singleton、分布式发布订阅和集群分片（空闲钝化、remember-entities，可与事件溯源结合在移交和宕机后恢复状态），`cactor_cluster.ddata` 提供 CRDT 与 Replicator，均有多节点测试与多进程验证（`tools/cluster_demo.sh`、`tools/cluster_crash_demo.sh`）。脑裂处理使用随 gossip 传播的可达性表，非对称分区中的间接连接成员会被 down；虚拟 Actor（`Grains`，对标 Orleans）支持按需激活、单一激活、空闲停用与宕机后重新激活；Replicator 的更新以增量推送（按来源序号、断档向来源补齐），摘要式反熵只传不同的键，支持 Majority / All 读写，节点移除后由 Leader 两阶段 pruning 把它的数据并入存活节点。`cactor_cluster` 根包中的旧原型类（`SimpleClusterManager`、`ShardRegion` 等）已在 2026-11 删除，分片/路由请直接用 `membership` 下的 API。默认脑裂策略是 `DowningStrategy.NoDowning`：成员不可达但仍为 Up 时，分片的获取与移交、Singleton 的交接会一直等待（加固计划 P1-2）。生产环境请在 `ClusterSettings` 中配置 `KeepMajority` / `KeepOldest` / `StaticQuorum` 等脑裂策略。
-- **持久化**：经典 `EventSourcedActor` 恢复时不校验事件序号是否连续（加固计划 P1-3），类型化 `cactor_persistence.typed.EventSourcedBehavior` 有校验。新代码请用类型化 API，旧代码建议迁移。
 - **宏**：`@actor`（协议清单编译期核对）、`@Message`（消息类型名 + 编解码器 + registerCodec）、
   `@StateMachine`（状态机骨架 + 编译期检查）已可用；`@actorReceive` 为 `@actor` 的兼容别名。
   详见 [docs/dsl.md](docs/dsl.md)。
@@ -597,7 +596,8 @@ tools/publish.sh core runtime    # 只发布指定模块
 
 - [ ] **1.3.0 收敛**：删除死代码与重复实现；统一日志、配置、ask 与 Scheduler；真实 JSON；API 快照；测试去掉 `sleep`；空闲机器上复测基准
 - [ ] **1.4.0 新 API 与 HTTP**：`actorSystem {}` / `spawn` / `ask` 新入口，`@Actor` / `@Message` 宏，Ktor 风格 HTTP 服务端与 Actor 融合
-- [ ] **1.5.0 性能与可靠远程**：Native HTTP 引擎、扇出优化、远程 ask / watch、可靠投递、TLS
+- [x] **已提前完成（原 1.5.0 规划）**：远程 ask / watch、可靠投递（`tellReliable`）、TLS 1.3 双向认证（`RemoteTls`）
+- [ ] **1.5.0 性能**：Native HTTP 引擎、扇出优化
 - [ ] **1.6.0 集群与生产化**：成员协议、Singleton、脑裂处理；HTTP 客户端、WebSocket、生产插件
 - [ ] **2.0.0**：分片、持久化插件接口、API 冻结
 

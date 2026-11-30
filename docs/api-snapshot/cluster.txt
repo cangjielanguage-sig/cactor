@@ -198,6 +198,7 @@ cactor_cluster.ddata :: public struct ReplicatorDeltaStats
 cactor_cluster.membership :: AcquisitionHealth.public func toString(): String
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64)
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64, awaitingLease: Int64)
+cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64, awaitingLease: Int64, unreachablePending: Array<String>)
 cactor_cluster.membership :: AcquisitionHealth.public let acquiring: Int64
 cactor_cluster.membership :: AcquisitionHealth.public let awaitingLease: Int64
 cactor_cluster.membership :: AcquisitionHealth.public let hosted: Int64
@@ -205,9 +206,11 @@ cactor_cluster.membership :: AcquisitionHealth.public let oldestMs: Int64
 cactor_cluster.membership :: AcquisitionHealth.public let pendingMembers: Array<String>
 cactor_cluster.membership :: AcquisitionHealth.public let slow: Int64
 cactor_cluster.membership :: AcquisitionHealth.public let slowWarnings: Int64
+cactor_cluster.membership :: AcquisitionHealth.public let unreachablePending: Array<String>
 cactor_cluster.membership :: Cluster.public func awaitUp(timeout: Duration): Bool
 cactor_cluster.membership :: Cluster.public func dataCenter(): String
 cactor_cluster.membership :: Cluster.public func down(address: String): Unit
+cactor_cluster.membership :: Cluster.public func downingStrategy(): DowningStrategy
 cactor_cluster.membership :: Cluster.public func gossipCount(): Int64
 cactor_cluster.membership :: Cluster.public func installCoordinatedShutdown(waitForLeave!: Duration = Duration.second * 2, shardings!: Array<ClusterSharding>= Array<ClusterSharding>()): Unit
 cactor_cluster.membership :: Cluster.public func isDownedBySbr(): Bool
@@ -311,6 +314,7 @@ cactor_cluster.membership :: ClusterSingleton.public func ask(message: Message, 
 cactor_cluster.membership :: ClusterSingleton.public func droppedCount(): Int64
 cactor_cluster.membership :: ClusterSingleton.public func fencingToken(): Option<Int64>
 cactor_cluster.membership :: ClusterSingleton.public func handOverCount(): Int64
+cactor_cluster.membership :: ClusterSingleton.public func handOverHealth(): SingletonHandOverHealth
 cactor_cluster.membership :: ClusterSingleton.public func isLeaseHeld(): Bool
 cactor_cluster.membership :: ClusterSingleton.public func isRunningHere(): Bool
 cactor_cluster.membership :: ClusterSingleton.public func lease(): Option<Lease>
@@ -325,12 +329,15 @@ cactor_cluster.membership :: ClusterSingleton.public init(cluster: Cluster, syst
 cactor_cluster.membership :: ClusterSingleton.public init(cluster: Cluster, system: CActorSystem, remote: SimpleRemoteManager, name: String, factory: ()->Actor, settings: ClusterSingletonSettings)
 cactor_cluster.membership :: ClusterSingleton.public prop name: String
 cactor_cluster.membership :: ClusterSingletonSettings.public func withBufferSize(n: Int64): ClusterSingletonSettings
+cactor_cluster.membership :: ClusterSingletonSettings.public func withHandOverWarnAfter(d: Duration): ClusterSingletonSettings
 cactor_cluster.membership :: ClusterSingletonSettings.public func withLease(l: Lease): ClusterSingletonSettings
 cactor_cluster.membership :: ClusterSingletonSettings.public func withLeaseRetry(min: Duration, max: Duration): ClusterSingletonSettings
 cactor_cluster.membership :: ClusterSingletonSettings.public func withoutLease(): ClusterSingletonSettings
 cactor_cluster.membership :: ClusterSingletonSettings.public init()
 cactor_cluster.membership :: ClusterSingletonSettings.public init(bufferSize: Int64, lease: Option<Lease>, leaseRetryMin: Duration, leaseRetryMax: Duration)
+cactor_cluster.membership :: ClusterSingletonSettings.public init(bufferSize: Int64, lease: Option<Lease>, leaseRetryMin: Duration, leaseRetryMax: Duration, handOverWarnAfter: Duration)
 cactor_cluster.membership :: ClusterSingletonSettings.public let bufferSize: Int64
+cactor_cluster.membership :: ClusterSingletonSettings.public let handOverWarnAfter: Duration
 cactor_cluster.membership :: ClusterSingletonSettings.public let lease: Option<Lease>
 cactor_cluster.membership :: ClusterSingletonSettings.public let leaseRetryMax: Duration
 cactor_cluster.membership :: ClusterSingletonSettings.public let leaseRetryMin: Duration
@@ -527,6 +534,14 @@ cactor_cluster.membership :: ShardingSettings.public let store: Option<DurableSt
 cactor_cluster.membership :: ShardingSettings.public static func defaults(): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public static func passivating(idle: Duration): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public static func remembering(replicator: Replicator): ShardingSettings
+cactor_cluster.membership :: SingletonHandOverHealth.public func toString(): String
+cactor_cluster.membership :: SingletonHandOverHealth.public init(waiting: Bool, waitedMs: Int64, slow: Bool, pendingMembers: Array<String>, unreachablePending: Array<String>, slowWarnings: Int64)
+cactor_cluster.membership :: SingletonHandOverHealth.public let pendingMembers: Array<String>
+cactor_cluster.membership :: SingletonHandOverHealth.public let slow: Bool
+cactor_cluster.membership :: SingletonHandOverHealth.public let slowWarnings: Int64
+cactor_cluster.membership :: SingletonHandOverHealth.public let unreachablePending: Array<String>
+cactor_cluster.membership :: SingletonHandOverHealth.public let waitedMs: Int64
+cactor_cluster.membership :: SingletonHandOverHealth.public let waiting: Bool
 cactor_cluster.membership :: public class Cluster
 cactor_cluster.membership :: public class ClusterClient
 cactor_cluster.membership :: public class ClusterMetrics
@@ -584,6 +599,7 @@ cactor_cluster.membership :: public struct ClusterSingletonSettings
 cactor_cluster.membership :: public struct RebalancePolicy <: ToString
 cactor_cluster.membership :: public struct ShardLeaseStatus <: ToString
 cactor_cluster.membership :: public struct ShardMove <: ToString
+cactor_cluster.membership :: public struct SingletonHandOverHealth <: ToString
 cactor_cluster.monitoring :: MetricsExporter.public func addCluster(metrics: ClusterMetrics): MetricsExporter
 cactor_cluster.monitoring :: MetricsExporter.public func addProvider(name: String, render: ()->String): MetricsExporter
 cactor_cluster.monitoring :: MetricsExporter.public func renderPrometheus(perActor!: Bool = false): String
