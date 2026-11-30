@@ -11,14 +11,14 @@ DSL 化：枚举即协议，`@actorReceive` 编译期分派，`100.millis` 与 `
 Agent 只写“做什么”，调度、隔离与容错交给 CActor。
 
 [![仓颉](https://img.shields.io/badge/仓颉-1.2.0-blue.svg)](https://cangjie-lang.cn/)
-[![版本](https://img.shields.io/badge/版本-1.2.0-orange.svg)](CHANGELOG.md)
+[![版本](https://img.shields.io/badge/版本-1.2.1-orange.svg)](CHANGELOG.md)
 [![许可证](https://img.shields.io/badge/许可证-MIT-green.svg)](LICENSE)
 
 [English](README_EN.md) | 中文
 
 </div>
 
-> **项目状态：早期开发阶段（1.2.0）。** API 仍可能调整。已知问题见 [当前限制](#当前限制)，后续计划见 [路线图](#路线图)。
+> **项目状态：早期开发阶段（1.2.1）。** API 仍可能调整。已知问题见 [当前限制](#当前限制)，后续计划见 [路线图](#路线图)。
 
 ---
 
@@ -538,11 +538,14 @@ workspace 目前共有 366 个测试用例（`tools/ci.sh`），在仓颉 1.2.0 
 
 ## 当前限制
 
-以下问题已经确认，正在按 [开发计划](docs/plan/20261028.md) 逐步处理：
+以下问题已经确认，正在按 [开发计划](docs/plan/20261028.md) 和 [生产加固计划](docs/plan/20261130.md) 逐步处理：
+
+- **平台 MCP / HTTP 入口**：`cactor_platform` 的 MCP HTTP 服务目前没有请求鉴权和请求体上限（见加固计划 P0-1 / G0-1）。加固完成前只在本机或受信内网使用，不要直接暴露到公网。
 
 - **调度**：在默认调度器的 `receive` 中阻塞会占住工作线程，同一线程上的其他 Actor 也会被拖慢。与 Akka 的扇出差距以历史报告为限，当前实现需要同机复测。
-- **远程通信**：基于 `std.net` 的 TCP 传输。普通 `tell` 是至多一次；需要可靠性时用 `tellReliable`（序号、确认、重发、去重）。支持远程 ask、跨节点回复和远程 watch。消息编解码器带版本号，可以滚动升级（新字段由新代码按旧版本解析，旧节点明确拒绝更新的版本）。暂不支持 TLS。
-- **集群**：`cactor_cluster.membership` 提供 gossip 成员协议、脑裂处理（KeepMajority / KeepOldest / StaticQuorum）、Cluster Singleton、分布式发布订阅和集群分片（空闲钝化、remember-entities，可与事件溯源结合在移交和宕机后恢复状态），`cactor_cluster.ddata` 提供 CRDT 与 Replicator，均有多节点测试与多进程验证（`tools/cluster_demo.sh`、`tools/cluster_crash_demo.sh`）。脑裂处理使用随 gossip 传播的可达性表，非对称分区中的间接连接成员会被 down；虚拟 Actor（`Grains`，对标 Orleans）支持按需激活、单一激活、空闲停用与宕机后重新激活；Replicator 的更新以增量推送（按来源序号、断档向来源补齐），摘要式反熵只传不同的键，支持 Majority / All 读写，节点移除后由 Leader 两阶段 pruning 把它的数据并入存活节点。`cactor_cluster` 根包中的旧原型类（`SimpleClusterManager`、`ShardRegion` 等）已在 2026-11 删除，分片/路由请直接用 `membership` 下的 API。
+- **远程通信**：基于 `std.net` 的 TCP 传输。普通 `tell` 是至多一次；需要可靠性时用 `tellReliable`（序号、确认、重发、去重）。支持远程 ask、跨节点回复和远程 watch。消息编解码器带版本号，可以滚动升级（新字段由新代码按旧版本解析，旧节点明确拒绝更新的版本）。节点间鉴权有两层，可叠加：共享密钥 HMAC 握手（`RemotingSettings.withSecureCookie`）和 TLS 1.3 双向认证（`cactor_remote.RemoteTls`，基于 stdx，经 `RemotingSettings.withTls` 配置；CI 用 `tools/cluster_demo.sh --tls` 验证）。两者默认都不开启，跨主机部署时应自行配置。
+- **集群**：`cactor_cluster.membership` 提供 gossip 成员协议、脑裂处理（KeepMajority / KeepOldest / StaticQuorum）、Cluster Singleton、分布式发布订阅和集群分片（空闲钝化、remember-entities，可与事件溯源结合在移交和宕机后恢复状态），`cactor_cluster.ddata` 提供 CRDT 与 Replicator，均有多节点测试与多进程验证（`tools/cluster_demo.sh`、`tools/cluster_crash_demo.sh`）。脑裂处理使用随 gossip 传播的可达性表，非对称分区中的间接连接成员会被 down；虚拟 Actor（`Grains`，对标 Orleans）支持按需激活、单一激活、空闲停用与宕机后重新激活；Replicator 的更新以增量推送（按来源序号、断档向来源补齐），摘要式反熵只传不同的键，支持 Majority / All 读写，节点移除后由 Leader 两阶段 pruning 把它的数据并入存活节点。`cactor_cluster` 根包中的旧原型类（`SimpleClusterManager`、`ShardRegion` 等）已在 2026-11 删除，分片/路由请直接用 `membership` 下的 API。默认脑裂策略是 `DowningStrategy.NoDowning`：成员不可达但仍为 Up 时，分片的获取与移交、Singleton 的交接会一直等待（加固计划 P1-2）。生产环境请在 `ClusterSettings` 中配置 `KeepMajority` / `KeepOldest` / `StaticQuorum` 等脑裂策略。
+- **持久化**：经典 `EventSourcedActor` 恢复时不校验事件序号是否连续（加固计划 P1-3），类型化 `cactor_persistence.typed.EventSourcedBehavior` 有校验。新代码请用类型化 API，旧代码建议迁移。
 - **宏**：`@actor`（协议清单编译期核对）、`@Message`（消息类型名 + 编解码器 + registerCodec）、
   `@StateMachine`（状态机骨架 + 编译期检查）已可用；`@actorReceive` 为 `@actor` 的兼容别名。
   详见 [docs/dsl.md](docs/dsl.md)。

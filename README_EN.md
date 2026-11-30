@@ -11,14 +11,14 @@ It is DSL-first: enums are protocols, `@actorReceive` generates dispatch at comp
 Agents describe *what* to do; CActor handles scheduling, isolation and fault tolerance.
 
 [![Cangjie](https://img.shields.io/badge/Cangjie-1.2.0-blue.svg)](https://cangjie-lang.cn/)
-[![Version](https://img.shields.io/badge/version-1.2.0-orange.svg)](CHANGELOG.md)
+[![Version](https://img.shields.io/badge/version-1.2.1-orange.svg)](CHANGELOG.md)
 [![License](https://img.shields.io/badge/License-MIT-green.svg)](LICENSE)
 
 English | [中文](README.md)
 
 </div>
 
-> **Status: early development (1.2.0).** APIs may still change, and the project is not yet recommended for production use. See [Current Limitations](#current-limitations) for known issues and the [Roadmap](#roadmap) for what comes next.
+> **Status: early development (1.2.1).** APIs may still change, and the project is not yet recommended for production use. See [Current Limitations](#current-limitations) for known issues and the [Roadmap](#roadmap) for what comes next.
 
 ---
 
@@ -121,7 +121,7 @@ main() {
 | DSL | Enum protocols, `@actorReceive`, duration literals, `<<` | Usable |
 | Testing | `TestProbe`, `BehaviorTestKit`, virtual clock `ManualTime` | Usable |
 | Observability | Leveled and structured logging, MDC, JSON Lines, Prometheus metrics | Usable |
-| Remoting | TCP transport, remote ask / watch, cross-node replies, reliable delivery | Usable, no TLS yet |
+| Remoting | TCP transport, remote ask / watch, cross-node replies, reliable delivery, handshake authentication and quarantine, TLS 1.3 mutual authentication | Usable |
 | Clustering | Gossip membership, split-brain resolver, Cluster Singleton, distributed pub/sub, cluster sharding (passivation, remember-entities), virtual actors (Grains), CRDTs and Replicator | Usable, verified with multi-node, network-partition and multi-process crash tests |
 | Persistence | File event journal, snapshots, event-sourced actors, durable state (optimistic concurrency), persistence query, URI-selected store plugins | Usable |
 | Streams | Backpressured streams (Reactive Streams, E60) | Available |
@@ -429,11 +429,14 @@ Benchmark program: `./target/release/bin/cactor_examples.real_benchmark`. The [h
 
 ## Current Limitations
 
-The following issues are known and are being addressed according to the [development plan](docs/plan/20261028.md) (in Chinese):
+The following issues are known and are being addressed according to the [development plan](docs/plan/20261028.md) and the [production hardening plan](docs/plan/20261130.md) (both in Chinese):
+
+- **Platform MCP / HTTP endpoint**: the MCP HTTP server in `cactor_platform` currently has no request authentication and no request body limit (hardening plan P0-1 / G0-1). Until that work lands, use it only on localhost or a trusted internal network; do not expose it to the public internet.
 
 - **Scheduling**: blocking inside `receive` on the default dispatcher occupies a worker thread and slows other actors using it. The fan-out comparison with Akka comes from the historical report; the current implementation needs a same-machine rerun.
-- **Remoting**: TCP transport on `std.net`. Plain `tell` is at-most-once; `tellReliable` adds sequence numbers, acks, resends and de-duplication. Remote ask, cross-node replies and remote watch are supported. Message codecs are versioned for rolling upgrades (new code reads older versions; old nodes reject newer versions explicitly). No TLS yet.
-- **Clustering**: `cactor_cluster.membership` provides gossip membership, a split-brain resolver (KeepMajority / KeepOldest / StaticQuorum), Cluster Singleton, distributed pub/sub and cluster sharding (idle passivation, remember-entities, and state recovery after handoff or a crash when combined with event sourcing); `cactor_cluster.ddata` provides CRDTs and a Replicator. All are covered by multi-node tests and multi-process checks (`tools/cluster_demo.sh`, `tools/cluster_crash_demo.sh`). The split-brain resolver uses a gossiped reachability table, so indirectly connected members in asymmetric partitions are downed; virtual actors (`Grains`, Orleans-style) activate on demand, keep a single activation, deactivate when idle and reactivate after a crash; the Replicator uses digest-based anti-entropy and ships only differing keys. The old prototype classes in the `cactor_cluster` root package (`SimpleClusterManager`, `ShardRegion`, ...) were removed in Nov 2026; use the `membership` APIs for sharding and routing.
+- **Remoting**: TCP transport on `std.net`. Plain `tell` is at-most-once; `tellReliable` adds sequence numbers, acks, resends and de-duplication. Remote ask, cross-node replies and remote watch are supported. Message codecs are versioned for rolling upgrades (new code reads older versions; old nodes reject newer versions explicitly). Node-to-node authentication has two layers that can be combined: an HMAC handshake with a shared secret (`RemotingSettings.withSecureCookie`) and TLS 1.3 mutual authentication (`cactor_remote.RemoteTls`, built on stdx, configured with `RemotingSettings.withTls`; verified in CI by `tools/cluster_demo.sh --tls`). Neither is enabled by default; configure them for cross-host deployments.
+- **Clustering**: `cactor_cluster.membership` provides gossip membership, a split-brain resolver (KeepMajority / KeepOldest / StaticQuorum), Cluster Singleton, distributed pub/sub and cluster sharding (idle passivation, remember-entities, and state recovery after handoff or a crash when combined with event sourcing); `cactor_cluster.ddata` provides CRDTs and a Replicator. All are covered by multi-node tests and multi-process checks (`tools/cluster_demo.sh`, `tools/cluster_crash_demo.sh`). The split-brain resolver uses a gossiped reachability table, so indirectly connected members in asymmetric partitions are downed; virtual actors (`Grains`, Orleans-style) activate on demand, keep a single activation, deactivate when idle and reactivate after a crash; the Replicator uses digest-based anti-entropy and ships only differing keys. The old prototype classes in the `cactor_cluster` root package (`SimpleClusterManager`, `ShardRegion`, ...) were removed in Nov 2026; use the `membership` APIs for sharding and routing. The default downing strategy is `DowningStrategy.NoDowning`: while a member is unreachable but still Up, shard acquisition and handoff and Singleton handover keep waiting (hardening plan P1-2). In production, configure a split-brain strategy such as `KeepMajority`, `KeepOldest` or `StaticQuorum` in `ClusterSettings`.
+- **Persistence**: the classic `EventSourcedActor` does not check that replayed sequence numbers are contiguous during recovery (hardening plan P1-3); the typed `cactor_persistence.typed.EventSourcedBehavior` does. Use the typed API for new code and plan to migrate existing classic code.
 - **Macros**: `@actorReceive` and `@Message` (generates the message type name and a codec) work; most other DSL macros do not yet perform real expansion.
 - **Logging**: library logging goes through a leveled logger (default WARN, written to stderr, adjustable with the `CACTOR_LOG_LEVEL` environment variable), but the repository still has three logging implementations; they are to be merged in 1.3.0.
 - **Benchmark scope**: some early benchmarks measure synchronous function-call overhead. Before quoting results, check the timing window, whether messages were actually processed, compiler options, thread counts, and host load. Report microbenchmarks, live heap measurements, and end-to-end messaging results separately.
@@ -445,6 +448,7 @@ The following issues are known and are being addressed according to the [develop
 See [ROADMAP.md](ROADMAP.md) (in Chinese) for the full roadmap. Release plan in brief:
 
 - [x] **1.2.0**: Cangjie 1.2.0; multi-module workspace; core runtime with classic and typed actor semantics (supervision tree, watch, become, timers, stash, ...); remoting on std.net and file-based persistence; reproducible benchmarks
+- [x] **1.2.1**: the 12 library modules published to the Cangjie central repository (`cactor_*` 1.2.1); fixed published artifacts carrying `[replace]` absolute paths
 - [ ] **1.3.0 Consolidation**: remove dead and duplicate code; one logger, one config, one ask kernel and one scheduler; a real JSON codec; API snapshots; no `sleep` in tests; re-run benchmarks on an idle machine
 - [ ] **1.4.0 New API and HTTP**: `actorSystem {}` / `spawn` / `ask` entry points, `@Actor` / `@Message` macros, a Ktor-style HTTP server integrated with actors
 - [ ] **1.5.0 Performance and reliable remoting**: native HTTP engine, fan-out improvements, remote ask / watch, reliable delivery, TLS

@@ -51,6 +51,8 @@ import cactor_foundation.logging.{Logger, Logging, LogRateLimiter}
 let log_remoting: Logger = Logging.logger("cactor_remote.remoting")
 // 可靠通道溢出可能成批出现：每 5 分钟逐条记前 10 条
 let overflowLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5)
+// 编码失败通常是某个类型漏注册编解码器，同一类型会反复出现：同样每 5 分钟逐条记前 10 条
+let encodeFailureLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5)
 
 const SYS_NAME: String = "$sys"
 const REMOTE_PREFIX: String = "remote://"
@@ -136,6 +138,13 @@ public struct RemotingSettings {
      * 与共享密钥可以叠加（TLS 认证"持有本集群 CA 签发的证书"，密钥再认证"知道本集群的密钥"）
      */
     public let transportSecurity: Option<TransportSecurity>
+    /**
+     * 心跳判定不可达后隔离该实例多久（P1-1）。None（默认）= 永久隔离，同 Akka：误判的对端须重启才能重新通信。
+     * 设为时长后，**仅由心跳超时引起**的隔离到期后允许同一启动标识重新握手——GC 停顿、短时网络抖动不再等于永久下线。
+     * 对端重启（换 uid）、可靠消息放弃、集群移除成员、手动 quarantine 引起的隔离始终永久，不受此项影响。
+     * 到期前监视者已收到 Terminated、发往它的未确认可靠消息已丢弃；恢复后需要重新 watchRemote
+     */
+    public let heartbeatQuarantineFor: Option<Duration>
 
     public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration,
         resendInterval: Duration, ackInterval: Duration) {
@@ -161,7 +170,14 @@ public struct RemotingSettings {
         secureCookie: Option<String>, transportSecurity: Option<TransportSecurity>, maxPendingAsks!: Int64 = 1024,
         maxOutboundReliableChannels!: Int64 = 4096, maxInboundReliableChannels!: Int64 = 4096,
         maxKnownPeers!: Int64 = 4096, maxTotalUnacked!: Int64 = DEFAULT_MAX_TOTAL_UNACKED,
-        maxInboundBuffered!: Int64 = DEFAULT_MAX_INBOUND_BUFFERED) {
+        maxInboundBuffered!: Int64 = DEFAULT_MAX_INBOUND_BUFFERED,
+        heartbeatQuarantineFor!: Option<Duration> = None<Duration>) {
+        if (let Some(d) <- heartbeatQuarantineFor) {
+            if (d <= Duration.Zero) {
+                throw IllegalArgumentException("heartbeatQuarantineFor 必须为正数时长: ${d}")
+            }
+        }
+        this.heartbeatQuarantineFor = heartbeatQuarantineFor
         if (maxKnownPeers <= 0) {
             throw IllegalArgumentException("已知对端数量上限必须为正数")
         }
@@ -202,7 +218,8 @@ public struct RemotingSettings {
     /**
      * 默认值：心跳 1 s、φ 阈值 10、容忍停顿 10 s（同 Akka watch-failure-detector），重发 200 ms，确认 10 ms，
      * 未确认上限 20000 条，6 小时后放弃（同 Akka）。
-     * 心跳判定不可达会隔离对端且不可撤回（E7′），所以容忍停顿取得宽：此前 1 s，一次 GC 停顿就可能误判
+     * 心跳判定不可达默认隔离对端且不可撤回（E7′），所以容忍停顿取得宽：此前 1 s，一次 GC 停顿就可能误判；
+     * 需要抖动后自动恢复时用 withHeartbeatQuarantine
      */
     public static func defaults(): RemotingSettings {
         RemotingSettings(Duration.second, 10.0, Duration.second * 10, Duration.millisecond * 200,
@@ -214,7 +231,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /** 设置经典及类型化远程 ask 共用的并发上限，满额不发送 */
@@ -222,7 +240,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: limit,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /** 设置共享密钥，其余不变（集群内所有节点须相同） */
@@ -230,7 +249,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, Some(cookie), transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /** 设置传输加密，其余不变（集群内所有节点须一致：加密节点拒绝明文连接） */
@@ -238,7 +258,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, Some(security), maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /** 不回收去重状态；满额拒绝新通道，已有通道不受影响。 */
@@ -246,7 +267,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: outbound, maxInboundReliableChannels: inbound, maxKnownPeers: maxKnownPeers,
-            maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /** 限制身份、出站握手挑战与隔离表；满额不驱逐历史。 */
@@ -254,7 +276,8 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: limit, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered)
+            maxKnownPeers: limit, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
     }
 
     /**
@@ -265,7 +288,20 @@ public struct RemotingSettings {
         RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
-            maxKnownPeers: maxKnownPeers, maxTotalUnacked: totalUnacked, maxInboundBuffered: inboundBuffered)
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: totalUnacked, maxInboundBuffered: inboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor)
+    }
+
+    /**
+     * 心跳超时引起的隔离改为有期限（P1-1）：到期后同一启动标识可以重新握手。其余隔离原因仍永久，
+     * 见 heartbeatQuarantineFor。时长必须为正
+     */
+    public func withHeartbeatQuarantine(duration: Duration): RemotingSettings {
+        RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
+            maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
+            maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: Some(duration))
     }
 
     /** 启用 TLS（E65），等同 withTransportSecurity(tls) */
@@ -310,10 +346,15 @@ public struct ReliableDeliveryStats {
 
     /** 所有入站通道当前保留的乱序缓冲条数 */
     public let inboundBuffered: Int64
+    /**
+     * 编码失败而放弃的消息数（载荷没注册编解码器、编解码器抛异常、对端缺少所需线协议能力）。
+     * 重试不会让编码成功，所以这些消息不重发、不计入 gaveUp、也不隔离对端
+     */
+    public let serializationFailed: Int64
 
     public init(resent: Int64, duplicatesDropped: Int64, unacked: Int64, overflowDropped: Int64, gaveUp: Int64,
         peerRestarts: Int64, nodeBudgetDropped!: Int64 = 0, staleGenerationRejected!: Int64 = 0,
-        inboundBuffered!: Int64 = 0) {
+        inboundBuffered!: Int64 = 0, serializationFailed!: Int64 = 0) {
         this.resent = resent
         this.duplicatesDropped = duplicatesDropped
         this.unacked = unacked
@@ -323,6 +364,46 @@ public struct ReliableDeliveryStats {
         this.nodeBudgetDropped = nodeBudgetDropped
         this.staleGenerationRejected = staleGenerationRejected
         this.inboundBuffered = inboundBuffered
+        this.serializationFailed = serializationFailed
+    }
+}
+
+/**
+ * 可靠投递的准入结果（tryTellReliable）。
+ *
+ * 只有 Accepted 的消息进了可靠通道，"按序、恰好一次（跨对端重启为至少一次）"的承诺只对它们成立；
+ * 其余结果表示这条消息已被放弃、不会重发，调用方可以退避、改道或向上报错。
+ * 不复用 cactor_patterns 的 OfferResult：remote 层级低于 patterns，不能反向依赖
+ */
+public enum ReliableSendResult {
+    /** 已进入可靠通道（已发出或因连接问题等待重发） */
+    | Accepted
+    /** 新通道数量达到 maxOutboundReliableChannels（参数为上限） */
+    | ChannelLimitReached(Int64)
+    /** 该通道未确认消息达到 maxUnacked（参数为上限） */
+    | ChannelFull(Int64)
+    /** 全节点未确认消息达到 maxTotalUnacked（参数为上限） */
+    | NodeBudgetExhausted(Int64)
+    /** 编码失败：没注册编解码器、编解码器抛异常或对端缺少所需线协议能力（参数为原因） */
+    | SerializationFailed(String)
+}
+
+extend ReliableSendResult <: ToString {
+    public func isAccepted(): Bool {
+        match (this) {
+            case Accepted => true
+            case _ => false
+        }
+    }
+
+    public func toString(): String {
+        match (this) {
+            case Accepted => "Accepted"
+            case ChannelLimitReached(n) => "ChannelLimitReached(通道数上限 ${n})"
+            case ChannelFull(n) => "ChannelFull(每通道未确认上限 ${n})"
+            case NodeBudgetExhausted(n) => "NodeBudgetExhausted(节点级未确认上限 ${n})"
+            case SerializationFailed(r) => "SerializationFailed(${r})"
+        }
     }
 }
 
@@ -506,6 +587,9 @@ class PendingMessage {
     var lastSent: MonoTime
     // 入队时刻：判断是否超过 giveUpAfter（重新编号不重置）
     let enqueued: MonoTime
+    // 是否可能已有帧写上网络（发送成功或写出阶段失败）。从未写出过的队尾消息编码失败时可以收回序号，
+    // 写出过的不行：接收端可能已按这个序号收下，复用序号会让下一条被当成重复丢掉
+    let mayBeOnWire = AtomicBool(false)
 
     init(seq: Int64, message: Message, senderInfo: String, lastSent: MonoTime) {
         this.seq = seq
@@ -718,6 +802,10 @@ func ignoreCount(_: Int64): Unit {}
 
 func ignoreBool(_: Bool): Unit {}
 
+func ignoreReason(_: Option<String>): Unit {}
+
+func ignoreSendResult(_: ReliableSendResult): Unit {}
+
 func quarantineKey(addr: String, uid: UInt64): String {
     "${addr}#${uid}"
 }
@@ -778,10 +866,16 @@ public class RemotingCore {
     let nodeBudgetDropped = AtomicInt64(0)
     // 因对端启动标识已被隔离而拒绝的旧代信封数
     let staleGenerationRejected = AtomicInt64(0)
+    // 编码失败而放弃的可靠消息数（P0-3）
+    let serializationFailed = AtomicInt64(0)
 
     // 身份与隔离（E7′）：地址 -> 最近一次握手 / 心跳 / ACK 得知的启动标识；被隔离的 "地址#uid"
     private let peerUids = HashMap<String, UInt64>()
     private let quarantined = HashSet<String>()
+    // 有期限的隔离（P1-1）："地址#uid" -> 到期时刻。只有仅因心跳超时而隔离的实例在这里；
+    // 任何其他原因再次隔离同一实例时移出（转为永久）。到期在下次查询时惰性解除
+    private let timedQuarantine = HashMap<String, MonoTime>()
+    let quarantinesLifted = AtomicInt64(0)
     // 隔离记录满额时无法安全遗忘任何 UID，关闭后续身份准入直到替换管理器实例。
     private var peerAdmissionClosed: Bool = false
     // 连接方：目标地址 -> 最近一次 HELLO 的 mac（校验 ACK 的回显）
@@ -927,7 +1021,7 @@ public class RemotingCore {
 
     func admitPeer(addr: String, uid: UInt64, inbound!: Bool): Bool {
         let (admitted, previous) = synchronized(lock) {
-            if (peerAdmissionClosed || quarantined.contains(quarantineKey(addr, uid))) {
+            if (peerAdmissionClosed || quarantinedNowLocked(quarantineKey(addr, uid))) {
                 (false, None<UInt64>)
             } else {
                 match (peerUids.get(addr)) {
@@ -935,7 +1029,9 @@ public class RemotingCore {
                         if (!quarantined.contains(quarantineKey(addr, old)) && quarantined.size >= settings.maxKnownPeers) {
                             (false, None<UInt64>)
                         } else {
+                            // 对端重启：旧实例永远不会回来，即使此前是有期限的隔离也转为永久
                             quarantined.add(quarantineKey(addr, old))
+                            timedQuarantine.remove(quarantineKey(addr, old))
                             peerUids[addr] = uid
                             (true, Some(old))
                         }
@@ -971,20 +1067,34 @@ public class RemotingCore {
     }
 
     /**
-     * 隔离对端的当前实例（对标 Akka quarantine）：该 uid 再也连不进来、已有入站连接断开、
+     * 隔离对端的当前实例（对标 Akka quarantine）：该 uid 连不进来、已有入站连接断开、
      * 出站连接重建时握手被拒；发往它的未确认可靠消息丢弃；监视者收到 Terminated。
-     * 误判同样不可撤回：被隔离的节点必须重启（换新 uid）才能重新通信
+     *
+     * liftAfter 为 None（默认）时不可撤回：被隔离的节点必须重启（换新 uid）才能重新通信。
+     * 只有心跳超时会传入时长（RemotingSettings.heartbeatQuarantineFor），到期后同一 uid 可以重新握手；
+     * 已是永久隔离的实例不会被降级为有期限
      */
     func quarantineAddress(addrText: String, reason: String): Unit {
+        quarantineAddress(addrText, reason, None<Duration>)
+    }
+
+    func quarantineAddress(addrText: String, reason: String, liftAfter: Option<Duration>): Unit {
         let uid = synchronized(lock) {
             let u = peerUids.get(addrText)
             if (let Some(x) <- u) {
-                quarantineLocked(quarantineKey(addrText, x))
+                match (liftAfter) {
+                    case Some(d) => quarantineTimedLocked(quarantineKey(addrText, x), d)
+                    case None => quarantineLocked(quarantineKey(addrText, x))
+                }
             }
             u
         }
         let dropped = dropChannelsTo(addrText)
-        log_remoting.warn("隔离远程节点 ${addrText}${match (uid) { case Some(u) => "#${u}" case None => "（启动标识未知）" }}：${reason}；丢弃 ${dropped} 条未确认消息")
+        let span = match (liftAfter) {
+            case Some(d) => "，${d} 后允许同一实例重新握手"
+            case None => ""
+        }
+        log_remoting.warn("隔离远程节点 ${addrText}${match (uid) { case Some(u) => "#${u}" case None => "（启动标识未知）" }}：${reason}；丢弃 ${dropped} 条未确认消息${span}")
         let t = manager().transportInternal()
         if (let Some(u) <- uid) {
             t.closeInboundFrom(quarantineKey(addrText, u)) |> ignoreCount
@@ -1021,7 +1131,7 @@ public class RemotingCore {
     func isQuarantined(addrText: String): Bool {
         synchronized(lock) {
             match (peerUids.get(addrText)) {
-                case Some(u) => quarantined.contains(quarantineKey(addrText, u))
+                case Some(u) => quarantinedNowLocked(quarantineKey(addrText, u))
                 case None => false
             }
         }
@@ -1029,6 +1139,8 @@ public class RemotingCore {
 
     /** 仅在持有 lock 时调用；满额后整体拒绝身份准入，不能遗忘旧隔离换取容量。 */
     private func quarantineLocked(k: String): Unit {
+        // 任何非心跳原因的隔离都是永久的：已有的期限一并取消
+        timedQuarantine.remove(k)
         if (quarantined.contains(k)) {
             return
         }
@@ -1036,6 +1148,41 @@ public class RemotingCore {
             peerAdmissionClosed = true
         } else {
             quarantined.add(k)
+        }
+    }
+
+    /** 仅在持有 lock 时调用：有期限的隔离。已是永久隔离的不降级；已是有期限的刷新到期时刻 */
+    private func quarantineTimedLocked(k: String, d: Duration): Unit {
+        if (quarantined.contains(k)) {
+            if (timedQuarantine.contains(k)) {
+                timedQuarantine[k] = MonoTime.now() + d
+            }
+            return
+        }
+        if (quarantined.size >= settings.maxKnownPeers) {
+            peerAdmissionClosed = true
+        } else {
+            quarantined.add(k)
+            timedQuarantine[k] = MonoTime.now() + d
+        }
+    }
+
+    /**
+     * 仅在持有 lock 时调用：该实例此刻是否处于隔离中。有期限的隔离到期时在这里解除（惰性，无后台任务）：
+     * 解除只删隔离记录，入站去重水位保留，旧连接上的迟到信封仍按序号去重
+     */
+    private func quarantinedNowLocked(k: String): Bool {
+        if (!quarantined.contains(k)) {
+            return false
+        }
+        match (timedQuarantine.get(k)) {
+            case Some(until) where MonoTime.now() >= until =>
+                timedQuarantine.remove(k)
+                quarantined.remove(k)
+                quarantinesLifted.fetchAdd(1)
+                log_remoting.info("心跳超时引起的隔离 ${k} 已到期，允许该实例重新握手")
+                false
+            case _ => true
         }
     }
 
@@ -1456,21 +1603,43 @@ public class RemotingCore {
     /**
      * 可靠地发送到远程 Actor（按序、恰好一次；对端重启后未确认的消息在新通道重发，跨重启为至少一次）。
      * 新通道数量、通道未确认消息或节点级未确认总量达到上限时丢弃并计数；ACK 不清除序号状态。
+     * 对端缺少所需线协议能力时抛 WireIncompatibleException（入队前拒绝，旧行为）；
+     * 其余拒绝不抛异常，只计数并限速告警。需要感知拒绝的调用方用 offerReliable
      */
     func sendReliable(target: RemoteActorRef, message: Message, senderInfo: String): Unit {
+        offerReliable(target, message, senderInfo, throwOnWireIncompatible: true) |> ignoreSendResult
+    }
+
+    /**
+     * 可靠投递的准入与首发（P0-3 / P0-4）。返回 Accepted 才表示消息进了可靠通道、
+     * "至少一次 / 恰好一次"的承诺从此成立；其余结果说明消息已被放弃，调用方可以退避、改道或报错。
+     *
+     * 编码失败（没注册编解码器、编解码器抛异常）与连接失败分开处理：
+     * 连接失败留在未确认队列里由重发任务重试；编码失败重试也不会成功，立即放弃这一条，不占预算、不隔离对端
+     */
+    func offerReliable(target: RemoteActorRef, message: Message, senderInfo: String,
+        throwOnWireIncompatible!: Bool = false): ReliableSendResult {
         let addr = target.getTargetAddress()
         // 对端读不了的消息不入队（DA6）：入队后只会被重发到放弃，期间看起来像"在途"
-        sender.checkWire(addr, target.getActorName(), message)
+        try {
+            sender.checkWire(addr, target.getActorName(), message)
+        } catch (e: WireIncompatibleException) {
+            if (throwOnWireIncompatible) {
+                throw e
+            }
+            return ReliableSendResult.SerializationFailed(e.message)
+        }
         let k = key(addr.toString(), target.getActorName())
         let limit = settings.maxUnacked
-        let queued = synchronized(lock) {
+        let none = None<(OutChannel, PendingMessage, ReliableEnvelope)>
+        let (queued, verdict) = synchronized(lock) {
             if (!outChannels.contains(k) && outChannels.size >= settings.maxOutboundReliableChannels) {
                 outboundChannelRejected.fetchAdd(1)
-                None<(OutChannel, ReliableEnvelope)>
+                (none, ReliableSendResult.ChannelLimitReached(settings.maxOutboundReliableChannels))
             } else if (totalUnacked.load() >= settings.maxTotalUnacked) {
                 // 节点级上限：通道数多时每通道上限挡不住总量
                 nodeBudgetDropped.fetchAdd(1)
-                None<(OutChannel, ReliableEnvelope)>
+                (none, ReliableSendResult.NodeBudgetExhausted(settings.maxTotalUnacked))
             } else {
                 let ch = match (outChannels.get(k)) {
                     case Some(c) => c
@@ -1480,24 +1649,29 @@ public class RemotingCore {
                         c
                 }
                 if (ch.unacked.size >= limit) {
-                    None<(OutChannel, ReliableEnvelope)>
+                    (none, ReliableSendResult.ChannelFull(limit))
                 } else {
                     let seq = ch.nextSeq
                     ch.nextSeq++
                     let p = PendingMessage(seq, message, senderInfo, MonoTime.now())
                     ch.unacked.add(p)
                     totalUnacked.fetchAdd(1)
-                    Some((ch, envelopeOf(ch, p)))
+                    (Some((ch, p, envelopeOf(ch, p))), ReliableSendResult.Accepted)
                 }
             }
         }
         match (queued) {
-            case Some((ch, e)) => transmit(ch, e)
+            case Some((ch, p, e)) =>
+                match (transmit(ch, p, e)) {
+                    case Some(reason) => ReliableSendResult.SerializationFailed(reason)
+                    case None => ReliableSendResult.Accepted
+                }
             case None =>
                 overflowDropped.fetchAdd(1)
                 overflowLog.tryLog({ text => log_remoting.warn(text) }, { =>
-                    "可靠通道 ${k} 准入失败（通道数量、未确认消息或节点级总量达到上限），丢弃新消息 ${message.messageType()}"
+                    "可靠通道 ${k} 准入失败（${verdict}），丢弃新消息 ${message.messageType()}"
                 })
+                verdict
         }
     }
 
@@ -1509,17 +1683,72 @@ public class RemotingCore {
         ReliableEnvelope(ch.id, p.seq, localAddress().toString(), p.senderInfo, p.message)
     }
 
-    private func transmit(ch: OutChannel, e: ReliableEnvelope): Unit {
-        try {
-            // 发往 $sys 的系统消息（WATCH / DEATH 等）走优先通道
-            if (ch.target == SYS_NAME) {
-                sender.sendControl(ch.address, ch.target, e)
-            } else {
-                sender.sendMessage(ch.address, ch.target, e)
+    /**
+     * 发送一个信封。连接失败（含帧超限、发送器未启动）留给重发任务；
+     * 编码失败放弃这一条并返回原因（见 onEncodeFailure）
+     */
+    private func transmit(ch: OutChannel, p: PendingMessage, e: ReliableEnvelope): Option<String> {
+        // 发往 $sys 的系统消息（WATCH / DEATH 等）走优先通道
+        match (sender.trySend(ch.address, ch.target, e, ch.target == SYS_NAME)) {
+            case SendOutcome.Sent =>
+                p.mayBeOnWire.store(true)
+                None<String>
+            case SendOutcome.TransportFailed(_) =>
+                // 连接失败：由重发任务稍后重试（写出阶段失败时帧可能已部分写出）
+                p.mayBeOnWire.store(true)
+                None<String>
+            case SendOutcome.EncodeFailed(ex) =>
+                let reason = "${ex.message}"
+                onEncodeFailure(ch, p, e, reason)
+                Some(reason)
+        }
+    }
+
+    /**
+     * 编码失败（P0-3）：重试不会让编码成功，放弃这一条——移出未确认队列、归还节点预算、计数、限速告警；
+     * 不重发、不等 giveUp、不隔离对端（对端没有任何问题）。
+     *
+     * 序号不能留缺口：接收端按序投递，缺一个序号后面的消息会被永远缓存。
+     * - 从未写上网络的队尾消息（常见情形：首发即失败）：收回序号，通道不受影响；
+     * - 其余情形：其余未确认消息改用新一代通道从 1 重新编号重发（与对端重启时相同），
+     *   旧通道里已投递但未确认的消息可能再投一次——这类故障下退化为至少一次
+     */
+    private func onEncodeFailure(ch: OutChannel, p: PendingMessage, e: ReliableEnvelope, reason: String): Unit {
+        let now = MonoTime.now()
+        let resend = synchronized(lock) {
+            let out = ArrayList<(OutChannel, PendingMessage, ReliableEnvelope)>()
+            // 通道已换代（并发的换代已重新编号）或这条已被确认 / 放弃：由当前状态负责，这里不动
+            if (ch.id != e.channelId || p.seq != e.seq) {
+                return
             }
-        } catch (_: Exception) {
-            // 连接失败：由重发任务稍后重试
-            ()
+            let before = ch.unacked.size
+            ch.unacked.removeIf({ q => refEq(q, p) })
+            if (ch.unacked.size == before) {
+                return
+            }
+            totalUnacked.fetchSub(1)
+            serializationFailed.fetchAdd(1)
+            if (p.seq == ch.nextSeq - 1 && !p.mayBeOnWire.load()) {
+                ch.nextSeq--
+            } else {
+                ch.id = newChannelId(ch.target)
+                var seq: Int64 = 1
+                for (q in ch.unacked) {
+                    q.seq = seq
+                    q.lastSent = now
+                    seq++
+                    out.add((ch, q, envelopeOf(ch, q)))
+                }
+                ch.nextSeq = seq
+            }
+            out
+        }
+        let tail = if (resend.isEmpty()) { "" } else { "；其余 ${resend.size} 条未确认消息改用新一代通道重发" }
+        encodeFailureLog.tryLog({ text => log_remoting.warn(text) }, { =>
+            "可靠消息 ${p.message.messageType()} 发往 ${ch.address.toString()}/${ch.target} 编码失败，放弃这一条（不重试）：${reason}${tail}"
+        })
+        for ((c, q, env) in resend) {
+            transmit(c, q, env) |> ignoreReason
         }
     }
 
@@ -1571,7 +1800,7 @@ public class RemotingCore {
         }
         let now = MonoTime.now()
         let resend = synchronized(lock) {
-            let out = ArrayList<(OutChannel, ReliableEnvelope)>()
+            let out = ArrayList<(OutChannel, PendingMessage, ReliableEnvelope)>()
             for ((_, c) in outChannels) {
                 if (c.id == channelId) {
                     let before = c.unacked.size
@@ -1591,7 +1820,7 @@ public class RemotingCore {
                                 p.seq = seq
                                 p.lastSent = now
                                 seq++
-                                out.add((c, envelopeOf(c, p)))
+                                out.add((c, p, envelopeOf(c, p)))
                             }
                             c.nextSeq = seq
                         case (None, Some(_)) => c.peerUid = peerUid
@@ -1601,8 +1830,8 @@ public class RemotingCore {
             }
             out
         }
-        for ((c, e) in resend) {
-            transmit(c, e)
+        for ((c, p, e) in resend) {
+            transmit(c, p, e) |> ignoreReason
         }
     }
 
@@ -1687,7 +1916,7 @@ public class RemotingCore {
             // 隔离记录是不可撤回的安全状态，回收通道时不能把它一并删掉
             if (let Some((prefix, _)) <- splitChannelId(e.channelId)) {
                 if (let Some((addr, uid)) <- parseChannelPrefix(prefix)) {
-                    if (quarantined.contains(quarantineKey(addr, uid))) {
+                    if (quarantinedNowLocked(quarantineKey(addr, uid))) {
                         staleGenerationRejected.fetchAdd(1)
                         return
                     }
@@ -1773,20 +2002,20 @@ public class RemotingCore {
             if (now - lastResend >= settings.resendInterval) {
                 lastResend = now
                 let due = synchronized(lock) {
-                    let d = ArrayList<(OutChannel, ReliableEnvelope)>()
+                    let d = ArrayList<(OutChannel, PendingMessage, ReliableEnvelope)>()
                     for ((_, c) in outChannels) {
                         for (p in c.unacked) {
                             if (now - p.lastSent >= settings.resendInterval) {
                                 p.lastSent = now
-                                d.add((c, envelopeOf(c, p)))
+                                d.add((c, p, envelopeOf(c, p)))
                             }
                         }
                     }
                     d
                 }
-                for ((c, e) in due) {
+                for ((c, p, e) in due) {
                     resent.fetchAdd(1)
-                    transmit(c, e)
+                    transmit(c, p, e) |> ignoreReason
                 }
                 for (addr in expiredNodes(now)) {
                     giveUp(addr)
@@ -1841,9 +2070,12 @@ public class RemotingCore {
         }
     }
 
-    /** 心跳判定不可达：与 Akka 远程 watch 相同，隔离该节点（误判不可撤回，对端须重启） */
+    /**
+     * 心跳判定不可达：与 Akka 远程 watch 相同，隔离该节点并向监视者投递 Terminated。
+     * 默认不可撤回（对端须重启）；配置了 heartbeatQuarantineFor 时隔离到期后允许同一实例重新握手（P1-1）
+     */
     private func onNodeUnreachable(addrText: String): Unit {
-        quarantineAddress(addrText, "心跳判定不可达")
+        quarantineAddress(addrText, "心跳判定不可达", settings.heartbeatQuarantineFor)
     }
 
     /** 向监视该地址上 Actor 的本地 Actor 投递 Terminated，并停止对它的心跳 */
@@ -2055,13 +2287,34 @@ extend SimpleRemoteManager {
         core.unwatchRemote(target, watcher)
     }
 
-    /** 可靠投递：按序、恰好一次（丢包或断连后自动重发，接收端去重；接收端重启后未确认的消息在新通道重发） */
+    /**
+     * 可靠投递：按序、恰好一次（丢包或断连后自动重发，接收端去重；接收端重启后未确认的消息在新通道重发，
+     * 跨重启为至少一次）。
+     *
+     * 这些承诺只对**被接受**的消息成立。通道数、每通道未确认数或节点级预算满额时新消息被丢弃，
+     * 载荷编码失败（没注册编解码器等）时这一条被放弃（不重试、不隔离对端）——此时本方法不抛异常，
+     * 只计数（reliableDeliveryStats 的 overflowDropped / nodeBudgetDropped / serializationFailed）并限速告警。
+     * 需要感知拒绝时用 tryTellReliable。对端缺少所需线协议能力时仍抛 WireIncompatibleException（入队前拒绝）
+     */
     public func tellReliable(target: RemoteActorRef, message: Message): Unit {
         core.sendReliable(target, message, "")
     }
 
     public func tellReliable(target: RemoteActorRef, message: Message, sender: ActorRef): Unit {
         core.sendReliable(target, message, core.senderInfoFor(sender))
+    }
+
+    /**
+     * 同 tellReliable，但返回准入结果而不是静默丢弃（P0-4）：Accepted 才表示消息进了可靠通道、
+     * 投递承诺成立；其余结果说明消息已被放弃，调用方可以据此退避或报错。不抛异常
+     * （线协议能力不足也以 SerializationFailed 返回）
+     */
+    public func tryTellReliable(target: RemoteActorRef, message: Message): ReliableSendResult {
+        core.offerReliable(target, message, "")
+    }
+
+    public func tryTellReliable(target: RemoteActorRef, message: Message, sender: ActorRef): ReliableSendResult {
+        core.offerReliable(target, message, core.senderInfoFor(sender))
     }
 
     /** 可靠投递统计：重发次数、接收端丢弃的重复消息数、未确认消息数 */
@@ -2120,6 +2373,11 @@ extend SimpleRemoteManager {
         core.quarantinedCount()
     }
 
+    /** 已到期解除的心跳超时隔离数（只在配置了 RemotingSettings.withHeartbeatQuarantine 时增长） */
+    public func liftedQuarantineCount(): Int64 {
+        core.quarantinesLifted.load()
+    }
+
     /** 通道槽与容量拒绝诊断，拒绝次数包含重发。 */
     public func reliableChannelStats(): ReliableChannelStats {
         core.channelStats()
@@ -2131,7 +2389,8 @@ extend SimpleRemoteManager {
             core.overflowDropped.load(), core.gaveUp.load(), core.peerRestarts.load(),
             nodeBudgetDropped: core.nodeBudgetDropped.load(),
             staleGenerationRejected: core.staleGenerationRejected.load(),
-            inboundBuffered: core.budgetUsage().retainedInboundBuffered)
+            inboundBuffered: core.budgetUsage().retainedInboundBuffered,
+            serializationFailed: core.serializationFailed.load())
     }
 
     /** 全节点可靠消息预算占用：节点级计数与通道实际保留量，两者应相等 */

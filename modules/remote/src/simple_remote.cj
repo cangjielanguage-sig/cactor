@@ -25,6 +25,28 @@ let wireIncompatibleLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5
 // 用线程局部把它交给 deliverLocal，避免改动公开的 registerHandler 签名。
 let RECEIVED_TRACE: ThreadLocal<String> = ThreadLocal<String>()
 
+/** 已编码、待写出的帧及编码时用的对端参数 */
+struct EncodedFrame {
+    let data: Array<UInt8>
+    let caps: UInt64
+    let maxFrame: Int64
+    let table: Option<HashMap<String, UInt16>>
+
+    init(data: Array<UInt8>, caps: UInt64, maxFrame: Int64, table: Option<HashMap<String, UInt16>>) {
+        this.data = data
+        this.caps = caps
+        this.maxFrame = maxFrame
+        this.table = table
+    }
+}
+
+/** 一次发送尝试的结果：编码失败重试无用，发送失败（连接、帧上限、未启动）可以重试 */
+enum SendOutcome {
+    | Sent
+    | EncodeFailed(Exception)
+    | TransportFailed(Exception)
+}
+
 /**
  * 远程消息发送器
  */
@@ -98,6 +120,15 @@ public class SimpleRemoteSender {
      * 超过协商帧上限时若对端支持分片则分片发送，否则明确抛 FrameTooLargeException（不静默丢弃）。
      */
     private func transmit(targetAddress: NetworkAddress, networkMessage: NetworkMessage, priority: Bool): Unit {
+        let frame = encodeFrame(targetAddress, networkMessage)
+        writeFrame(targetAddress, frame, priority)
+    }
+
+    /**
+     * 编码阶段：序列化 + 可选压缩。这里抛出的异常（没注册编解码器、编解码器内部错误、对端缺少能力）
+     * 与网络无关，重试不会成功；可靠投递据此区分"放弃这一条"与"稍后重发"（P0-3）
+     */
+    private func encodeFrame(targetAddress: NetworkAddress, networkMessage: NetworkMessage): EncodedFrame {
         var caps = WireProtocol.LOCAL_CAPABILITIES
         var maxFrame = 16 * 1024 * 1024
         var table: Option<HashMap<String, UInt16>> = None<HashMap<String, UInt16>>
@@ -125,6 +156,16 @@ public class SimpleRemoteSender {
                 data = compressed
             }
         }
+        EncodedFrame(data, caps, maxFrame, table)
+    }
+
+    /**
+     * 写出阶段：按帧上限直接发送或分片。FrameTooLargeException 也归在这里：
+     * 握手完成前对端能力未知（不支持分片），握手后可能就能分片发出，所以按可重试处理
+     */
+    private func writeFrame(targetAddress: NetworkAddress, frame: EncodedFrame, priority: Bool): Unit {
+        let data = frame.data
+        let maxFrame = frame.maxFrame
         if (data.size <= maxFrame) {
             if (priority) {
                 transport.sendPriority(targetAddress, data)
@@ -134,10 +175,32 @@ public class SimpleRemoteSender {
             return
         }
         // 超过协商上限：对端支持分片就分片，否则明确失败（旧对端知道原因）
-        if (!WireProtocol.supports(caps, WireProtocol.CAP_CHUNKING)) {
+        if (!WireProtocol.supports(frame.caps, WireProtocol.CAP_CHUNKING)) {
             throw FrameTooLargeException(data.size, maxFrame)
         }
-        sendChunked(targetAddress, data, maxFrame, caps, table, priority)
+        sendChunked(targetAddress, data, maxFrame, frame.caps, frame.table, priority)
+    }
+
+    /**
+     * 可靠投递专用：编码失败与发送失败分开报告，不抛异常（Error 照常传播）。
+     * 公开的 sendMessage / sendControl 仍把两类失败原样抛给调用方
+     */
+    func trySend(targetAddress: NetworkAddress, targetActor: String, message: Message, priority: Bool): SendOutcome {
+        if (!isStarted.load()) {
+            return SendOutcome.TransportFailed(IllegalStateException("发送器未启动"))
+        }
+        let frame = try {
+            encodeFrame(targetAddress, NetworkMessage(targetActor, message, None<String>))
+        } catch (e: Exception) {
+            return SendOutcome.EncodeFailed(e)
+        }
+        try {
+            writeFrame(targetAddress, frame, priority)
+        } catch (e: Exception) {
+            return SendOutcome.TransportFailed(e)
+        }
+        sentCount.fetchAdd(1)
+        SendOutcome.Sent
     }
 
     /** 把已编码帧切片发送：每片是一个普通 NetworkMessage，目标为内部入口 $chunk */

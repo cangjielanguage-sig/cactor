@@ -9,8 +9,10 @@
  *   - producer-id：同一条流可由多个生产者追加，序号仍连续。
  *
  * 存储复用 `DurableStateStore`：元数据一条记录、每条消息一条记录（写入后不再修改）。
- * 交叉进程并发追加不在本层保证（同一流对象内用锁串行）；需要多写者时由存储提供者做
- * 条件写或选主——这与 journal_v2 的单写者假设一致。
+ * 单写者边界（G0-2）：同一个 `DurableStreamRegistry` 内，同一 path 的追加无论来自多少个句柄都串行
+ * （`registry.stream()` 每次返回新句柄，HTTP 协议层每个请求一个句柄，所以锁必须挂在 registry 上按 path 共享，
+ * 挂在句柄上等于没锁）。跨 registry / 跨进程共享同一存储时本层不保证，需要存储提供者做条件写或选主——
+ * 这与 journal_v2 的单写者假设一致。
  *
  * `DurableStreamHttp` 只做"协议头 ↔ 语义"的映射，不绑定具体 HTTP 框架，便于复用与测试。
  */
@@ -22,6 +24,9 @@ import std.sync.*
 import std.time.*
 import cactor_foundation.hashing.{toHex, fromHex}
 import cactor_persistence.{DurableStateStore}
+
+/** 追加锁条带数（2 的幂，取模分布更均匀） */
+let APPEND_LOCK_STRIPES: Int64 = 64
 
 /** 协议里的显式起始偏移（0 = 从头读，实际第一条消息的 offset 是 1） */
 public let ZERO_OFFSET: Int64 = 0
@@ -170,6 +175,9 @@ public class DurableStreamRegistry {
     private let store: DurableStateStore
     private let lock = Mutex()
     private let producerTtlMillis: Int64
+    // 按 path 分条带的追加锁：同一 path 总落到同一把锁上，句柄之间共享。
+    // 用固定条带而不是 path → Mutex 的表，是为了路径再多内存也有界；代价只是不同路径偶尔共用一把锁。
+    private let appendLocks: Array<Mutex> = Array<Mutex>(APPEND_LOCK_STRIPES, { _ => Mutex() })
 
     /** @param producerStateTtlMillis producer 状态保留期（测试可缩短；默认 PRODUCER_STATE_TTL_MS） */
     public init(store: DurableStateStore, producerStateTtlMillis!: Int64 = PRODUCER_STATE_TTL_MS) {
@@ -182,6 +190,12 @@ public class DurableStreamRegistry {
 
     func producerStateTtl(): Int64 {
         producerTtlMillis
+    }
+
+    /** 某 path 的追加锁（同一 path 恒为同一把） */
+    func appendLockFor(path: String): Mutex {
+        let h = path.hashCode() % APPEND_LOCK_STRIPES
+        appendLocks[if (h < 0) { h + APPEND_LOCK_STRIPES } else { h }]
     }
 
     /** 取得（不存在则创建）某条流；ttlSeconds > 0 时在创建时设置过期时间 */
@@ -224,41 +238,49 @@ public class DurableStreamRegistry {
         if (atOffset < 0) {
             throw IllegalArgumentException("fork 偏移不能为负: ${atOffset}")
         }
+        // 锁序固定为 registry 锁 → 条带锁（append 只拿条带锁、从不反向拿 registry 锁），不会死锁；
+        // 持目标 path 的条带锁，保证复制前缀期间没有别的写者往目标上追加
         synchronized(lock) {
-            if (store.get(metaKey(target)).isSome()) {
-                throw IllegalArgumentException("fork 目标已存在: ${target}")
+            synchronized(appendLockFor(target)) {
+                forkLocked(source, target, atOffset)
             }
-            let src = DurableStream(this, store, source)
-            let meta = StreamMeta()
-            meta.forkedFrom = source
-            meta.forkOffset = atOffset
-            meta.nextOffset = 1
-            // 按读上限分块复制 1..atOffset（read 单次最多 MAX_READ_ROWS 条）
-            var copied: Int64 = 0
-            var from: Int64 = ZERO_OFFSET
-            // fork 出的新流重新登记生产者位置；先在内存里合并，循环结束统一写一次
-            let targetProducers = HashMap<String, ProducerEntry>()
-            let now = nowMillis()
-            while (copied < atOffset) {
-                let chunk = src.read(fromOffset: from, maxRows: MAX_READ_ROWS)
-                if (chunk.isEmpty()) {
+        }
+    }
+
+    private func forkLocked(source: String, target: String, atOffset: Int64): DurableStream {
+        if (store.get(metaKey(target)).isSome()) {
+            throw IllegalArgumentException("fork 目标已存在: ${target}")
+        }
+        let src = DurableStream(this, store, source)
+        let meta = StreamMeta()
+        meta.forkedFrom = source
+        meta.forkOffset = atOffset
+        meta.nextOffset = 1
+        // 按读上限分块复制 1..atOffset（read 单次最多 MAX_READ_ROWS 条）
+        var copied: Int64 = 0
+        var from: Int64 = ZERO_OFFSET
+        // fork 出的新流重新登记生产者位置；先在内存里合并，循环结束统一写一次
+        let targetProducers = HashMap<String, ProducerEntry>()
+        let now = nowMillis()
+        while (copied < atOffset) {
+            let chunk = src.read(fromOffset: from, maxRows: MAX_READ_ROWS)
+            if (chunk.isEmpty()) {
+                break
+            }
+            for (r in chunk.records) {
+                if (r.offset > atOffset) {
                     break
                 }
-                for (r in chunk.records) {
-                    if (r.offset > atOffset) {
-                        break
-                    }
-                    writeRecord(target, meta.nextOffset, r.producerId, r.payload)
-                    targetProducers[r.producerId] = ProducerEntry(meta.nextOffset, now)
-                    meta.nextOffset++
-                    copied++
-                }
-                from = chunk.nextOffset
+                writeRecord(target, meta.nextOffset, r.producerId, r.payload)
+                targetProducers[r.producerId] = ProducerEntry(meta.nextOffset, now)
+                meta.nextOffset++
+                copied++
             }
-            saveMeta(target, meta)
-            saveProducers(target, targetProducers)
-            DurableStream(this, store, target)
+            from = chunk.nextOffset
         }
+        saveMeta(target, meta)
+        saveProducers(target, targetProducers)
+        DurableStream(this, store, target)
     }
 
     func loadMeta(path: String): StreamMeta {
@@ -362,7 +384,6 @@ public class DurableStream {
     private let registry: DurableStreamRegistry
     private let store: DurableStateStore
     private let pathValue: String
-    private let appendLock = Mutex()
 
     init(registry: DurableStreamRegistry, store: DurableStateStore, path: String) {
         this.registry = registry
@@ -404,7 +425,8 @@ public class DurableStream {
         if (Int64(payload.toArray().size) > MAX_BODY_BYTES) {
             throw IllegalArgumentException("消息体超过上限 ${MAX_BODY_BYTES} 字节")
         }
-        synchronized(appendLock) {
+        // 锁取自 registry（按 path 共享），不是句柄自己的：多个句柄并发 append 才不会读到同一个 nextOffset
+        synchronized(registry.appendLockFor(pathValue)) {
             let meta = registry.loadMeta(pathValue)
             ensureNotExpired(meta)
             let offset = meta.nextOffset

@@ -303,6 +303,10 @@ public class ShardingSettings {
     /**
      * 获取分片等待该时长后开始告警、并计入 acquisitionHealth 的 slow 计数（默认 10 s）。
      * 只影响观测，不影响正确性：获取仍会一直重发直到对方确认（否则可能两个节点同时托管同一分片）。
+     *
+     * NoDowning 风险（G1-2）：不可达但仍 Up 的成员同样必须确认。ClusterSettings.defaults() 是 NoDowning，
+     * 网络断开的成员不会被自动 down，相关分片的获取 / 移交会一直停在"获取中"（见 acquisitionHealth 的
+     * unreachablePending）。生产环境请配置 SBR（KeepMajority / KeepOldest / StaticQuorum）或由运维手动 down。
      */
     public let acquireWarnAfter: Duration
     /**
@@ -497,7 +501,9 @@ public struct ShardLeaseStatus <: ToString {
  *   - `slow`：等待超过 `ShardingSettings.acquireWarnAfter` 的分片数；
  *   - `oldestMs`：最久的一个已经等了多久；
  *   - `pendingMembers`：这些分片还在等的成员地址（通常是没跑同类型 ClusterSharding 的节点）；
- *   - `slowWarnings`：累计告警次数（每过一个阈值窗口 +1）。
+ *   - `slowWarnings`：累计告警次数（每过一个阈值窗口 +1）；
+ *   - `unreachablePending`：pendingMembers 中当前不可达的成员（G1-2）。默认 NoDowning 下它们不会被自动 down，
+ *     获取会一直等到它们恢复或被 down——这是最常见的"分片长期不可用"原因，生产环境请配置 SBR。
  */
 public struct AcquisitionHealth <: ToString {
     public let hosted: Int64
@@ -508,6 +514,8 @@ public struct AcquisitionHealth <: ToString {
     public let slowWarnings: Int64
     /** 移交确认已收齐、只差租约的分片数（DA4；未启用租约时恒为 0），计入 acquiring */
     public let awaitingLease: Int64
+    /** pendingMembers 中当前不可达的成员（排序） */
+    public let unreachablePending: Array<String>
 
     public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64) {
         this(hosted, acquiring, slow, oldestMs, pendingMembers, slowWarnings, 0)
@@ -515,6 +523,11 @@ public struct AcquisitionHealth <: ToString {
 
     public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>,
         slowWarnings: Int64, awaitingLease: Int64) {
+        this(hosted, acquiring, slow, oldestMs, pendingMembers, slowWarnings, awaitingLease, Array<String>())
+    }
+
+    public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>,
+        slowWarnings: Int64, awaitingLease: Int64, unreachablePending: Array<String>) {
         this.hosted = hosted
         this.acquiring = acquiring
         this.slow = slow
@@ -522,10 +535,11 @@ public struct AcquisitionHealth <: ToString {
         this.pendingMembers = pendingMembers
         this.slowWarnings = slowWarnings
         this.awaitingLease = awaitingLease
+        this.unreachablePending = unreachablePending
     }
 
     public func toString(): String {
-        "AcquisitionHealth(托管 ${hosted}, 获取中 ${acquiring}, 等租约 ${awaitingLease}, 慢 ${slow}, 最久 ${oldestMs} ms, 等待 ${String.join(pendingMembers, delimiter: ",")})"
+        "AcquisitionHealth(托管 ${hosted}, 获取中 ${acquiring}, 等租约 ${awaitingLease}, 慢 ${slow}, 最久 ${oldestMs} ms, 等待 ${String.join(pendingMembers, delimiter: ",")}, 其中不可达 ${String.join(unreachablePending, delimiter: ",")})"
     }
 }
 
@@ -687,6 +701,8 @@ class RegionShared {
     var oldestAcquireMs: Int64 = 0
     var acquireSlowWarnings: Int64 = 0
     let pendingAcquireMembers = HashSet<String>()
+    // pendingAcquireMembers 中当前不可达的成员（NoDowning 下不会被自动 down，获取会一直等）
+    let unreachableAcquireMembers = HashSet<String>()
     // 每个分片上当前运行的实体数（供负载报告 / 再平衡决策，E62/E13′ 后续）
     let shardCounts = HashMap<Int64, Int64>()
     // 持久化的放置覆盖（区域启动时从 store 恢复；也在运行中随手动再平衡更新）
@@ -1549,7 +1565,7 @@ class ShardRegionActor <: Actor {
                 synchronized(shared.lock) {
                     shared.acquireSlowWarnings++
                 }
-                log.warn("${selfAddress} 获取 ${typeName} 分片 ${sh} 已等待 ${waited} ms，仍未确认的成员：${a.pending.toArray()}（这些节点需要运行同类型的 ClusterSharding 且网络可达）")
+                log.warn("${selfAddress} 获取 ${typeName} 分片 ${sh} 已等待 ${waited} ms，仍未确认的成员：${a.pending.toArray()}${slowHint(a.pending)}")
             }
         }
         publishAcquireHealth(slow, oldest, waiting)
@@ -1558,14 +1574,42 @@ class ShardRegionActor <: Actor {
         }
     }
 
+    /**
+     * 告警附言：区分"对方没跑区域"与"对方不可达"。后者在 NoDowning 下不会自行解除（成员不会被自动 down），
+     * 必须让运维知道该 down 谁或去配置 SBR——但绝不因此跳过它：它可能还托管着这个分片。
+     */
+    private func slowHint(pending: HashSet<String>): String {
+        let blocked = ArrayList<String>()
+        if (let Some(v) <- view) {
+            for (m in pending) {
+                if (v.unreachable.contains(m)) {
+                    blocked.add(m)
+                }
+            }
+        }
+        if (blocked.isEmpty()) {
+            return "（这些节点需要运行同类型的 ClusterSharding 且网络可达）"
+        }
+        "，其中不可达：${blocked.toArray()}——不可达成员被 down 之前不会被跳过；" +
+            "当前 downing 为 ${downingName(cluster.downingStrategy())}，NoDowning 下请手动 down 或配置 SBR"
+    }
+
     /** 把获取健康度写进共享区：告警之外，运维还能从 /cluster/shards 看到卡在等谁 */
     private func publishAcquireHealth(slow: Int64, oldest: Int64, waiting: HashSet<String>): Unit {
+        let unreachable = match (view) {
+            case Some(v) => v.unreachable
+            case None => HashSet<String>()
+        }
         synchronized(shared.lock) {
             shared.slowAcquires = slow
             shared.oldestAcquireMs = oldest
             shared.pendingAcquireMembers.clear()
+            shared.unreachableAcquireMembers.clear()
             for (m in waiting) {
                 shared.pendingAcquireMembers.add(m)
+                if (unreachable.contains(m)) {
+                    shared.unreachableAcquireMembers.add(m)
+                }
             }
         }
     }
@@ -2560,8 +2604,11 @@ public class ClusterSharding {
         synchronized(shared.lock) {
             let pending = ArrayList<String>(shared.pendingAcquireMembers)
             pending.sort()
+            let blocked = ArrayList<String>(shared.unreachableAcquireMembers)
+            blocked.sort()
             AcquisitionHealth(shared.hostedShards, shared.acquiringShards, shared.slowAcquires,
-                shared.oldestAcquireMs, pending.toArray(), shared.acquireSlowWarnings, shared.leaseWaitingSince.size)
+                shared.oldestAcquireMs, pending.toArray(), shared.acquireSlowWarnings, shared.leaseWaitingSince.size,
+                blocked.toArray())
         }
     }
 

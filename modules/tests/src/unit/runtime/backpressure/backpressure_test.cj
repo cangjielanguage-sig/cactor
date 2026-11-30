@@ -5,6 +5,7 @@
 package cactor_tests.unit.runtime.backpressure
 
 import std.sync.*
+import std.collection.*
 import std.time.*
 import std.unittest.*
 import std.unittest.testmacro.*
@@ -37,6 +38,38 @@ class Gated <: Actor {
         }
         count.fetchAdd(1)
         MessageResult.Handled
+    }
+}
+
+let TEST_EPOCH: MonoTime = MonoTime.now()
+
+func monoNow(): Int64 {
+    (MonoTime.now() - TEST_EPOCH).toNanoseconds()
+}
+
+/** 同 Gated（无延迟），另在 postStop 记下停止时刻：postStop 紧挨在停止排空之前执行 */
+class GatedStopAware <: Actor {
+    let gate: AtomicBool
+    let count: AtomicInt64
+    let stopNanos: AtomicInt64
+    let entered = AtomicInt64(0)
+    init(gate: AtomicBool, count: AtomicInt64, stopNanos: AtomicInt64) {
+        this.gate = gate
+        this.count = count
+        this.stopNanos = stopNanos
+    }
+    public prop name: String { get() { "gated-stop" } }
+    public prop description: String { get() { "gated-stop" } }
+    public func receive(message: Message, context: ActorContext): MessageResult {
+        entered.fetchAdd(1)
+        while (!gate.load()) {
+            sleep(Duration.millisecond)
+        }
+        count.fetchAdd(1)
+        MessageResult.Handled
+    }
+    public func postStop(): Unit {
+        stopNanos.store(monoNow())
     }
 }
 
@@ -135,6 +168,69 @@ public class BackpressureTest {
         }
         @Expect(kit.system.deadLetterCount() >= 15, true)
         gate.store(true)
+        kit.shutdown()
+    }
+
+    /**
+     * G1-4 / P1-5：Block 策略邮箱已满、外部生产者阻塞时停止 Actor，生产者必须被立即唤醒并计死信。
+     *
+     * 修复前停止排空不归还占位、不唤醒等待者，生产者只能靠 50ms 一段的分段超时自己发现 TERM_BIT。
+     * 生产者按 10ms 错开进入等待，各自的分段重查相位因此铺满 0–50ms：修复前至少一个生产者
+     * 要在停止后再等约 40ms 才返回；修复后全部在停止排空时被唤醒。
+     */
+    @TestCase
+    public func testBlockedProducersWokenOnStop(): Unit {
+        let kit = ActorTestKit("bp-block-stop")
+        let gate = AtomicBool(false)
+        let count = AtomicInt64(0)
+        let stopNanos = AtomicInt64(0)
+        let g = GatedStopAware(gate, count, stopNanos)
+        let r = kit.actorOf(PropsFactory.create<Actor>({ => g }).withBoundedMailbox(4, MailboxOverflow.Block(Duration.second * 10))
+            .withDispatcher("blocking"), "bs")
+        // 第一条被取出卡在 gate，再填满容量 4
+        r << StringMessage("0")
+        @Expect(awaitCondition(Duration.second * 5, { => g.entered.load() == 1 }), true)
+        for (i in 1..5) {
+            r << StringMessage("${i}")
+        }
+        let before = kit.system.deadLetterCount()
+        let producers: Int64 = 5
+        let returnNanos = Array<AtomicInt64>(producers, { _ => AtomicInt64(0) })
+        let futures = ArrayList<Future<Unit>>()
+        for (p in 0..producers) {
+            futures.add(spawn {
+                r << StringMessage("blocked-${p}")
+                returnNanos[p].store(monoNow())
+            })
+            // 错开进入等待的时刻，使各自的 50ms 分段重查相位不同（这是测量手段，不是等待异步结果）
+            sleep(Duration.millisecond * 10)
+        }
+        sleep(Duration.millisecond * 20)
+        for (p in 0..producers) {
+            // 仍阻塞中：10s 超时远未到
+            @Expect(returnNanos[p].load(), 0)
+        }
+        kit.system.stop(r)
+        gate.store(true)
+        for (f in futures) {
+            f.get()
+        }
+        @Expect(stopNanos.load() > 0, true)
+        var maxLagMs: Int64 = 0
+        for (p in 0..producers) {
+            let lag = (returnNanos[p].load() - stopNanos.load()) / 1_000_000
+            if (lag > maxLagMs) {
+                maxLagMs = lag
+            }
+        }
+        // 修复后应接近 0；留足调度抖动余量，但仍明显低于修复前的约 40ms 下限
+        @Expect(maxLagMs < 25, true)
+        if (maxLagMs >= 25) {
+            println("[bp-block-stop] 停止后生产者最长滞留 ${maxLagMs}ms")
+        }
+        // 4 条排队消息 + 5 条阻塞生产者的消息全部计死信；只处理了卡在 gate 的第一条
+        @Expect(awaitCondition(Duration.second * 3, { => kit.system.deadLetterCount() - before == 4 + producers }), true)
+        @Expect(count.load(), 1)
         kit.shutdown()
     }
 

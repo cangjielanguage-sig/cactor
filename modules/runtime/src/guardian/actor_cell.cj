@@ -382,6 +382,17 @@ class BoundedSlots {
         }
     }
 
+    /**
+     * Actor 停止时唤醒全部等待者（G1-4 / P1-5）：调用方已置 TERM_BIT。
+     * 等待者从检查 stopped() 到 wait 一直持锁，这里拿锁后再 notifyAll，不会漏掉正要进入等待的人；
+     * 被唤醒者重查 stopped() 为真即放弃（计死信），不必再等 BLOCK_RECHECK 的分段超时
+     */
+    func signalAllStopped(): Unit {
+        synchronized(lock) {
+            cond.notifyAll()
+        }
+    }
+
     /** 等到占到一个位置（true）、超时或 Actor 停止（false） */
     func awaitSlot(capacity: Int64, timeout: Duration, stopped: () -> Bool): Bool {
         let deadline = MonoTime.now() + timeout
@@ -1994,6 +2005,11 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         } else {
             mboxClose()
         }
+        // Block 策略的外部生产者可能正等空位：TERM_BIT 已置位，立刻叫醒让它们计死信返回，
+        // 而不是等 50ms 分段超时（G1-4）。只有有界邮箱有等待者
+        if (mailboxKind == MAILBOX_BOUNDED && boundedSlots.waiters.load() > 0) {
+            boundedSlots.signalAllStopped()
+        }
         let remaining = takeSystemMessages(true)
         guardian.onCellTerminated(this)
         for (w in watchers()) {
@@ -2034,7 +2050,14 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
                 deadLetter(env.message)
             }
         } else {
+            // 有界邮箱排空时逐条归还占位，与 runLoop 出队后 releaseSlot 对称，
+            // 保持"count == 已占位未出队的消息数"这一不变量（G1-4：此前停止排空不归还，计数泄漏）。
+            // 等待者已在上面统一唤醒，这里只减计数、不再逐条 signal
+            let bounded = mailboxKind == MAILBOX_BOUNDED
             while (let Some(m) <- mboxPoll()) {
+                if (bounded) {
+                    boundedSlots.count.fetchAdd(-1)
+                }
                 deadLetter(m)
             }
         }
@@ -2270,10 +2293,21 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         }
 
         /**
-         * 关闭邮箱：终止流程在置 TERM_BIT 之后调用。拒绝新消息改由锁内检查 TERM_BIT 完成，
-         * 不再需要单独的 closed 字段（省 8 字节），语义不变：关闭后入队一律计死信。
+         * 关闭邮箱：终止流程在置 TERM_BIT 之后调用。拒绝新消息由锁内检查 TERM_BIT 完成，
+         * 不需要单独的 closed 字段（省 8 字节）。
+         *
+         * 但这里必须空拿一次邮箱锁作为屏障（G0-4 / P0-5）：TERM_BIT 是在锁外置位的，
+         * 发送方可能已持锁、读到 TERM_BIT=0、还没为"一批首条"置 INCOMING_BIT；
+         * 若排空直接走 refill 的锁外快速路径，会读到提示位为 0 而结束，随后这条消息入队成功，
+         * 既不投递也不计死信（抢占注入实验：400 轮里 7 轮各丢 1 条）。
+         * 拿到锁说明此前持锁的发送方都已写完 inCount 与提示位，排空必然看得到；
+         * 此后拿锁的发送方必然读到 TERM_BIT=1 而拒绝。代价是每个 Actor 终止时多一次加解锁，
+         * 不在 tell / 消息处理的热路径上。
          */
-        func mboxClose(): Unit {}
+        func mboxClose(): Unit {
+            lockBox()
+            unlockBox()
+        }
 
         /**
          * 批量入队（A3）：一次持锁追加整批，顺序与逐条 mboxAdd 完全一致。

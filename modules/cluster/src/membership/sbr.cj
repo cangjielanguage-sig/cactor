@@ -65,6 +65,18 @@ public enum DowningStrategy {
     }
 }
 
+/** 日志 / 告警里使用的策略名（与 fromConfig 的 cluster.downing 取值一致） */
+func downingName(d: DowningStrategy): String {
+    match (d) {
+        case NoDowning => "none"
+        case AutoDownAfter(_) => "auto-down"
+        case KeepMajority(_) => "keep-majority"
+        case KeepOldest(_) => "keep-oldest"
+        case StaticQuorum(_, _) => "static-quorum"
+        case Custom(_) => "custom"
+    }
+}
+
 /** SBR 的判定结果 */
 public enum SbrDecision {
     /** 本侧存活：down 掉这些不可达成员 */

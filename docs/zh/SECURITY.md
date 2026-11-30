@@ -1,8 +1,23 @@
 # 🔒 CActor 安全指南
 
+> **阅读前须知（2026-11-30 核对源码）**
+>
+> 本文多数代码是**应用层示范写法，不是库 API**：`SecureUserActor`、`AuthenticatedActor`、`AuthorizedActor`、`Role`、`UserContext`、`JWTToken`、`JWTAuthActor`、`SignedMessage`、`SecureMessageActor`、`EncryptedMessage`、`EncryptedMessageActor`、`TLSConfig`、`NetworkACL`、`NetworkSecurityActor`、`ValidationResult`、`UserInputValidator`、`ValidatedActor`、`RateLimiter`、`RateLimitedActor`、`SecurityEvent`、`SecurityAuditActor`、`AnomalyDetector`、`SecurityMonitorActor` 在 `modules/*/src` 中都不存在（`examples` 里同名的 `RateLimitedActor` 是邮箱示例，与本文无关），文末的 `config/security.conf` 也不会被库读取。这些章节标题已标注「示范」，照抄前需要自己实现。
+>
+> 库实际提供的安全能力：
+>
+> | 能力 | 类型 / 入口 | 包 |
+> |---|---|---|
+> | 节点间共享密钥握手（HMAC-SHA256，双向校验） | `RemotingSettings.withSecureCookie(cookie)` | `cactor_remote` |
+> | 节点间 TLS 1.3 双向认证（mTLS，只信任配置的 CA，基于 stdx） | `RemoteTls.fromPemFiles(cert, key, ca)` + `RemotingSettings.withTls(tls)`；接口 `TransportSecurity` 在 `cactor_foundation` | `cactor_remote` |
+> | 按 actor 路径与操作授权的令牌（自定义 HMAC 格式，非 RFC 7519 JWT） | `ScopedToken`、`ScopedTokenCodec`、`TokenAuthorizer` / `ScopedTokenAuthorizer`、`AuthGate` | `cactor_platform.auth` |
+> | Edge 断线重连恢复令牌（HMAC 签名、带过期） | `EdgeRecoveryToken`、`EdgeTokenResult` | `cactor_platform.edge` |
+>
+> 共享密钥和 TLS 默认都不开启，可以叠加使用；TLS 配置示例见 `modules/remote/src/remote_tls.cj` 文件头，CI 用 `tools/cluster_demo.sh --tls` 验证。库不提供消息级签名/加密、RBAC、输入校验框架、限流器、安全审计或异常检测。平台 MCP HTTP 入口目前没有请求鉴权和请求体上限，加固前不要暴露到公网，见 [生产加固计划](../plan/20261130.md) P0-1。
+
 ## 📋 安全概览
 
-CActor v1.2.0 提供了多层安全防护机制，确保Actor系统在各种环境下的安全运行。本指南涵盖了认证、授权、网络安全、数据保护等关键安全领域。
+本指南讨论基于 CActor 构建系统时的认证、授权、网络安全与数据保护思路。库已提供的能力见上方表格，其余内容是应用层示范。
 
 ## 🛡️ 安全架构
 
@@ -32,9 +47,11 @@ CActor v1.2.0 提供了多层安全防护机制，确保Actor系统在各种环�
 └─────────────────────────────────────────────────────────────┘
 ```
 
+> 上图是分层防护的思路示意。库内置的只有网络层的 TLS 加密与握手鉴权，以及 Actor 隔离（私有状态、串行邮箱）；其余模块需要应用自行实现或借助外部设施。
+
 ## 🔐 认证和授权
 
-### 1. Actor认证
+### 1. Actor认证（应用层示范，非库 API）
 
 ```cangjie
 // 认证Actor身份
@@ -71,7 +88,7 @@ class SecureUserActor <: AuthenticatedActor {
 }
 ```
 
-### 2. 基于角色的访问控制 (RBAC)
+### 2. 基于角色的访问控制 (RBAC)（应用层示范，非库 API）
 
 ```cangjie
 // 权限定义
@@ -133,7 +150,9 @@ class AuthorizedActor <: Actor {
 }
 ```
 
-### 3. JWT令牌认证
+### 3. JWT令牌认证（应用层示范，非库 API）
+
+> 库内置的令牌是 `cactor_platform.auth` 的 `ScopedToken`（`ScopedTokenCodec.issue` 签发、`AuthGate.check` 校验），不是下面的 `JWTToken`。
 
 ```cangjie
 // JWT令牌处理
@@ -184,7 +203,7 @@ class JWTAuthActor <: Actor {
 
 ## 🔒 消息安全
 
-### 1. 消息签名和验证
+### 1. 消息签名和验证（应用层示范，非库 API）
 
 ```cangjie
 // 签名消息
@@ -238,7 +257,7 @@ class SecureMessageActor <: Actor {
 }
 ```
 
-### 2. 消息加密
+### 2. 消息加密（应用层示范，非库 API）
 
 ```cangjie
 // 加密消息
@@ -284,7 +303,14 @@ class EncryptedMessageActor <: Actor {
 
 ## 🌐 网络安全
 
-### 1. TLS配置
+### 1. TLS配置（应用层示范，非库 API）
+
+> 下面的 `TLSConfig`（keystore / truststore 风格）不是库 API。节点间 TLS 请用 `cactor_remote.RemoteTls`：
+>
+> ```cangjie
+> let tls = RemoteTls.fromPemFiles("node.pem", "node-key.pem", "ca.pem")
+> remote.configure(RemotingSettings.defaults().withTls(tls))   // 在 start 之前
+> ```
 
 ```cangjie
 // TLS配置
@@ -321,7 +347,7 @@ let remoteConfig = RemoteConfig.create()
     .withCertificateValidation(true)
 ```
 
-### 2. 网络访问控制
+### 2. 网络访问控制（应用层示范，非库 API）
 
 ```cangjie
 // IP白名单
@@ -368,7 +394,7 @@ class NetworkSecurityActor <: Actor {
 
 ## 🛡️ 输入验证和防护
 
-### 1. 输入验证
+### 1. 输入验证（应用层示范，非库 API）
 
 ```cangjie
 // 输入验证器
@@ -452,7 +478,7 @@ class ValidatedActor <: Actor {
 }
 ```
 
-### 2. 速率限制
+### 2. 速率限制（应用层示范，非库 API）
 
 ```cangjie
 // 速率限制器
@@ -500,7 +526,7 @@ class RateLimitedActor <: Actor {
 
 ## 📊 安全监控和审计
 
-### 1. 安全事件记录
+### 1. 安全事件记录（应用层示范，非库 API）
 
 ```cangjie
 // 安全事件
@@ -540,7 +566,7 @@ class SecurityAuditActor <: Actor {
 }
 ```
 
-### 2. 异常行为检测
+### 2. 异常行为检测（应用层示范，非库 API）
 
 ```cangjie
 // 异常检测器
@@ -598,7 +624,9 @@ class SecurityMonitorActor <: Actor {
 
 ## 🔧 安全配置
 
-### 1. 安全配置文件
+### 1. 安全配置文件（应用层示范，非库 API）
+
+> 库不读取下面的 `config/security.conf`，其中的配置项都不存在，仅用来说明应用自己的配置可以怎样组织。
 
 ```hocon
 # config/security.conf
@@ -660,7 +688,7 @@ cactor {
 }
 ```
 
-### 2. 环境变量安全
+### 2. 环境变量安全（通用建议）
 
 ```bash
 # 安全的环境变量设置
@@ -679,6 +707,6 @@ export DB_PASSWORD=$(vault kv get -field=password secret/database)
 
 ---
 
-**CActor v1.2.0 - 多层安全防护，企业级安全保障！** 🔒
+库已提供的安全能力以文首表格为准。
 
-*最后更新: 2025年7月3日*
+*最后更新: 2026年11月30日（标注示范代码与库能力）*

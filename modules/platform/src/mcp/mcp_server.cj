@@ -11,17 +11,31 @@
  *
  * 传输：stdx.net.http（不新建 HTTP 栈）。`handle(path, body)` 是纯函数式的单次处理，
  * 便于嵌入式挂载与单测；`start()` 把挂载点注册到真实 HTTP server。
+ *
+ * 安全边界（G0-1）：
+ *   - `handle(path, body)` 是进程内调用，调用方已在信任域内，不做鉴权与大小检查（兼容既有嵌入用法）；
+ *   - 网络入口（`start` 注册的 HTTP 处理与 `handleRequest`）在配置了 `authGate` 时要求
+ *     `Authorization: Bearer <scoped token>`：无票/坏票/过期 401，令牌不覆盖挂载路径或无 `call` scope 403，
+ *     两种拒绝都不会调用 provider；
+ *   - 请求体上限 `maxBodyBytes`（默认 4MB）：Content-Length 超限直接 413，分块传输按上限边读边截止，
+ *     不会先把任意大的 body 读进内存再判断；
+ *   - `start` 绑定非回环地址（如 0.0.0.0）且未配置鉴权时拒绝启动，除非显式
+ *     `allowUnauthenticatedNonLoopback: true`——tools/call 等同远程执行，静默暴露到网络的代价远大于多写一个参数。
  */
 package cactor_platform.mcp
 
 import std.collection.*
-import std.io.{StringReader}
+import std.io.{InputStream}
 import std.sync.*
 import std.time.*
 import stdx.encoding.json.*
 import stdx.log.{LogLevel}
 import stdx.net.http.*
 import cactor_core.typed.{TypedAskTimeoutException, TypedPromise}
+import cactor_platform.auth.{AccessOp, AuthGate, AuthDecision}
+
+/** HTTP 入口默认请求体上限：4MB，足够容纳正常的 JSON-RPC 调用，又不会被单个请求耗尽内存 */
+public let MCP_DEFAULT_MAX_BODY_BYTES: Int64 = 4 * 1024 * 1024
 
 /** 一次 HTTP 响应的状态与体（与框架无关，便于测试与嵌入式路由） */
 public struct McpHttpResponse {
@@ -78,12 +92,29 @@ public class McpServer {
     private let serverName: String
     private let serverVersion: String
     private let defaultTimeout: Duration
+    private let authGate: Option<AuthGate>
+    private let maxBodyBytes: Int64
 
+    /**
+     * @param authGate 网络入口的鉴权；None 表示不鉴权（此时 `start` 只允许绑回环地址，除非显式 opt-in）
+     * @param maxBodyBytes 网络入口的请求体上限（字节），超限 413
+     */
     public init(serverName!: String = "cactor-mcp", serverVersion!: String = "1.2.1",
-        defaultTimeout!: Duration = Duration.second * 30) {
+        defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate> = None,
+        maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES) {
+        if (maxBodyBytes <= 0) {
+            throw IllegalArgumentException("maxBodyBytes 必须为正数: ${maxBodyBytes}")
+        }
         this.serverName = serverName
         this.serverVersion = serverVersion
         this.defaultTimeout = defaultTimeout
+        this.authGate = authGate
+        this.maxBodyBytes = maxBodyBytes
+    }
+
+    /** 是否配置了网络入口鉴权 */
+    public func requiresAuth(): Bool {
+        authGate.isSome()
     }
 
     /** 挂载工具提供方；path 必须以 '/' 开头（例如 "/mcp"） */
@@ -109,10 +140,34 @@ public class McpServer {
     }
 
     /**
+     * 网络入口的单次处理：先鉴权（401/403），再检查体积（413），通过后等同 `handle(path, body)`。
+     * `authorization` 是 `Authorization` 头原文（`Bearer <token>`，也接受裸令牌）；未配置鉴权时忽略。
+     * 便于把 MCP 挂到其他 HTTP 框架时复用同一套检查。
+     */
+    public func handleRequest(path: String, body: String, authorization!: Option<String> = None): McpHttpResponse {
+        if (let Some(rejected) <- checkAuth(path, authorization)) {
+            return rejected
+        }
+        if (Int64(body.size) > maxBodyBytes) {
+            return tooLarge()
+        }
+        handle(path, body)
+    }
+
+    /**
      * 启动真实 HTTP 服务（后台线程 serve），返回可关闭的句柄。
      * port 为 0 时由系统分配，句柄的 `port` 是实际端口。
+     *
+     * 绑定非回环地址且未配置 `authGate` 时抛 IllegalStateException；确实要在受信网络里裸奔
+     * （例如前面另有网关做鉴权）时传 `allowUnauthenticatedNonLoopback: true`。
      */
-    public func start(address!: String = "127.0.0.1", port!: UInt16 = 0): RunningMcpServer {
+    public func start(address!: String = "127.0.0.1", port!: UInt16 = 0,
+        allowUnauthenticatedNonLoopback!: Bool = false): RunningMcpServer {
+        if (authGate.isNone() && !isLoopbackAddress(address) && !allowUnauthenticatedNonLoopback) {
+            throw IllegalStateException(
+                "MCP server 拒绝在非回环地址 ${address} 上无鉴权启动：请配置 authGate，" +
+                "或在确认前置网关已鉴权时显式传 allowUnauthenticatedNonLoopback: true")
+        }
         let server = ServerBuilder().addr(address).port(port).build()
         server.logger.level = LogLevel.OFF
         let me = this
@@ -131,17 +186,59 @@ public class McpServer {
     }
 
     private func serveHttp(ctx: HttpContext, path: String): Unit {
-        var body = ""
-        try {
-            body = StringReader(ctx.request.body).readToEnd()
-        } catch (e: Exception) {
-            body = ""
-        }
-        let resp = handle(path, body)
-        ctx.responseBuilder
+        let resp = serveHttpInner(ctx, path)
+        let builder = ctx.responseBuilder
             .status(resp.status)
             .header("Content-Type", "application/json")
-            .body(resp.body)
+        if (resp.status == 401u16) {
+            builder.header("WWW-Authenticate", "Bearer")
+        }
+        if (resp.status == 413u16) {
+            // 剩余 body 没读，连接不能复用
+            builder.header("Connection", "close")
+        }
+        builder.body(resp.body)
+    }
+
+    private func serveHttpInner(ctx: HttpContext, path: String): McpHttpResponse {
+        // 鉴权在读 body 之前：未鉴权的客户端连 body 都不该让我们读
+        if (let Some(rejected) <- checkAuth(path, ctx.request.headers.getFirst("authorization"))) {
+            return rejected
+        }
+        if (let Some(declared) <- ctx.request.bodySize) {
+            if (declared > maxBodyBytes) {
+                return tooLarge()
+            }
+        }
+        let bytes = match (readBounded(ctx.request.body, maxBodyBytes)) {
+            case Some(b) => b
+            case None => return tooLarge()
+        }
+        let body = try {
+            String.fromUtf8(bytes)
+        } catch (e: Exception) {
+            // 非法 UTF-8 交给 JSON 解析报 -32700，与坏 JSON 同一种形态
+            ""
+        }
+        handle(path, body)
+    }
+
+    /** 返回 Some(拒绝响应) 表示不放行；未配置鉴权时总是放行 */
+    private func checkAuth(path: String, authorization: Option<String>): Option<McpHttpResponse> {
+        let gate = match (authGate) {
+            case Some(g) => g
+            case None => return None<McpHttpResponse>
+        }
+        // 整个挂载点按 call 授权：tools/list 也会暴露工具面，不单独放宽为 read
+        match (gate.check(bearerToken(authorization), path, AccessOp.Call)) {
+            case AuthDecision.Allowed(_) => None<McpHttpResponse>
+            case AuthDecision.Rejected(status, reason) =>
+                Some<McpHttpResponse>(McpHttpResponse(UInt16(status), errorBody(reason)))
+        }
+    }
+
+    private func tooLarge(): McpHttpResponse {
+        McpHttpResponse(413u16, errorBody("请求体超过上限 ${maxBodyBytes} 字节"))
     }
 
     private func dispatch(provider: McpToolProvider, body: String): McpHttpResponse {
@@ -255,6 +352,60 @@ public class McpServer {
         }
         McpHttpResponse(200u16, rpcResult(id, contentResult(text, false)))
     }
+}
+
+/** 回环地址判定：只认字面量（不做 DNS 解析，避免解析结果与实际绑定不一致） */
+func isLoopbackAddress(address: String): Bool {
+    let a = address.trimAscii().toAsciiLower()
+    a == "localhost" || a == "::1" || a == "[::1]" || a.startsWith("127.")
+}
+
+/** 取 Bearer 令牌；不带 Bearer 前缀时按裸令牌处理（校验失败自然是 401） */
+func bearerToken(authorization: Option<String>): Option<String> {
+    match (authorization) {
+        case Some(raw) =>
+            let text = raw.trimAscii()
+            if (text.isEmpty()) {
+                return None<String>
+            }
+            if (text.toAsciiLower().startsWith("bearer ")) {
+                Some<String>(text[7..].trimAscii())
+            } else {
+                Some<String>(text)
+            }
+        case None => None<String>
+    }
+}
+
+/**
+ * 按上限读取：最多读 maxBytes + 1 个字节就停，超出返回 None。
+ * 不能用 readToEnd——那会先把任意大小的 body 读进内存，上限形同虚设。
+ */
+func readBounded(input: InputStream, maxBytes: Int64): Option<Array<Byte>> {
+    let out = ArrayList<Byte>()
+    let buf = Array<Byte>(8192, repeat: 0)
+    while (true) {
+        let n = try {
+            input.read(buf)
+        } catch (e: Exception) {
+            // 读失败（客户端断开等）按空 body 处理，后续得到解析错误而不是 500
+            return Some<Array<Byte>>(Array<Byte>())
+        }
+        if (n <= 0) {
+            break
+        }
+        if (Int64(out.size) + n > maxBytes) {
+            return None<Array<Byte>>
+        }
+        out.add(all: buf[..n])
+    }
+    Some<Array<Byte>>(out.toArray())
+}
+
+func errorBody(message: String): String {
+    let obj = JsonObject()
+    obj.put("error", JsonString(message))
+    obj.toString()
 }
 
 func parseObject(body: String): Option<JsonObject> {

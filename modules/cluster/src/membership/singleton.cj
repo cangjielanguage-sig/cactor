@@ -12,6 +12,9 @@
  *   进程通常还在、实例可能还在停止，继续等它回应，最多 SINGLETON_HANDOVER_GRACE_MS（10 s，对标 Akka 的
  *   hand-over-retry）。两种离开方式经集群事件区分：成员被移除前，所有可达节点都必定看到过它的 Exiting 或 Down。
  *   收到请求的节点无条件让出（放弃自己的获取），视图暂时不一致时只影响可用性、不会出现两个实例。
+ *   代价（G1-2）：不可达但仍 Up 的成员同样要确认。默认 NoDowning 下它不会被自动 down，HandOver 会一直等，
+ *   单例在它恢复或被 down 之前不启动。等待超过 handOverWarnAfter 记 WARN（按窗口重复）并经 handOverHealth()
+ *   暴露在等谁、其中谁不可达；生产环境请配置 SBR（见 sbr.cj），不要指望超时强启。
  * - 每个节点都可以通过 proxy 发送消息：消息先进本节点的管理器，本节点运行着实例就直接投递，
  *   否则经远程发给最老成员的管理器（入口 singleton-<名称>）；对方正在握手时由它缓冲，实例启动后按序投递。
  *   还不知道实例在哪里时先缓冲（默认最多 1000 条，超出丢弃最早的）。
@@ -33,6 +36,7 @@ import std.sync.*
 import std.time.*
 import std.collection.*
 import std.convert.*
+import std.sort.*
 import cactor.api.{CActorSystem}
 import cactor_core.actor.{Actor, ActorContext, ActorRef, Terminated, PoisonPill}
 import cactor_core.message.{Message, MessageResult, StringMessage}
@@ -88,6 +92,13 @@ class SingletonShared {
     var leaseAttempts: Int64 = 0
     var leaseFailures: Int64 = 0
     var leaseLost: Int64 = 0
+    // HandOver 等待的观测数据（管理器每个 tick 刷新，见 SingletonHandOverHealth）
+    var handOverWaiting = false
+    var handOverWaitedMs: Int64 = 0
+    var handOverSlow = false
+    var handOverPending: Array<String> = Array<String>()
+    var handOverUnreachable: Array<String> = Array<String>()
+    var handOverSlowWarnings: Int64 = 0
 }
 
 /** 租约获取结果（获取在独立线程上执行，结果回送管理器） */
@@ -127,44 +138,102 @@ class SingletonLeaseLost <: Message {
  *   - bufferSize：位置未知时代理缓冲的消息数（默认 1000）。
  *   - lease：可选租约（默认无，行为与之前完全相同）。每个节点传入自己的 Lease 对象：同一个 leaseName、各自唯一的 ownerName。
  *   - leaseRetryMin / leaseRetryMax：获取失败后的指数退避区间（默认 200 ms ~ 5 s，对标 Akka lease-retry-interval）。
+ *   - handOverWarnAfter：HandOver 等待超过该时长开始告警（每过一个窗口再告警一次），并计入
+ *     ClusterSingleton.handOverHealth 的 slow（默认 10 s）。只影响观测，不影响正确性：
+ *     最老成员仍会一直等每个 Up / Leaving / Exiting 成员确认，绝不因等久了就启动实例（否则可能两个实例同时运行）。
+ *
+ * 注意（NoDowning 风险）：ClusterSettings.defaults() 的 downing 是 NoDowning。此时网络断开的成员一直是
+ * "不可达但 Up"，HandOver 会一直等它，单例在它恢复或被 down 之前不会启动。生产环境请配置 SBR
+ * （DowningStrategy.KeepMajority / KeepOldest / StaticQuorum），或由运维根据 handOverHealth 手动 down。
  */
 public struct ClusterSingletonSettings {
     public let bufferSize: Int64
     public let lease: Option<Lease>
     public let leaseRetryMin: Duration
     public let leaseRetryMax: Duration
+    public let handOverWarnAfter: Duration
 
     public init() {
         this(1000, None<Lease>, Duration.millisecond * 200, Duration.second * 5)
     }
 
     public init(bufferSize: Int64, lease: Option<Lease>, leaseRetryMin: Duration, leaseRetryMax: Duration) {
+        this(bufferSize, lease, leaseRetryMin, leaseRetryMax, Duration.second * 10)
+    }
+
+    public init(bufferSize: Int64, lease: Option<Lease>, leaseRetryMin: Duration, leaseRetryMax: Duration,
+        handOverWarnAfter: Duration) {
         if (bufferSize <= 0) {
             throw IllegalArgumentException("单例缓冲区大小必须为正：${bufferSize}")
         }
         if (leaseRetryMin <= Duration.Zero || leaseRetryMax < leaseRetryMin) {
             throw IllegalArgumentException("租约重试间隔必须为正且 max >= min")
         }
+        if (handOverWarnAfter <= Duration.Zero) {
+            throw IllegalArgumentException("handOverWarnAfter 必须为正：${handOverWarnAfter}")
+        }
         this.bufferSize = bufferSize
         this.lease = lease
         this.leaseRetryMin = leaseRetryMin
         this.leaseRetryMax = leaseRetryMax
+        this.handOverWarnAfter = handOverWarnAfter
     }
 
     public func withBufferSize(n: Int64): ClusterSingletonSettings {
-        ClusterSingletonSettings(n, lease, leaseRetryMin, leaseRetryMax)
+        ClusterSingletonSettings(n, lease, leaseRetryMin, leaseRetryMax, handOverWarnAfter)
     }
 
     public func withLease(l: Lease): ClusterSingletonSettings {
-        ClusterSingletonSettings(bufferSize, Some(l), leaseRetryMin, leaseRetryMax)
+        ClusterSingletonSettings(bufferSize, Some(l), leaseRetryMin, leaseRetryMax, handOverWarnAfter)
     }
 
     public func withoutLease(): ClusterSingletonSettings {
-        ClusterSingletonSettings(bufferSize, None<Lease>, leaseRetryMin, leaseRetryMax)
+        ClusterSingletonSettings(bufferSize, None<Lease>, leaseRetryMin, leaseRetryMax, handOverWarnAfter)
     }
 
     public func withLeaseRetry(min: Duration, max: Duration): ClusterSingletonSettings {
-        ClusterSingletonSettings(bufferSize, lease, min, max)
+        ClusterSingletonSettings(bufferSize, lease, min, max, handOverWarnAfter)
+    }
+
+    /** HandOver 告警阈值（见 handOverWarnAfter），其余不变 */
+    public func withHandOverWarnAfter(d: Duration): ClusterSingletonSettings {
+        ClusterSingletonSettings(bufferSize, lease, leaseRetryMin, leaseRetryMax, d)
+    }
+}
+
+/**
+ * 单例 HandOver 的健康度快照（运维观测，G1-2）。
+ *
+ * 最老成员启动实例前必须收齐其他每个 Up / Leaving / Exiting 成员的 HANDOVER_DONE（单活不依赖视图收敛），
+ * 因此这里不设超时强启——只把"卡了多久、在等谁"变成可查询、可告警的数据：
+ *   - `waiting`：本节点是否正在等待 HandOver 确认；
+ *   - `waitedMs`：本轮已等待多久（不在等待时为 0）；
+ *   - `slow`：是否已超过 ClusterSingletonSettings.handOverWarnAfter；
+ *   - `pendingMembers`：还没确认的成员地址（排序）；
+ *   - `unreachablePending`：其中当前不可达的成员——NoDowning 下它们不会被自动 down，需要运维处理；
+ *   - `slowWarnings`：累计告警次数（每过一个阈值窗口 +1）。
+ */
+public struct SingletonHandOverHealth <: ToString {
+    public let waiting: Bool
+    public let waitedMs: Int64
+    public let slow: Bool
+    public let pendingMembers: Array<String>
+    public let unreachablePending: Array<String>
+    public let slowWarnings: Int64
+
+    public init(waiting: Bool, waitedMs: Int64, slow: Bool, pendingMembers: Array<String>,
+        unreachablePending: Array<String>, slowWarnings: Int64) {
+        this.waiting = waiting
+        this.waitedMs = waitedMs
+        this.slow = slow
+        this.pendingMembers = pendingMembers
+        this.unreachablePending = unreachablePending
+        this.slowWarnings = slowWarnings
+    }
+
+    public func toString(): String {
+        "SingletonHandOverHealth(等待 ${waiting}, ${waitedMs} ms, 慢 ${slow}, 未确认 ${String.join(pendingMembers, delimiter: ",")}, " +
+            "其中不可达 ${String.join(unreachablePending, delimiter: ",")}, 告警 ${slowWarnings})"
     }
 }
 
@@ -191,16 +260,27 @@ class SingletonAcquisition {
     var lastSentMs: Int64 = -1
     // 正常离开后已被移除的成员：从何时起不在成员表里（超过宽限期不再等）
     let goneSince = HashMap<String, Int64>()
+    // 本轮开始等待的时刻与上次告警时已等待的时长（毫秒，-1 = 还没告警过）
+    let startedMs: Int64
+    var lastWarnMs: Int64 = -1
 
     init(round: Int64, pending: HashSet<String>) {
         this.round = round
         this.pending = pending
+        this.startedMs = monotonicMillis()
     }
 }
 
 let SINGLETON_HANDOVER_RESEND_MS: Int64 = 200
 /** 正常离开后已被移除、却一直没有回应的成员最多等多久（它的进程多半已退出） */
 public let SINGLETON_HANDOVER_GRACE_MS: Int64 = 10000
+
+/** 成员地址排序后返回（告警与健康度输出稳定，便于比对） */
+func sortedMembers(set: HashSet<String>): Array<String> {
+    let l = ArrayList<String>(set)
+    sort(l)
+    l.toArray()
+}
 
 func singletonEndpoint(name: String): String {
     "singleton-${name}"
@@ -221,6 +301,7 @@ class SingletonManager <: Actor {
     let lease: Option<Lease>
     let leaseRetryMinMs: Int64
     let leaseRetryMaxMs: Int64
+    let handOverWarnMs: Int64
     // 租约状态：本管理器视角下是否持有、是否有获取在途、第几次获取（迟到的结果 / lost 信号按它过滤）
     var leaseHeld = false
     var leaseAcquiring = false
@@ -253,6 +334,7 @@ class SingletonManager <: Actor {
         this.leaseRetryMinMs = settings.leaseRetryMin.toMilliseconds()
         this.leaseRetryMaxMs = settings.leaseRetryMax.toMilliseconds()
         this.leaseBackoffMs = settings.leaseRetryMin.toMilliseconds()
+        this.handOverWarnMs = settings.handOverWarnAfter.toMilliseconds()
     }
 
     public prop name: String {
@@ -284,6 +366,7 @@ class SingletonManager <: Actor {
         match (message) {
             case _: SingletonTick =>
                 evaluate(context)
+                publishHandOverHealth()
                 flush()
             case p: ProxyEnvelope =>
                 buffer.add(p)
@@ -424,11 +507,73 @@ class SingletonManager <: Actor {
             return
         }
         let now = monotonicMillis()
+        warnIfHandOverSlow(acq, now)
         if (acq.lastSentMs < 0 || now - acq.lastSentMs >= SINGLETON_HANDOVER_RESEND_MS) {
             acq.lastSentMs = now
             for (p in acq.pending) {
                 sendControl(p, "HO", acq.round)
             }
+        }
+    }
+
+    /**
+     * HandOver 等待超过阈值时告警，每过一个阈值窗口再告警一次（一次性的 warn 在长时间故障里会被后续日志淹没）。
+     * 只告警不强启：未确认的成员可能还运行着实例，提前启动就是双活。
+     */
+    private func warnIfHandOverSlow(acq: SingletonAcquisition, now: Int64): Unit {
+        let waited = now - acq.startedMs
+        if (waited < handOverWarnMs || (acq.lastWarnMs >= 0 && waited - acq.lastWarnMs < handOverWarnMs)) {
+            return
+        }
+        acq.lastWarnMs = waited
+        synchronized(shared.lock) {
+            shared.handOverSlowWarnings++
+        }
+        let unreachable = HashSet<String>(cluster.state().unreachable)
+        let pending = sortedMembers(acq.pending)
+        let blocked = ArrayList<String>()
+        for (p in pending) {
+            if (unreachable.contains(p)) {
+                blocked.add(p)
+            }
+        }
+        let hint = if (blocked.isEmpty()) {
+            "（这些节点需要创建同名 ClusterSingleton 且网络可达）"
+        } else {
+            "，其中不可达：${blocked.toArray()}——不可达成员被 down 之前不会被跳过；" +
+                "当前 downing 为 ${downingName(cluster.downingStrategy())}，NoDowning 下请手动 down 或配置 SBR"
+        }
+        log.warn("Singleton ${singletonName} 在 ${cluster.selfAddress} 的 HandOver 已等待 ${waited} ms，仍未确认的成员：${pending}${hint}")
+    }
+
+    /** 把 HandOver 等待状态写进共享区：告警之外，运维还能经 ClusterSingleton.handOverHealth 查询卡在等谁 */
+    private func publishHandOverHealth(): Unit {
+        match (acquisition) {
+            case Some(a) where !a.pending.isEmpty() =>
+                let waited = monotonicMillis() - a.startedMs
+                let unreachable = HashSet<String>(cluster.state().unreachable)
+                let pending = sortedMembers(a.pending)
+                let blocked = ArrayList<String>()
+                for (p in pending) {
+                    if (unreachable.contains(p)) {
+                        blocked.add(p)
+                    }
+                }
+                synchronized(shared.lock) {
+                    shared.handOverWaiting = true
+                    shared.handOverWaitedMs = waited
+                    shared.handOverSlow = waited >= handOverWarnMs
+                    shared.handOverPending = pending
+                    shared.handOverUnreachable = blocked.toArray()
+                }
+            case _ =>
+                synchronized(shared.lock) {
+                    shared.handOverWaiting = false
+                    shared.handOverWaitedMs = 0
+                    shared.handOverSlow = false
+                    shared.handOverPending = Array<String>()
+                    shared.handOverUnreachable = Array<String>()
+                }
         }
     }
 
@@ -808,6 +953,17 @@ public class ClusterSingleton {
     public func handOverCount(): Int64 {
         synchronized(shared.lock) {
             shared.handOvers
+        }
+    }
+
+    /**
+     * HandOver 健康度（G1-2）：本节点作为最老成员正在等哪些成员确认、等了多久、其中哪些不可达。
+     * NoDowning 下不可达的 Up 成员会让 HandOver 一直等待，运维据此决定手动 down 或配置 SBR。
+     */
+    public func handOverHealth(): SingletonHandOverHealth {
+        synchronized(shared.lock) {
+            SingletonHandOverHealth(shared.handOverWaiting, shared.handOverWaitedMs, shared.handOverSlow,
+                shared.handOverPending, shared.handOverUnreachable, shared.handOverSlowWarnings)
         }
     }
 

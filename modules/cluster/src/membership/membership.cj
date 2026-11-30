@@ -811,7 +811,15 @@ public struct ClusterSettings {
             seedNodeTimeout, next.toArray(), pruneTombstonesAfter)
     }
 
-    /** gossip 1s、心跳 1s、phi 8、可接受停顿 3s、不自动 down（与 Akka 默认值相同） */
+    /**
+     * gossip 1s、心跳 1s、phi 8、可接受停顿 3s、不自动 down（与 Akka 默认值相同）。
+     *
+     * 生产注意：NoDowning 下网络断开的成员一直是"不可达但 Up"。分片获取 / 移交与单例 HandOver 采用许可式
+     * 两阶段确认（单活不依赖视图收敛，E13′），必须等每个可能托管者确认，因此会一直等它——相关分片与单例
+     * 在它恢复或被 down 之前不可用（等待超过阈值会记 WARN，并经 acquisitionHealth / handOverHealth 暴露）。
+     * 生产环境请配置 SBR：构造时传 DowningStrategy.KeepMajority(...) / KeepOldest / StaticQuorum，
+     * 或在分层配置里设 cluster.downing = keep-majority 等（fromConfig）。
+     */
     public static func defaults(): ClusterSettings {
         ClusterSettings(Duration.second, Duration.second, 8.0, Duration.second * 3, DowningStrategy.NoDowning)
     }
@@ -1908,6 +1916,7 @@ public class Cluster {
     private let daemon: ActorRef
     private let system: CActorSystem
     private let shutdownInstalled = AtomicBool(false)
+    private let downing: DowningStrategy
 
     /**
      * @param roles 本节点角色（对标 Akka roles）：随 gossip 传播，供集群感知路由/分片筛选节点。
@@ -1918,6 +1927,7 @@ public class Cluster {
         this.system = system
         this.selfAddress = remote.getLocalAddress().toString()
         this.selfUid = remote.selfUid()
+        this.downing = settings.downing
         let seedAddrs = Array<String>(seeds.size, { i => seeds[i].toString() })
         let me = selfAddress
         let uid = selfUid
@@ -1926,6 +1936,14 @@ public class Cluster {
         this.daemon = system.actorOf({ => ClusterDaemon(me, uid, seedAddrs, remote, settings, sh, r, dataCenter) },
             "cluster-${me.replace(":", "_").replace(".", "_")}")
         remote.exposeActor("cluster", daemon)
+    }
+
+    /**
+     * 本节点使用的 downing 策略（来自 ClusterSettings.downing）。NoDowning 时不可达成员只能手动 down，
+     * 分片获取与单例 HandOver 会一直等待它们（见 ShardingSettings / ClusterSingletonSettings 的说明）。
+     */
+    public func downingStrategy(): DowningStrategy {
+        downing
     }
 
     /** 本节点的角色（与 Member.roles 一致，排序去重） */

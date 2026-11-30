@@ -1,0 +1,27 @@
+# CActor 官网 —— 基于 Lou Web 框架的独立 cjpm 工程。
+#
+# 独立于根 workspace：官网是部署产物，不参与库模块分层检查，也不进 tools/ci.sh。
+# 构建/运行：source tools/env.sh && cd website && cjpm build && ./target/release/bin/cactor_website
+[package]
+name = "cactor_website"
+version = "1.0.0"
+cjc-version = "1.2.0"
+output-type = "executable"
+description = "CActor 官网（Lou Web 框架承载）"
+
+[dependencies]
+# 与 modules/examples 一致，固定 tag，直接指向 gitcode 上的 Lou 仓库（不依赖本地检出）。
+lou = { git = "https://gitcode.com/catorai/lou.git", tag = "v2.0.0" }
+
+# Lou 依赖 stdx（HTTP 服务端 / JSON）；静态链接，运行时不需要 LD_LIBRARY_PATH。
+[target.x86_64-unknown-linux-gnu.bin-dependencies]
+  path-option = ["${CANGJIE_STDX_PATH}"]
+
+[target.aarch64-unknown-linux-gnu.bin-dependencies]
+  path-option = ["${CANGJIE_STDX_PATH}"]
+
+[target.aarch64-apple-darwin.bin-dependencies]
+  path-option = ["${CANGJIE_STDX_PATH}"]
+
+[target.x86_64-apple-darwin.bin-dependencies]
+  path-option = ["${CANGJIE_STDX_PATH}"]

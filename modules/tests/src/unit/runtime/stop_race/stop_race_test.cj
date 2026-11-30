@@ -88,6 +88,71 @@ public class StopRaceTestSuite {
     }
 
     /**
+     * G0-4 / P0-5 高强度回归：多轮"多发送线程持续 tell + 并发 stop"。
+     *
+     * 窗口位置：发送方已持邮箱锁、读到 TERM_BIT=0，但还没为"一批首条"置 INCOMING_BIT；
+     * 此时停止方锁外置 TERM_BIT，排空走 refill 的锁外快速路径读到 INCOMING_BIT=0 就结束——
+     * 随后发送方入队成功，这条消息既不投递也不计死信。只有 incoming 为空时才可能命中，
+     * 所以发送方每隔几条让出一次 CPU，让 Actor 经常把邮箱处理空。
+     * 每轮各自核对 processed + 死信增量 == 本轮发送数，最后断言失配轮数为 0。
+     */
+    @TestCase
+    public func testStopDrainStress(): Unit {
+        let system = CActorSystemFactory.create("stop-race-stress")
+        let rounds: Int64 = 400
+        let senderCount: Int64 = 4
+        let perSender: Int64 = 400
+        var badRounds: Int64 = 0
+        var lostTotal: Int64 = 0
+        for (round in 0..rounds) {
+            let processed = AtomicInt64(0)
+            let stopped = AtomicBool(false)
+            let dlBefore = system.deadLetterCount()
+            let ref = system.actorOf({ => Counter(processed, stopped) }, "c${round}")
+            let go = AtomicBool(false)
+            let senders = ArrayList<Future<Unit>>()
+            for (_ in 0..senderCount) {
+                senders.add(spawn {
+                    while (!go.load()) {}
+                    for (i in 0..perSender) {
+                        ref.tell(StringMessage("x"))
+                        if (i % 4 == 0) {
+                            sleep(Duration.Zero)
+                        }
+                    }
+                })
+            }
+            // 停止时刻随轮次错开：有的轮在发送早期停，有的在中后期停
+            let stopAfter = (round % 8) * 40
+            let stopper = spawn {
+                while (!go.load()) {}
+                while (processed.load() < stopAfter && !stopped.load()) {
+                    sleep(Duration.Zero)
+                }
+                system.stop(ref)
+            }
+            go.store(true)
+            for (f in senders) {
+                f.get()
+            }
+            stopper.get()
+            let sent = senderCount * perSender
+            waitUntil({ => stopped.load() }, Duration.second * 5)
+            waitUntil({ => processed.load() + system.deadLetterCount() - dlBefore >= sent }, Duration.millisecond * 500)
+            let got = processed.load() + system.deadLetterCount() - dlBefore
+            if (got != sent) {
+                badRounds++
+                lostTotal += sent - got
+            }
+        }
+        if (badRounds > 0) {
+            println("[stop-drain-stress] 失配轮数 ${badRounds}/${rounds}，丢失消息 ${lostTotal}")
+        }
+        @Assert(badRounds, 0)
+        system.terminate()
+    }
+
+    /**
      * 停止后发送的消息必须计为死信（而不是静默丢弃或滞留）
      */
     @TestCase

@@ -14,7 +14,8 @@
  *   日志里已有别的写者写入的事件（同一标识两个实例）时抛 JournalConflictException，交给监督（重启后从日志恢复）；
  * - persistAll 一批事件一次写入、一次 fsync（组提交），全部写入后依次应用；
  * - 创建时（preStart）以及被监督重启后（postRestart）自动恢复：最新快照 → 按序号重放快照之后的事件
- *   （此前按数组位置重放，deleteTo 之后会错位）；
+ *   （此前按数组位置重放，deleteTo 之后会错位）；快照之后的序号必须连续到日志最高序号，有缺口
+ *   （deleteTo 越过了快照覆盖范围、快照丢失）时抛 PersistenceException、恢复失败，交给监督（与类型化引擎一致）；
  * - 事件处理器（applyEvent）抛异常时事件已落库、序号不回退，异常交给监督，重启后重放；
  * - 每 snapshotEvery 个事件自动保存一次快照（<= 0 表示不自动快照）；deleteEventsTo 删除快照已覆盖的事件。
  */
@@ -149,15 +150,25 @@ public abstract class EventSourcedActor <: Actor {
                 sequenceNr = sn.getSequenceNumber()
             }
         }
-        for (env in eventStore.replay(id, sequenceNr + 1, Int64.Max)) {
+        // 与类型化引擎（typed/engine.cj loadEventSourced）同一语义：序号必须从快照之后连续到日志最高序号。
+        // 缺口说明事件被删除了却没有覆盖它们的快照（deleteTo 越过快照、快照丢失），此时拒绝恢复并交给监督——
+        // 带着少了一段事件的状态继续运行比停下来更糟。
+        // 合法场景不受影响：deleteTo 只删到快照及之前时，快照之后的事件仍然完整，重放后序号等于最高序号；
+        // 快照之后没有事件时（例如快照后 deleteTo(快照序号)），最高序号就是快照序号。
+        let snapshotSeq = sequenceNr
+        let highest = eventStore.highestSequenceNr(id)
+        var expected = snapshotSeq + 1
+        for (env in eventStore.replay(id, snapshotSeq + 1, highest)) {
+            if (env.sequenceNr != expected) {
+                throw PersistenceException("${id} 的日志缺少序号 ${expected}..${env.sequenceNr - 1}（快照序号 ${snapshotSeq}）")
+            }
             applyEvent(env.event)
             replayedEvents += 1
             sequenceNr = env.sequenceNr
+            expected++
         }
-        // 快照之后的事件已被删除（deleteTo 越过了快照）时序号仍不能回退：下一次追加的期望序号是日志的最高序号
-        let highest = eventStore.highestSequenceNr(id)
-        if (highest > sequenceNr) {
-            sequenceNr = highest
+        if (expected <= highest) {
+            throw PersistenceException("${id} 的日志缺少序号 ${expected}..${highest}（快照序号 ${snapshotSeq}）")
         }
         recovered = true
         onRecoveryCompleted()
