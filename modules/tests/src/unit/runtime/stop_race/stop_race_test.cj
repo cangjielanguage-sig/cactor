@@ -335,7 +335,7 @@ class GateActor <: Actor {
     public prop name: String { get() { "gate" } }
     public prop description: String { get() { "holds its scheduler thread" } }
 
-    public func receive(message: Message, context: ActorContext): MessageResult {
+    public func receive(message: Message, context: ActorContext): MessageResult { // blocking-ok: 故意占住调度线程以编排停止竞态
         match (message) {
             case _: StringMessage =>
                 processed.fetchAdd(1)
