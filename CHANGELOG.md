@@ -5,7 +5,53 @@
 格式基于 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.0.0/)，
 项目遵循 [语义化版本](https://semver.org/lang/zh-CN/)。
 
-## [未发布]
+## [1.3.0] - 2026-12-01
+
+### 🛡️ 生产加固二期（G1-5…G1-13 / G2 / P2，见 `docs/plan/20261130.md` v4）
+
+延续上一轮 G0/G1 的加固，本轮完成剩余 G1 项与 G2/P2 收敛。版本策略：留在 1.x，公开 API 只增不删（新参数均带默认值），淘汰项只标 `@Deprecated`；仅移除全仓零引用的占位/假实现（逐条见下）。本提交同时包含上一轮 G0/G1 以及此前积累的 `[未发布]` 内容，故整体记为 1.3.0。
+
+#### 💥 行为变更（需关注）
+
+- **集群默认脑裂策略由 `NoDowning` 改为 `KeepMajority`（稳定窗口 7s）**（G1-11，`cactor_cluster.membership`）：`ClusterSettings.defaults()` 与 `fromConfig` 缺省 `cluster.downing` 均取 keep-majority（`DEFAULT_SBR_STABLE_AFTER=7s`）。显式配置 `NoDowning` 时行为不变，但启动时记一条 WARN，并新增 `Cluster.noDowningWarningEmitted()` 供观测。**上一轮「默认 NoDowning」的已知问题到此消除。**
+- **ThreadPerActor 专属线程槽在 Actor 终止时立即归还**（G1-10，`runtime/guardian/actor_cell.cj`）：不再等约 10s 空闲超时才回收，`live` 计数立刻可用；超过 `CACTOR_THREAD_PER_ACTOR_MAX` 回退共享池时新增原子计数 + 限速 WARN（`CACTOR_THREAD_PER_ACTOR_FALLBACK_WARN_MS`，默认 5000ms）；`DispatcherDiagnostics.threadPerActorReleased/threadPerActorFallbacks`、`cactor_thread_per_actor_threads_released_total` / `..._fallbacks_total` 指标可查。**上一轮「ThreadPerActor 槽位回收慢且静默降级」的已知问题到此消除。**
+- **`CActorRuntime` 不再构造/启动 `HighPerformanceActorSystem` 与 runtime `MailboxFactory`（第二套系统）**（G2-2）：`getRuntimeStats` 改为用真实 `actorCount/isRunning/uptime` 组装，签名不变。
+- **类型化热路径**（G1-6，`core/typed/typed_adapter.cj`）：未声明协议的 Actor 跳过 `acceptsProtocol`、同类型走快路径；协议外消息仍进死信，跨节点 codec 不变。语义不变，仅减少每消息装箱/字符串比较。
+- **Receptionist 有界**（P2-5）：`deregister`/`unsubscribe`/实例停止时发 `unwatch`，watch 集合不再无界增长；新增 `watchedPathCount()`。
+- **`askRemote` 超时可虚拟化**（P2-6）：新增 `scheduler!` 参数（默认真实时钟），`ManualTime` 下可驱动。
+- **testkit 同步上下文 watch/unwatch 改为记录 Effect**（P2-6）：不再抛异常，新增 `recordedEffects()/clearEffects()/getLastContext()`。
+- **远程编码失败/准入被拒的可靠消息进入系统死信**（G1-13）：`SimpleRemoteManager.onDropped(callback)` + `DroppedMessageEvent`；`Cluster` 构造时默认转发到 `publishDeadLetter`。
+- **平台 HTTP 限流（可选，默认关闭）**（G1-12）：`cactor_platform.limit.RateLimiter`（固定窗口、有界表、可注入时钟）；`McpServer(rateLimiter! = None)` 超限 429 + `Retry-After`，`EdgeRouter(rateLimiter! = None)` 的 `connect` 超限 429。计数键：已鉴权用 token subject，否则对端地址。
+- **chat 默认有界 + typing 清理**（P2-9）：`ChatService.create(maxThreads! = 10000, maxStatesPerThread! = 4096, threadIdleTtl! = Zero, clock!)`，淘汰最旧、空闲清理；`typing=false` 即删、过期条目清理。历史仍在 DurableStream 中保留。
+- **`deleteScope` 失败可判定且可重入**（P2-9）：尽力删除并抛 `ScopeDeleteIncompleteException(total, deleted, failed)`，重试删净。
+- **token 容差与撤销（默认不改变现状）**（P2-9）：`expired(now, toleranceMillis! = 0)`、`ScopedTokenCodec.verify(..., clockSkewToleranceMillis! = 0)`、可选 `TokenRevocation`/`InMemoryTokenRevocation` 接入 `AuthGate(revocation! = None)`；Edge token 同步。
+- **streams `Materializer.create(TypedActorSystem)` 应用 `islandProps`**（P2-10）：`withSettings` 指定的调度器生效。
+- **持久化**（G2-3）：journal v2 `append` 不再逐次 `stat`（版本号缓存）；`deleteTo` 用独立 `<hex>.journal.del` 删除水位、不再整文件重写（文件 >256KB 且删过半才惰性压缩）；`persistenceIds()` 进程内缓存；`FileDurableStateStore(basePath, crossProcessLock! = true)` 增加跨进程实体写锁（唯一临时文件 + `link(2)`，过期 `rename(2)` 认领，ttl 5s）。
+- **观测读原子化**（G2-5）：`processed()/pendingCount` 读持有者线程每批发布一次的原子快照，监控值最多滞后一批，热路径不逐条加原子写。
+
+#### ✨ 新增公开 API（均带默认值 / 只增）
+
+`RateLimitPolicy/RateLimitDecision/RateLimiter`；`McpServer(rateLimiter!)`、`McpHttpResponse.retryAfterMillis`、`handleRequest(..., callerId!)`；`EdgeRouter(rateLimiter!, tokenClockSkewToleranceMillis!)`、`connect(..., callerId!)`、`EdgeRequest.remoteAddr`；`ScopedToken.tokenId`、`expired(tolerance)`、`TokenRevocation`/`InMemoryTokenRevocation`、`AuthGate(revocation!, clockSkewToleranceMillis!)`、`EdgeRecoveryToken.verify(..., clockSkewToleranceMillis!)`、`ScopeDeleteIncompleteException`；`ChatService.create(maxThreads!, maxStatesPerThread!, threadIdleTtl!, clock!)` + `pruneIdleThreads/threadCount/typingEntryCount/readEntryCount`；`PartyMember.pathString`、`PartyMemberSnapshot/PartyDisconnectedMember/PartySnapshot(toJson/fromJson)/PartyMemberResolver`、`PartyHost.snapshot/resume/disconnectedMembers`；`DroppedMessageEvent`、`SimpleRemoteManager.onDropped`、`Cluster.noDowningWarningEmitted`、`installCoordinatedShutdown(singletons!)`；`FileDurableStateStore(crossProcessLock!)`；`askRemote(scheduler!)`；`Receptionist.watchedPathCount`；`TestActorContext.recordedEffects/clearEffects`、`TestActorRef.getLastContext`；`DispatcherDiagnostics.threadPerActorReleased/threadPerActorFallbacks/setThreadPerActorMax/setStopRaceHook`。
+
+#### 🐛 修复
+
+- **停止竞态确定性回归（G2-7）**：`mboxAdd` 增加测试注入点 `stopRaceHook`（默认 None，生产仅一次原子 load + 判空）。把 `mboxClose()` 临时改回空函数时新注入用例变红、恢复后 6/6 通过；另加优先级邮箱 close/add 压测。
+- **foundation 假实现**（G2-1）：`ConfigValue` 真实存值、新增 `setDouble`、`removeChangeListener` 真实移除（`refEq`）、`getCurrentTimeMillis` 真实时钟、`ConfigStatistics` 真实计数、`RegexValidator` 真校验、`Span.logWithFields` 真拼接、`Ask.getStats` 真实 pending 数、`blackhole` 用 `std.sort`。
+- **G1-7 集群 drain 收尾**：`installCoordinatedShutdown` 新增 `singletons` 等待，依次 离开 Up→分片移交→单例 HandOver→可靠通道排空（共用有界预算），补 Removed 断言；核实全局 Actor 预算（`ActorBudgetExceededException`）与 trace 在 `tell`/`ask`（含 `ctx.ask`、`TypedAsk.ask`）传播并有测试。
+
+#### 📦 公开面收缩（版本政策允许的零引用例外）
+
+- **@Deprecated(since 1.3.0, removal 2.0.0)**：`cactor_runtime.typed.TypedTimers`、`StashBuffer`（指向 core 的 `TypedTimerScheduler`/`TypedStashBuffer`）；`cactor_runtime.mailbox` 子包 14 个公开类型（`Mailbox`/`FoundationMailbox`/`MailboxStats`/`MailboxPerformanceMetrics` 因库内仍在用而保留未弃用）；`cactor_patterns.ask.AskReplyActor`；`cactor_core.typed.SimpleTypedActorSelection`（指向 `actorSelection`/`findActor`）。
+- **零引用删除**（全仓 grep 确认无引用，逐条）：`foundation/memory/numa_memory_pool.cj`（NUMA 假、`findFreeBlock` 恒 None 致无界增长）、`smart_gc.cj`（GC 线程空实现）、`object_pool` 的 `PoolManager`；`xstate` 的 `features/placeholder.cj`、`enterprise/placeholder.cj`、`enterprise/distributed/distributed_state_sync.cj`、`enterprise/event_sourcing/event_store.cj`（模块已冻结，用 `@StateMachine`）。
+- **internal 化**（零引用）：foundation 6 个池类型（`CangjieFriendlyObjectPool`/`PoolStatistics`/`StringPool`/`ByteArrayPool`/`TieredObjectPool`/`PoolTier`）。
+- **延到 2.0 弃用**：foundation `unified_configuration` 与 Enhanced 序列化（示例仍演示旧语义）；本轮在文件头标「非推荐」并从 `cactor_foundation` 门面包移除 `public import serialization.*`。
+- **门面收敛（G1-5）**：推荐入口为 `cactor.api.CActorSystemFactory` + 类型化系统；迁移表见 `docs/MIGRATION.md`「1.3.0 门面收敛」。
+
+#### 🧪 测试与门禁
+
+- 去时序化（G1-8）：core/runtime/patterns/observability/部分 integration 的 `sleep(` 130→24；cluster/remote/platform/persistence/集群集成 82→42；全仓约 211→70。保留项为 `.sleep()` 特性调用、真实网络/故障/测量窗口与场景模拟（逐处中文注明理由）；进一步消除需给库注入可查询状态/时钟，已在计划中登记。
+- 新增回归覆盖：默认 downing 分区（Blackhole 双向断网）、远程死信、集群 drain、ThreadPerActor 槽即时归还与回退计数、观测读稳定性、ask trace 传播、journal 扩展性（stat 缓存/.del 水位/压缩/跨实例 CAS）、限流 429、Party 快照恢复、materializer 调度器等。
+- 构建 `cjpm build` 0 弃用警告；`check_module_deps`/`check_deprecations`/`check_agent_docs`/`check_examples` 通过；`api_snapshot` 已更新并与源码一致（差异全部为新增、`@Deprecated` 或上述零引用删除）。
 
 ### 🛡️ 生产加固（docs/plan/20261130.md G0 / G1）
 
@@ -74,8 +120,8 @@
 
 #### ⚠️ 已知问题（已记入计划）
 
-- `ThreadPerActorExecutor` 的专属线程要在 Actor 停止后空闲约 10s 才回收。线程总数上限 1024，超出后会静默回退到共享池，导致持续负载下 ThreadPerTask 的隔离可能失效。
-- 默认 downing 策略仍是 `NoDowning`，建议在 2.0 改为 `KeepMajority`。
+- `ThreadPerActorExecutor` 的专属线程要在 Actor 停止后空闲约 10s 才回收。线程总数上限 1024，超出后会静默回退到共享池，导致持续负载下 ThreadPerTask 的隔离可能失效。**（1.3.0 已修复：终止即归还槽位、回退计数+限速 WARN。）**
+- 默认 downing 策略仍是 `NoDowning`，建议在 2.0 改为 `KeepMajority`。**（1.3.0 已改为 `KeepMajority(7s)`，显式 NoDowning 启动 WARN。）**
 
 ### ✨ 新增：单节点文件 KV `FileKvStore`（补齐 F6 计划中的文件型实现）
 
