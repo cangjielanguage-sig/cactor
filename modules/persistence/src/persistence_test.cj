@@ -57,9 +57,12 @@ public class FilePersistenceTest {
         let f = File(journal, OpenMode.Append)
         f.write([0, 0, 0, 50, 1, 2, 3])
         f.close()
-        @Expect(store.getEvents("a").size, 2)
-        // 继续追加：残缺尾部被截断，新记录可以正常读出
-        store.saveEvent(BasicEvent("e3", "a", "T", "three", 3))
+        // 崩溃恢复 = 新实例重新打开同一目录：残缺尾部在这里被截断。
+        // 常驻句柄按新设计假定自己是唯一写者，不再每次追加前 stat 文件（G2-3），所以外部写入/崩溃残片只在打开时发现。
+        let recovered = FileEventStore(dir)
+        @Expect(recovered.getEvents("a").size, 2)
+        // 继续追加：残缺尾部已被截断，新记录可以正常读出
+        recovered.saveEvent(BasicEvent("e3", "a", "T", "three", 3))
         let events = FileEventStore(dir).getEvents("a")
         @Expect(events.size, 3)
         @Expect(events[2].getEventData(), "three")

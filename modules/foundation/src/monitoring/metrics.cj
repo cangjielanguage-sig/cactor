@@ -228,7 +228,7 @@ public class TimerMetric <: Metric {
         this.name = name
         this.totalTime = 0.0
         this.count = 0
-        this.minTime = 999999999.0  // 简化实现：使用大数值
+        this.minTime = 999999999.0  // 最小值哨兵：首次 record 时被真实值覆盖
         this.maxTime = 0.0
         this.mutex = Mutex()
         this.labels = labels
@@ -238,7 +238,7 @@ public class TimerMetric <: Metric {
         this.name = name
         this.totalTime = 0.0
         this.count = 0
-        this.minTime = 999999999.0  // 简化实现：使用大数值
+        this.minTime = 999999999.0  // 最小值哨兵：首次 record 时被真实值覆盖
         this.maxTime = 0.0
         this.mutex = Mutex()
         this.labels = HashMap<String, String>()
@@ -265,7 +265,7 @@ public class TimerMetric <: Metric {
         mutex.lock()
         totalTime = 0.0
         count = 0
-        minTime = 999999999.0  // 简化实现：使用大数值
+        minTime = 999999999.0  // 最小值哨兵：首次 record 时被真实值覆盖
         maxTime = 0.0
         mutex.unlock()
     }

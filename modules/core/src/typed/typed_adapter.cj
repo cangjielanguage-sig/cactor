@@ -424,7 +424,13 @@ class TypedActorAdapter <: Actor {
     private let initialAny: Any
     private let rules: SupervisionRules
     private let typedSystem: Option<TypedActorSystem>
-    private let protocolTag: Option<TypedTypeTag>
+    // 协议校验只在声明了协议类型名时进行（P1-6）：未声明的 Actor 每条消息跳过 acceptsProtocol 的调用/解包。
+    private let protocolEnforced: Bool
+    // 期望的类型名预先取出，避免每条消息再做一次 Option 解包
+    private let expectedTypeName: Option<String>
+    // 同类型快路径：同一发送方引用每条消息携带同一个 TypedTypeTag 实例；记录上一条已通过校验的实例，
+    // 下一条若是同一实例（refEq）就直接放行，跳过字符串比较。只在 Actor 线程读写。
+    private var lastAcceptedTag: Option<TypedTypeTag> = None<TypedTypeTag>
     private var behaviorAny: Any
     private var ctxValue: Option<Any> = None<Any>
     private var started: Bool = false
@@ -437,7 +443,11 @@ class TypedActorAdapter <: Actor {
         this.initialAny = initial
         this.rules = rules
         this.typedSystem = typedSystem
-        this.protocolTag = protocolTag
+        this.protocolEnforced = protocolTag.isSome()
+        this.expectedTypeName = match (protocolTag) {
+            case Some(tag) => Some(tag.typeName)
+            case None => None<String>
+        }
         this.behaviorAny = initial
     }
 
@@ -498,7 +508,7 @@ class TypedActorAdapter <: Actor {
         }
         match (message) {
             case p: TypedPayloadBox =>
-                if (!acceptsProtocol(p)) {
+                if (protocolEnforced && !acceptsProtocol(p)) {
                     return MessageResult.Unhandled
                 }
                 deliverAny(p.payload, c)
@@ -531,29 +541,49 @@ class TypedActorAdapter <: Actor {
     }
 
     private func acceptsProtocol(box: TypedPayloadBox): Bool {
-        let expected = match (protocolTag) {
-            case Some(tag) => tag.typeName
+        let expected = match (expectedTypeName) {
+            case Some(n) => n
             case None => return true
         }
-        let actual = match (box.typeTag) {
-            case Some(tag) => Some(tag.typeName)
-            case None => match (box.payload as Message) {
-                case Some(m) => Some(m.messageType())
-                case None => TypedPayloadCodecs.typeNameOfValue(box.payload)
-            }
-        }
-        match (actual) {
-            case Some(name) =>
-                if (name != expected) {
-                    let detail = "类型化协议不匹配：期望 ${expected}，收到 ${name}"
-                    TypedTypeExpectations.recordMismatch(detail)
-                    protocolMismatchLog.tryLog({ s => typedLifecycleLog.warn(s) }, { => detail })
+        match (box.typeTag) {
+            case Some(tag) =>
+                // 同类型快路径：同一发送方引用的 tag 实例不变，上一条已通过校验就直接放行（跳过字符串比较）
+                match (lastAcceptedTag) {
+                    case Some(prev) where refEq(prev, tag) =>
+                        TypedTypeExpectations.recordChecked()
+                        return true
+                    case _ => ()
+                }
+                if (tag.typeName != expected) {
+                    rejectProtocolMismatch(expected, tag.typeName)
                     return false
                 }
+                lastAcceptedTag = Some(tag)
                 TypedTypeExpectations.recordChecked()
-            case None => TypedTypeExpectations.recordUnverified()
+                true
+            case None =>
+                // 未声明类型名：沿用"as T 兜底"，这里只按旧逻辑计算实际类型名做诊断
+                let actual = match (box.payload as Message) {
+                    case Some(m) => Some(m.messageType())
+                    case None => TypedPayloadCodecs.typeNameOfValue(box.payload)
+                }
+                match (actual) {
+                    case Some(name) =>
+                        if (name != expected) {
+                            rejectProtocolMismatch(expected, name)
+                            return false
+                        }
+                        TypedTypeExpectations.recordChecked()
+                    case None => TypedTypeExpectations.recordUnverified()
+                }
+                true
         }
-        true
+    }
+
+    private func rejectProtocolMismatch(expected: String, actual: String): Unit {
+        let detail = "类型化协议不匹配：期望 ${expected}，收到 ${actual}"
+        TypedTypeExpectations.recordMismatch(detail)
+        protocolMismatchLog.tryLog({ s => typedLifecycleLog.warn(s) }, { => detail })
     }
 
     private func deliverAny(payload: Any, c: Any): MessageResult {

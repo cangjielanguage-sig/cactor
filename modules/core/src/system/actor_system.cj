@@ -21,6 +21,11 @@ public interface SimpleFuture<T> {
 /**
  * 简化的Actor系统接口
  * 管理整个Actor系统的生命周期和配置
+ *
+ * **入口收敛（G1-5）**：应用代码请用唯一推荐入口
+ * `cactor.api.CActorSystemFactory.create(name)` 取得 `cactor.api.CActorSystem`（经典 actorOf
+ * 与类型化 `typed()` / `typedActorOf` 都在它上面）；需要类型化系统时从 `CActorSystem.typed()` 取得。
+ * 本接口是 core 层的抽象，由运行时实现，只供上层组件以接口形式依赖，不要直接构造实现类。
  */
 public interface ActorSystem {
     /**

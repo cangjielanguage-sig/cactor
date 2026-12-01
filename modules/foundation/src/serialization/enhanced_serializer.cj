@@ -1,8 +1,13 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * Foundation Layer - 增强序列化框架
+ * Foundation Layer - 增强序列化框架（实验性，非推荐）
  * Plan 0.20 Phase 4.2: 序列化框架优化
  * 实现高性能二进制序列化、版本兼容、自定义序列化器机制
+ *
+ * ⚠️ G2-1：这是与正式实现并行的一套实验性 API，新代码请用
+ * `cactor_foundation.serialization.SerializationManager` / `Serializer<T>`。
+ * 计划随 2.0 移除；届时需同步迁移唯一消费者 examples/enhanced_serialization_demo。
+ * 本轮暂不加 @Deprecated，以免给该示例新增构建警告。
  */
 package cactor_foundation.serialization
 
@@ -610,13 +615,13 @@ func readInt64(data: Array<UInt8>, offset: Int64): Int64 {
     result
 }
 
-// 字符串转字节数组（简化实现）
+// 字符串转字节数组（UTF-8 编码）
 func stringToBytes(str: String): Array<UInt8> {
     // UTF-8 编码
     str.toArray()
 }
 
-// 字节数组转字符串（简化实现）
+// 字节数组转字符串（UTF-8 解码）
 func bytesToString(data: Array<UInt8>): String {
     // UTF-8 解码；非法字节序列抛出 DeserializationException
     try {

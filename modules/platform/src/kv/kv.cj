@@ -115,7 +115,15 @@ public class DDataKvStore <: KvStore {
         out.toArray()
     }
 
+    /**
+     * 原子加：返回值保证 **≥ 本节点已合并本次增量**（`incrementCounter` 同步等待本地生效后读取）。
+     *
+     * 跨节点可见性是最终一致：其他节点并发写入的增量可能还没合并过来，所以这里返回的是
+     * "本地视图 + 本次写入"，不是全局线性一致的最新值；需要读全局多数派请用 `getMajority`。
+     */
     public func incr(key: String, delta: Int64): Int64 {
+        // incrementCounter 内部走同步 update（等待 Replicator Actor 应用本次增量），因此随后的
+        // counterValue 一定包含这次写入；不会出现"加完立刻读还是旧值"。
         replicator.incrementCounter(counterKey(key), delta)
         replicator.counterValue(counterKey(key))
     }
@@ -172,7 +180,7 @@ public class FileKvStore <: KvStore {
     }
 
     public func getMajority(key: String, timeout!: Duration): Option<String> {
-        // 单节点没有副本概念，过半读等价于本地读
+        // 单节点即多数派：没有副本概念，过半读等价于本地读（不引入额外一致性等待）
         get(key)
     }
 
@@ -248,6 +256,7 @@ public class MemoryKvStore <: KvStore {
     }
 
     public func getMajority(key: String, timeout!: Duration): Option<String> {
+        // 单节点即多数派：进程内唯一副本，过半读等价于本地读
         get(key)
     }
 

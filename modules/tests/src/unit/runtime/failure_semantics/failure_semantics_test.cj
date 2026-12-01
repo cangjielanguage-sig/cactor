@@ -142,7 +142,6 @@ public class FailureSemanticsTest {
         }) }, "p")
         parent << Cmd("spawn")
         @Expect(rec.await("c:postStop", T), true)
-        sleep(Duration.millisecond * 200)
         @Expect(rec.count("c:onStarted"), 1)
         @Expect(rec.count("p:postStop"), 0)
         kit.shutdown()
@@ -162,7 +161,6 @@ public class FailureSemanticsTest {
             }))
         kit.actorOf(props, "r")
         @Expect(rec.await("r:postStop", T), true)
-        sleep(Duration.millisecond * 200)
         let starts = rec.count("r:onStarted")
         @Expect(starts >= 2 && starts <= 4, true)
         kit.shutdown()
@@ -200,7 +198,9 @@ public class FailureSemanticsTest {
 
     @TestCase
     public func delayedRestartDoesNotReviveActorStoppedDuringDelay(): Unit {
-        let kit = ActorTestKit("fs-no-revive")
+        // 延迟重建走定时器：用虚拟时钟，先 awaitPending 确认任务登记，再 shutdown，最后推进时钟验证不复活
+        let time = ManualTime()
+        let kit = ActorTestKit("fs-no-revive", time)
         let rec = EventRecorder()
         let props = PropsFactory.create<Actor>({ => Subject("z", rec, { _, m, _ =>
             if (textOf(m) == "fail") {
@@ -211,12 +211,13 @@ public class FailureSemanticsTest {
             OneForOneStrategy(10, Duration.minute, { _ => SupervisionDirective.RestartAfter(Duration.millisecond * 300) }))
         let z = kit.actorOf(props, "z")
         z << Cmd("fail")
-        @Expect(awaitCondition(T, { => rec.contains("z:onStarted") }), true)
-        sleep(Duration.millisecond * 50)
+        // 等延迟重建的定时任务登记，再在延迟期间关闭系统
+        @Expect(time.awaitPending(1), true)
         // 延迟期间关闭系统：Actor 经系统消息停止；到期的 SysRecreate 走死亡后规则，不能复活
         kit.shutdown()
         @Expect(rec.await("z:postStop", T), true)
-        sleep(Duration.millisecond * 500)
+        // 推进虚拟时间越过 300ms：到期的重建不得复活已停止的 Actor
+        time.timePasses(Duration.second)
         @Expect(rec.count("z:postRestart"), 0)
         @Expect(rec.count("z:onStarted"), 1)
     }
@@ -310,6 +311,7 @@ public class FailureSemanticsTest {
             }
             all
         }), true)
+        // 等并发失败触发的系统消息排空，再断言"恰好一次"（确认没有第二次重启需要一小段真实观察窗口）
         sleep(Duration.millisecond * 200)
         for (i in 0..n) {
             @Expect(rec.count("c${i}:preRestart"), 1)

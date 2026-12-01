@@ -533,8 +533,15 @@ public struct TypedAsk {
      *   let reply = p.get(Duration.second)
      */
     public static func askRemote<Req, Res>(target: TypedActorRef<Req>, request: Req,
-        timeout: Duration, cancellation!: Option<AskCancellationToken> = None<AskCancellationToken>): TypedPromise<Res> {
+        timeout: Duration, cancellation!: Option<AskCancellationToken> = None<AskCancellationToken>,
+        scheduler!: Option<ActorScheduler> = None<ActorScheduler>): TypedPromise<Res> {
         if (timeout <= Duration.Zero) { throw IllegalArgumentException("askRemote timeout 必须为正数") }
+        // 超时与本地 ask 一样走可注入的调度器（P2-6b）：默认真实时钟；注入 ManualTime 时可在虚拟时间下触发，
+        // 避免此前用 std Timer.once 无法虚拟化、测试只能 sleep 真实时间。
+        let sched = match (scheduler) {
+            case Some(s) => s
+            case None => RealTimeScheduler.instance
+        }
         let raw = TypedPromise<Any>()
         let targetPath = target.pathString()
         if (let Some(token) <- cancellation) { token.bind(raw, targetPath) }
@@ -544,7 +551,7 @@ public struct TypedAsk {
         let path = "/temp/remote-ask-${remoteSeq.fetchAdd(1) + 1}"
         let replyTo = PromiseActorRef(raw, path)
         try {
-            let timer = Timer.once(timeout, { =>
+            let timer = sched.scheduleOnce(timeout, { =>
                 raw.tryFailure(TypedAskTimeoutException("跨节点 ask ${targetPath} 在 ${timeout} 内没有回复"))
                 ()
             })

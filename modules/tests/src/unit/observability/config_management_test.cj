@@ -273,6 +273,8 @@ public class ManagementServerTest {
             } catch (_: Exception) {
                 break
             }
+            // 慢客户端：每 200ms 只发 1 字节且永不发完请求头——这正是"慢速"语义本身（请求总时限的前提），
+            // 必须真实时间，不能改用条件等待
             sleep(Duration.millisecond * 200)
         }
         @Expect(awaitCondition(Duration.second * 3, { => closed.load() }), true)

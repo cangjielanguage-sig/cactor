@@ -1,7 +1,6 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 状态机宏系统
- * 基于仓颉0.60.5的DSL支持（简化实现）
+ * CActor XState - 状态机宏系统（DSL 描述工具；模块已冻结，新代码用 @StateMachine 宏）
  */
 package cactor_xstate.lang.macros
 
@@ -68,44 +67,44 @@ struct MacroUtils {
     }
 
     /**
-     * 状态机DSL占位符
+     * 状态机 DSL 描述串（真正的编译期检查由 @StateMachine 宏提供）
      */
     public static func createStateMachine(): String {
-        "状态机DSL占位符"
+        "状态机 DSL（编译期能力见 @StateMachine 宏）"
     }
 
     /**
-     * 状态DSL占位符
+     * 状态 DSL 描述串
      */
     public static func createState(): String {
-        "状态DSL占位符"
+        "状态 DSL（编译期能力见 @StateMachine 宏）"
     }
 
     /**
-     * 转换DSL占位符
+     * 转换 DSL 描述串
      */
     public static func createTransition(): String {
-        "转换DSL占位符"
+        "转换 DSL（编译期能力见 @StateMachine 宏）"
     }
 
     /**
-     * 事件DSL占位符
+     * 事件 DSL 描述串
      */
     public static func createEvent(): String {
-        "事件DSL占位符"
+        "事件 DSL（编译期能力见 @StateMachine 宏）"
     }
 
     /**
-     * 守卫DSL占位符
+     * 守卫 DSL 描述串
      */
     public static func createGuard(): String {
-        "守卫DSL占位符"
+        "守卫 DSL（编译期能力见 @StateMachine 宏）"
     }
 
     /**
-     * 动作DSL占位符
+     * 动作 DSL 描述串
      */
     public static func createAction(): String {
-        "动作DSL占位符"
+        "动作 DSL（编译期能力见 @StateMachine 宏）"
     }
 }

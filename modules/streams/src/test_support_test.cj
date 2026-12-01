@@ -19,6 +19,8 @@ func awaitTrue(timeout: Duration, cond: () -> Bool): Bool {
         if (cond()) {
             return true
         }
+        // 本层与 testkit 同层、不能依赖它；这里就是 streams 版的条件等待原语（每 1ms 轮询一次），
+        // 不是测试里等待异步结果的固定时长
         sleep(Duration.millisecond)
     }
     cond()

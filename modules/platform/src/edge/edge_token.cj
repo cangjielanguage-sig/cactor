@@ -58,8 +58,12 @@ public struct EdgeRecoveryToken {
         "${payload}|${signEdgeToken(secret, payload)}"
     }
 
-    /** 校验令牌：先验签再看过期，篡改的令牌不会因为"恰好过期"被误判 */
-    public static func verify(secret: String, token: String, nowMillis!: Int64): EdgeTokenResult {
+    /**
+     * 校验令牌：先验签再看过期，篡改的令牌不会因为"恰好过期"被误判。
+     * `clockSkewToleranceMillis` 是允许的时钟偏差（默认 0 保持现状）。
+     */
+    public static func verify(secret: String, token: String, nowMillis!: Int64,
+        clockSkewToleranceMillis!: Int64 = 0): EdgeTokenResult {
         if (secret.isEmpty()) {
             return Invalid("恢复令牌密钥不能为空")
         }
@@ -103,7 +107,7 @@ public struct EdgeRecoveryToken {
         if (!constantTimeEquals(expectedBytes, actual)) {
             return Invalid("令牌签名不匹配")
         }
-        if (nowMillis > expires) {
+        if (nowMillis > expires + clockSkewToleranceMillis) {
             return Expired(sessionId)
         }
         Valid(sessionId, lastAck)

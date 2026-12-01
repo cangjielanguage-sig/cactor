@@ -111,7 +111,7 @@ public class SimpleQueue<T> <: Queue<T> {
             return None
         }
 
-        // 简化实现：创建新的ArrayList，跳过第一个元素
+        // 出队：ArrayList 没有 O(1) 头部删除，用跳过首元素的新列表实现
         let item = items[0]
         let newItems = ArrayList<T>()
         for (i in 1..items.size) {

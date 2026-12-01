@@ -127,17 +127,123 @@ public class MemoryDurableStateStore <: DurableStateStore {
     }
 }
 
+// ---- 跨进程写锁（共享目录上一个实体的 upsert/delete 临界区）----
+//
+// 为什么要文件锁：进程内 Mutex 只挡住本进程；两个进程（或不同宿主的容器）共享同一目录时，
+// "读修订号 → 比较 → rename 写入"不是原子操作，两个写者都能通过检查。这里用共享目录本身做协调点：
+// 竞争者把完整内容写进自己独有的临时文件，再 link(2) 成锁文件；link 的目标已存在时失败，
+// 同一个锁文件只可能有一个赢家（与 FileLease 相同的原子创建手法，避免看见写了一半的锁）。
+// 持有者崩溃不释放时，锁记录带到期时间：过期后竞争者用 rename(2) 原子"认领"旧锁再重试，
+// 只有一个认领者成功，避免两个接管者同时进入临界区（防永久锁死）。
+//
+// 保证边界（诚实说明）：临界区只有一次小文件读写，远短于 ttl（5 s）；进程若在临界区内停顿超过 ttl，
+// 接管者会进入，这时仍需要 fencing token（FencedDurableStateStore + 租约）才能拦住迟到的写入。
+let DURABLE_LOCK_TTL_MS: Int64 = 5000
+let DURABLE_LOCK_TIMEOUT_MS: Int64 = 15000
+let durableLockSeq = AtomicInt64(0)
+
+func readDurableLock(path: String): Option<(String, Int64)> {
+    if (!exists(path)) {
+        return None
+    }
+    try {
+        let (records, _) = splitRecords(File.readFrom(path))
+        if (records.isEmpty()) {
+            return None
+        }
+        let r = RecordReader(records[0])
+        let owner = r.getString()
+        let expiresAt = r.getInt64()
+        Some((owner, expiresAt))
+    } catch (_: Exception) {
+        // 内容不可读：按已过期处理。宁可让一个活着的持有者被误判（它有 fencing 兜底），也不要崩溃后永久锁死
+        None
+    }
+}
+
+/** 获取实体写锁，返回本持有者标识；超时抛 PersistenceException */
+func acquireDurableLock(lockPath: String): String {
+    let deadline = wallClockMillis() + DURABLE_LOCK_TIMEOUT_MS
+    while (true) {
+        let owner = "${tempWriteNonce}-${durableLockSeq.fetchAdd(1)}"
+        let now = wallClockMillis()
+        let tmp = tempPathFor(lockPath)
+        let f = File(tmp, OpenMode.Write)
+        try {
+            f.write(RecordWriter().putString(owner).putInt64(now + DURABLE_LOCK_TTL_MS).toRecord())
+            f.flush()
+        } finally {
+            f.close()
+        }
+        let created = linkFile(tmp, lockPath)
+        unlinkFile(tmp)
+        if (created) {
+            return owner
+        }
+        match (readDurableLock(lockPath)) {
+            case Some((observedOwner, expiresAt)) =>
+                if (now >= expiresAt) {
+                    // 认领前再读一次：确认移走的仍是刚才那个过期记录，而不是别人刚接手的新锁（缩小 ABA 窗口）
+                    match (readDurableLock(lockPath)) {
+                        case Some((owner2, expires2)) where owner2 == observedOwner && expires2 == expiresAt => {
+                            // 原子认领旧锁：rename 只有一个赢家；赢家删掉认领文件后重试创建
+                            let claim = "${lockPath}.stale.${tempWriteNonce}.${durableLockSeq.fetchAdd(1)}"
+                            try {
+                                atomicReplace(lockPath, claim)
+                            } catch (_: Exception) {
+                                // 其他竞争者已经认领并删除了锁文件
+                            }
+                            try {
+                                remove(claim)
+                            } catch (_: Exception) {}
+                        }
+                        case _ => ()
+                    }
+                }
+            case None => ()
+        }
+        if (wallClockMillis() >= deadline) {
+            throw PersistenceException("获取持久状态写锁超时：${lockPath}")
+        }
+        sleep(Duration.millisecond * 2)
+    }
+    ""
+}
+
+func releaseDurableLock(lockPath: String, owner: String): Unit {
+    match (readDurableLock(lockPath)) {
+        case Some((o, _)) =>
+            if (o == owner) {
+                try {
+                    remove(lockPath)
+                } catch (_: Exception) {}
+            }
+        case None => ()
+    }
+}
+
 /**
  * 文件持久化状态：<basePath>/<hex(标识)>.state，内容为一条带长度前缀的记录（标识、修订号、状态）。
- * 同一进程内的写入用互斥锁串行化；修订号检查与写入在同一把锁内完成。
+ * "读修订号 → 比较 → 原子替换"在同一把进程内互斥锁 + 跨进程文件锁内完成（crossProcessLock 默认开启），
+ * 因此共享同一目录的多个进程里的写者也不会同时通过修订号检查。关闭后只剩进程内互斥（旧行为）。
  */
 public class FileDurableStateStore <: DurableStateStore {
     private let basePath: String
     private let lock = Mutex()
+    private let crossProcessLock: Bool
+    // 标识索引：persistenceIds() 第一次调用扫一次目录，之后由 upsert/delete 维护
+    private let idsLock = Mutex()
+    private let knownIds = HashMap<String, Bool>()
+    private var idsLoaded = false
 
-    public init(basePath: String) {
+    public init(basePath: String, crossProcessLock!: Bool = true) {
         this.basePath = basePath
+        this.crossProcessLock = crossProcessLock
         ensureDirectory(basePath)
+    }
+
+    private func lockPathOf(persistenceId: String): String {
+        "${pathOf(persistenceId)}.lock"
     }
 
     private func pathOf(persistenceId: String): String {
@@ -186,33 +292,69 @@ public class FileDurableStateStore <: DurableStateStore {
 
     public func upsert(persistenceId: String, revision: Int64, state: String): Unit {
         synchronized(lock) {
-            checkRevision(persistenceId, currentRevision(persistenceId), revision - 1)
-            // 原子替换且返回时已落盘（B7）
-            writeFileAtomically(pathOf(persistenceId),
-                RecordWriter().putString(persistenceId).putInt64(revision).putString(state).toRecord(), true)
+            guardedWrite(persistenceId, { =>
+                checkRevision(persistenceId, currentRevision(persistenceId), revision - 1)
+                // 原子替换且返回时已落盘（B7）
+                writeFileAtomically(pathOf(persistenceId),
+                    RecordWriter().putString(persistenceId).putInt64(revision).putString(state).toRecord(), true)
+            })
+            rememberId(persistenceId)
         }
     }
 
     public func delete(persistenceId: String, revision: Int64): Unit {
         synchronized(lock) {
-            checkRevision(persistenceId, currentRevision(persistenceId), revision)
-            // 墓碑而不是删文件：修订号不回退，过期的写者（还拿着删除前的修订号）会被拒绝（P14）
-            writeFileAtomically(pathOf(persistenceId),
-                RecordWriter().putString(persistenceId).putInt64(revision + 1).putString("").putInt64(1).toRecord(), true)
+            guardedWrite(persistenceId, { =>
+                checkRevision(persistenceId, currentRevision(persistenceId), revision)
+                // 墓碑而不是删文件：修订号不回退，过期的写者（还拿着删除前的修订号）会被拒绝（P14）
+                writeFileAtomically(pathOf(persistenceId),
+                    RecordWriter().putString(persistenceId).putInt64(revision + 1).putString("").putInt64(1).toRecord(), true)
+            })
+            synchronized(idsLock) {
+                knownIds.remove(persistenceId)
+            }
         }
     }
 
+    /** 在跨进程写锁内执行"读修订号 → 比较 → 写"；关闭时退化为只靠进程内互斥 */
+    private func guardedWrite(persistenceId: String, write: () -> Unit): Unit {
+        if (!crossProcessLock) {
+            write()
+            return
+        }
+        let lockPath = lockPathOf(persistenceId)
+        let owner = acquireDurableLock(lockPath)
+        try {
+            write()
+        } finally {
+            releaseDurableLock(lockPath, owner)
+        }
+    }
+
+    private func rememberId(id: String): Unit {
+        synchronized(idsLock) {
+            knownIds[id] = true
+        }
+    }
+
+    /** 未删除的标识；第一次调用扫目录建立索引，之后随写入/删除维护，不再每次全目录扫描 */
     public func persistenceIds(): Array<String> {
-        synchronized(lock) {
-            let ids = ArrayList<String>()
-            for (info in Directory.readFrom(basePath)) {
-                let name = info.name
-                if (name.endsWith(".state")) {
-                    // 原标识是记录的第一个字段（哈希文件名时只能从记录里取）；墓碑不算
-                    if (let Some((r, false)) <- readFile("${basePath}/${name}")) {
-                        ids.add(r.persistenceId)
+        synchronized(idsLock) {
+            if (!idsLoaded) {
+                for (info in Directory.readFrom(basePath)) {
+                    let name = info.name
+                    if (name.endsWith(".state")) {
+                        // 原标识是记录的第一个字段（哈希文件名时只能从记录里取）；墓碑不算
+                        if (let Some((r, false)) <- readFile("${basePath}/${name}")) {
+                            knownIds[r.persistenceId] = true
+                        }
                     }
                 }
+                idsLoaded = true
+            }
+            let ids = ArrayList<String>()
+            for ((id, _) in knownIds) {
+                ids.add(id)
             }
             ids.toArray()
         }

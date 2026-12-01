@@ -1,6 +1,8 @@
 /*
  * Copyright (c) 2024. All rights reserved.
  * CActor XState - 语言特性包文件
+ *
+ * 模块已冻结（G1-9）：新代码请用 `@StateMachine` 宏。
  */
 package cactor_xstate.lang
 

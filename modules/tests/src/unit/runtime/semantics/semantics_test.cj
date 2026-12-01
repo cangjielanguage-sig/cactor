@@ -397,13 +397,15 @@ public class ActorSemanticsTest {
             match (m) {
                 case c: Cmd =>
                     ctx.watch(target)
+                    rec.record("w:watching")
                     handled()
                 case _ => MessageResult.Unhandled
             }
         }) }, "w")
         watcher << Cmd("watch")
         @Expect(awaitCondition(T, { => rec.contains("t:preStart") }), true)
-        sleep(Duration.millisecond * 50)
+        // 等 watch 已经建立再让目标停止，否则可能漏掉 Terminated（不再固定 sleep）
+        @Expect(rec.await("w:watching", T), true)
         target << PoisonPill()
         @Expect(rec.await("w:postStop", T), true)
         @Expect(rec.count("w:postRestart"), 0)
@@ -865,22 +867,24 @@ public class ActorSemanticsTest {
         let gate = AtomicBool(false)
         let processed = AtomicInt64(0)
         let dead = AtomicInt64(0)
+        let entered = AtomicInt64(0)
         kit.system.subscribeDeadLetters({ m, path => if (path == "/user/b") { dead.fetchAdd(1) } })
         let props = PropsFactory.create<Actor>({ => Probeable("b", rec, { _, _, _ =>
-            while (!gate.load()) { sleep(Duration.millisecond) }
+            entered.fetchAdd(1)
+            let _ = awaitCondition(Duration.second * 30, { => gate.load() })
             processed.fetchAdd(1)
             handled()
         }) }).withBoundedMailbox(10).withDispatcher("blocking")
         let b = kit.actorOf(props, "b")
         b << Cmd("first")
-        sleep(Duration.millisecond * 50) // 第一条已被取出并阻塞在 receive 中
+        // 第一条已被取出并阻塞在 receive 中（条件等待，不固定 sleep）
+        @Expect(awaitCondition(T, { => entered.load() >= 1 }), true)
         for (i in 0..20) {
             b << Num(i)
         }
         gate.store(true)
         @Expect(awaitCondition(T, { => processed.load() == 11 }), true)
         @Expect(dead.load(), 10)
-        sleep(Duration.millisecond * 50)
         @Expect(processed.load(), 11)
         kit.shutdown()
     }
@@ -892,10 +896,12 @@ public class ActorSemanticsTest {
         let gate = AtomicBool(false)
         let probe = kit.createTestProbe()
         let pr = probe.ref
+        let blockedEntered = AtomicInt64(0)
         let props = PropsFactory.create<Actor>({ => Probeable("q", rec, { _, m, _ =>
             match (m) {
                 case c: Cmd where c.text == "block" =>
-                    while (!gate.load()) { sleep(Duration.millisecond) }
+                    blockedEntered.fetchAdd(1)
+                    let _ = awaitCondition(Duration.second * 30, { => gate.load() })
                 case p: Prio => pr.tell(Num(p.value))
                 case _ => ()
             }
@@ -903,7 +909,8 @@ public class ActorSemanticsTest {
         }) }).withMailbox("priority").withDispatcher("blocking")
         let q = kit.actorOf(props, "q")
         q << Cmd("block")
-        sleep(Duration.millisecond * 50)
+        // 等阻塞消息被取出并在 receive 中挂起（条件等待，不固定 sleep）
+        @Expect(awaitCondition(T, { => blockedEntered.load() >= 1 }), true)
         q << Prio(1, 0) << Prio(2, 5) << Prio(3, 0) << Prio(4, 9) << Prio(5, 5)
         gate.store(true)
         let got = probe.receiveN(5, T)
@@ -922,6 +929,7 @@ public class ActorSemanticsTest {
         // 32 个会阻塞 200ms 的 Actor 放在阻塞调度器上
         for (i in 0..32) {
             let props = PropsFactory.create<Actor>({ => Probeable("slow${i}", rec, { _, _, _ =>
+                // 模拟 200ms 慢工作：这里必须真实占用阻塞调度器的一个线程，是"隔离性"用例的前提，不能用虚拟时钟
                 sleep(Duration.millisecond * 200)
                 handled()
             }) }).withDispatcher("blocking")

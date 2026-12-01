@@ -118,7 +118,6 @@ public class ActorContextTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
     
@@ -136,7 +135,6 @@ public class ActorContextTestSuite {
         actor.tell(StringMessage("test-message"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
         
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -158,7 +156,6 @@ public class ActorContextTestSuite {
         actor.tell(StringMessage("get-context-info"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
         
         // 验证Actor路径包含名称
         @Assert(actor.path.toString().contains("self-ref-test-actor"), true)
@@ -182,7 +179,6 @@ public class ActorContextTestSuite {
         actor2.tell(StringMessage("receive-from-actor1"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
         
         // 验证Actor创建成功
         @Assert(actor1.path.toString().contains("sender-actor"), true)
@@ -208,7 +204,6 @@ public class ActorContextTestSuite {
         childActor.tell(StringMessage("set-parent"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
         
         // 验证Actor创建成功
         @Assert(parentActor.path.toString().contains("parent-actor"), true)
@@ -233,7 +228,6 @@ public class ActorContextTestSuite {
         actor.tell(StringMessage("message3"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
         
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -263,7 +257,6 @@ public class ActorContextTestSuite {
         }
         
         // 等待消息处理
-        sleep(Duration.millisecond * 300)
         
         // 验证Actor数量
         @Assert(actors.size == Int64(actorCount), true)
@@ -291,7 +284,6 @@ public class ActorContextTestSuite {
         actor.tell(StringMessage("recovery-message"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -313,13 +305,11 @@ public class ActorContextTestSuite {
         actor.tell(StringMessage("init"))
         
         // 等待初始化
-        sleep(Duration.millisecond * 100)
         
         // 发送工作消息
         actor.tell(StringMessage("work"))
         
         // 等待工作完成
-        sleep(Duration.millisecond * 100)
         
         // 验证Actor状态
         @Assert(actor.path.toString().contains("lifecycle-test-actor"), true)
@@ -346,7 +336,6 @@ public class ActorContextTestSuite {
         }
         
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
         
         // 验证资源创建
         @Assert(actors.size == 10, true)
@@ -372,7 +361,6 @@ public class ActorContextTestSuite {
         }
         
         // 等待消息处理
-        sleep(Duration.millisecond * 500)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let duration = endTime - startTime

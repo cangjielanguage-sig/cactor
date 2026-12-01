@@ -36,6 +36,38 @@ let JOURNAL_HEADER_FIXED: Int64 = 20
 let RECORD_HEADER_SIZE: Int64 = 8
 // 负载至少包含 8 字节序号
 let MIN_PAYLOAD_SIZE: Int64 = 8
+// deleteTo 的删除水位记在独立的 .del 文件里（原子替换），不再每次重写整个日志：
+// 旧文件没有这个文件，读到的是日志头里的 deletedTo；旧版本不认识它，但扩展名不以 .journal 结尾，
+// persistenceIds 扫描和记录解析都不会把它误当成数据
+let DELETE_MARKER_SUFFIX: String = ".del"
+let DELETE_MARKER_MAGIC: String = "CADEL02"
+// 已删记录占比过半且文件超过该大小时，才做一次惰性压缩重写回收空间
+let COMPACT_THRESHOLD_BYTES: Int64 = 256 * 1024
+
+/**
+ * 进程内日志版本号：同一路径的任一 JournalFile（可能属于不同 FileEventStore 实例）写入后递增，
+ * 其他实例据此发现"文件被本进程里的别人改过"，从而不必每次 append 都 stat 一次文件。
+ * 局限（有意为之）：其他进程的写入只在打开/恢复（或本进程第一次访问该日志）时可见；
+ * 跨进程同一标识的双写本来就不受支持（期望序号校验不是跨进程原子的），由 fencing / 租约保护。
+ */
+let journalVersionLock = Mutex()
+let journalVersions = HashMap<String, Int64>()
+// 进程内累计 stat 次数：回归测试据此证明 append 不再触发 stat
+let journalStatCounter = AtomicInt64(0)
+
+func journalVersionOf(path: String): Int64 {
+    synchronized(journalVersionLock) {
+        journalVersions.get(path) ?? 0
+    }
+}
+
+func bumpJournalVersion(path: String): Int64 {
+    synchronized(journalVersionLock) {
+        let v = (journalVersions.get(path) ?? 0) + 1
+        journalVersions[path] = v
+        v
+    }
+}
 
 /**
  * 追加时期望序号与日志当前最高序号不符（P10）：同一持久化标识有两个写者，或写者的状态已过期。
@@ -212,21 +244,33 @@ struct JournalScan {
 }
 
 /**
- * 校验整个 v2 日志。第一条无效记录之后若还能找到完整记录，说明是中间损坏而不是尾部残缺：抛异常，不截断
+ * 校验整个 v2 日志。第一条无效记录之后若还能找到完整记录，说明是中间损坏而不是尾部残缺：抛异常，不截断。
+ *
+ * deletedTo 可能大于文件里首条记录的序号：deleteTo 不再重写文件，已删除的记录仍物理存在（从 1 开始连续）；
+ * 旧格式（重写过的）则从 deletedTo + 1 开始。两种都接受，但之后的记录必须连续。
  */
-func scanJournal(content: Array<UInt8>, path: String): JournalScan {
-    let deletedTo = getI64(content, JOURNAL_MAGIC.size)
+func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): JournalScan {
     let headerEnd = journalHeaderEnd(content).getOrThrow()
     var highest = deletedTo
     var pos = headerEnd
+    var lastSeq: Int64 = 0
     let end = content.size
     while (pos < end) {
         match (recordAt(content, pos, end)) {
             case Some((seq, next)) =>
-                if (seq != highest + 1) {
-                    throw PersistenceCorruptionException("日志 ${path} 在偏移 ${pos} 处序号不连续：期望 ${highest + 1}，实际 ${seq}")
+                if (lastSeq == 0) {
+                    if (seq < 1 || seq > deletedTo + 1) {
+                        throw PersistenceCorruptionException(
+                            "日志 ${path} 在偏移 ${pos} 处序号不连续：首条记录 ${seq}，删除水位 ${deletedTo}")
+                    }
+                } else if (seq != lastSeq + 1) {
+                    throw PersistenceCorruptionException(
+                        "日志 ${path} 在偏移 ${pos} 处序号不连续：期望 ${lastSeq + 1}，实际 ${seq}")
                 }
-                highest = seq
+                lastSeq = seq
+                if (seq > highest) {
+                    highest = seq
+                }
                 pos = next
             case None =>
                 var q = pos + 1
@@ -239,6 +283,11 @@ func scanJournal(content: Array<UInt8>, path: String): JournalScan {
                 }
                 return JournalScan(deletedTo, highest, headerEnd, pos, true)
         }
+    }
+    // 有物理记录却都早于删除水位：删除水位声称删掉的事件从未存在，按损坏处理（否则后续 append 会制造空洞）
+    if (lastSeq > 0 && lastSeq < deletedTo) {
+        throw PersistenceCorruptionException(
+            "日志 ${path} 的删除水位 ${deletedTo} 超过最后一条记录 ${lastSeq}，拒绝继续")
     }
     JournalScan(deletedTo, highest, headerEnd, pos, false)
 }
@@ -303,6 +352,8 @@ class JournalFile {
     private var headerEnd: Int64 = 0
     // 文件有效长度（含文件头）；0 表示文件不存在
     private var length: Int64 = 0
+    // 上次加载/写入时的进程内版本号：只比较版本号即可发现本进程内其他实例的写入，无需每次 stat
+    private var seenVersion: Int64 = 0
     // 组提交：写入代数与已落盘代数
     private var writeGen: Int64 = 0
     private var syncedGen: Int64 = 0
@@ -323,16 +374,51 @@ class JournalFile {
     // ---- 以下 private 函数都在 lock 内调用 ----
 
     private func diskSize(): Int64 {
+        journalStatCounter.fetchAdd(1)
         if (exists(path)) { FileInfo(path).size } else { 0 }
     }
 
-    /** 首次使用，或文件被本对象之外改动过（另一个存储实例 / 进程写入、截断或替换）时重新扫描 */
+    /** 删除标记文件：deleteTo 只原子写这里，不改写日志本体 */
+    private func deleteMarkerPath(): String {
+        "${path}${DELETE_MARKER_SUFFIX}"
+    }
+
+    /** 删除水位（没有标记文件时为 0）；标记损坏时拒绝读取，宁可不可用也不让已删事件复活 */
+    private func readDeleteMarker(): Int64 {
+        let p = deleteMarkerPath()
+        if (!exists(p)) {
+            return 0
+        }
+        let (records, _) = splitRecords(File.readFrom(p))
+        if (records.isEmpty()) {
+            throw PersistenceCorruptionException("删除标记损坏：${p}")
+        }
+        let r = RecordReader(records[0])
+        let magic = r.getString()
+        let id = r.getString()
+        let v = r.getInt64()
+        if (magic != DELETE_MARKER_MAGIC || id != persistenceId || v < 0) {
+            throw PersistenceCorruptionException("删除标记内容非法：${p}")
+        }
+        v
+    }
+
+    private func writeDeleteMarker(upTo: Int64): Unit {
+        writeFileAtomically(deleteMarkerPath(),
+            RecordWriter().putString(DELETE_MARKER_MAGIC).putString(persistenceId).putInt64(upTo).toRecord(), sync)
+    }
+
+    /**
+     * 首次使用，或本进程内其他实例写过该日志时重新扫描。
+     * 版本号比较在锁内、无系统调用；stat 只在打开/恢复时发生（N 个标识、每个若干事件的追加不再逐次 stat）。
+     */
     private func ensureLoaded(): Unit {
-        let disk = diskSize()
-        if (loaded && disk == length) {
+        let v = journalVersionOf(path)
+        if (loaded && v == seenVersion) {
             return
         }
-        reload(disk)
+        reload(diskSize())
+        seenVersion = v
     }
 
     private func reload(disk: Int64): Unit {
@@ -344,6 +430,14 @@ class JournalFile {
         length = 0
         syncedGen = writeGen
         if (disk == 0) {
+            // 数据文件不存在 = 日志已被整体删除；遗留的删除标记一并清掉，下次创建从序号 1 开始
+            if (exists(deleteMarkerPath())) {
+                try {
+                    remove(deleteMarkerPath())
+                } catch (_: Exception) {
+                    // 清理失败不影响正确性：下次创建时会再试
+                }
+            }
             loaded = true
             return
         }
@@ -361,7 +455,10 @@ class JournalFile {
             log_journal.info("日志 ${path} 由 v1 格式迁移为 v2：${n} 条事件")
             content = migrated
         }
-        let scan = scanJournal(content, path)
+        // 删除水位取"日志头（旧格式写在这里）"与"独立标记（新格式）"的较大值
+        let headerDeleted = getI64(content, JOURNAL_MAGIC.size)
+        let effectiveDeleted = max(headerDeleted, readDeleteMarker())
+        let scan = scanJournal(content, path, effectiveDeleted)
         if (scan.tornTail) {
             log_journal.warn("日志 ${path} 尾部残缺 ${content.size - scan.validLength} 字节（未确认的写入），截断到 ${scan.validLength}")
             let f = File(path, OpenMode.ReadWrite)
@@ -457,6 +554,8 @@ class JournalFile {
             length += bytes.size
             writeGen++
             lastUse = journalUseTick.fetchAdd(1)
+            // 本实例已是最新：同步版本号，下一次 ensureLoaded 不必 stat
+            seenVersion = bumpJournalVersion(path)
             (writeGen, seq, created)
         }
         if (sync) {
@@ -514,10 +613,17 @@ class JournalFile {
             }
             (File.readFrom(path), headerEnd, length)
         }
-        decodeRange(content, start, min(end, content.size), max(fromSeq, 1), toSeq, path)
+        // 已删事件可能仍物理存在（deleteTo 只写删除水位），从水位之后开始解码
+        decodeRange(content, start, min(end, content.size), max(fromSeq, deletedTo + 1), toSeq, path)
     }
 
-    /** 删除序号 ≤ toSeq 的事件（最高序号保留，对标 Akka deleteMessages(toSequenceNr)）：原子改写文件 */
+    /**
+     * 删除序号 ≤ toSeq 的事件（最高序号保留，对标 Akka deleteMessages(toSequenceNr)）。
+     *
+     * 不再整文件重写：把删除水位原子写进独立的 .del 文件（临时文件 + rename + fsync），读取/重放时跳过。
+     * 只有已删部分超过阈值（大文件且删掉过半）才做一次惰性压缩重写回收空间。任何时刻 kill -9：
+     * 标记要么是旧的要么是新的，日志本体的已确认事件不会因此丢失。
+     */
     func deleteTo(toSeq: Int64): Unit {
         synchronized(syncLock) {
             synchronized(lock) {
@@ -526,29 +632,54 @@ class JournalFile {
                 if (upTo <= deletedTo) {
                     return
                 }
-                let content = File.readFrom(path)
-                let header = journalHeader(upTo, persistenceId)
-                let out = ArrayList<UInt8>(header)
-                var pos = headerEnd
-                while (pos < length) {
-                    match (recordAt(content, pos, length)) {
-                        case Some((seq, next)) =>
-                            if (seq > upTo) {
-                                out.add(all: content[pos..next])
-                            }
-                            pos = next
-                        case None => throw PersistenceCorruptionException("日志 ${path} 在偏移 ${pos} 处损坏，deleteTo 中止")
-                    }
-                }
-                closeHandle()
-                let bytes = out.toArray()
-                writeFileAtomically(path, bytes, sync)
+                writeDeleteMarker(upTo)
                 deletedTo = upTo
-                headerEnd = header.size
-                length = bytes.size
-                syncedGen = writeGen
+                seenVersion = bumpJournalVersion(path)
+                compactIfNeeded()
             }
         }
+    }
+
+    /** 已删记录占比过半且文件足够大时才重写；调用方已持有 syncLock 与 lock */
+    private func compactIfNeeded(): Unit {
+        if (length <= COMPACT_THRESHOLD_BYTES || highestSeq <= 0) {
+            return
+        }
+        let live = highestSeq - deletedTo
+        if (live * 2 >= highestSeq) {
+            return
+        }
+        // 压缩会重写整个文件：先确认磁盘内容没有被别的进程追加过（否则按缓存长度重写会截掉它们）。
+        // 这是低频路径，多做一次 stat 不影响追加热路径。
+        let disk = diskSize()
+        if (disk != length) {
+            reload(disk)
+            seenVersion = journalVersionOf(path)
+            return
+        }
+        let content = File.readFrom(path)
+        let header = journalHeader(deletedTo, persistenceId)
+        let out = ArrayList<UInt8>(header)
+        var pos = headerEnd
+        while (pos < length) {
+            match (recordAt(content, pos, length)) {
+                case Some((seq, next)) =>
+                    if (seq > deletedTo) {
+                        out.add(all: content[pos..next])
+                    }
+                    pos = next
+                case None => throw PersistenceCorruptionException("日志 ${path} 在偏移 ${pos} 处损坏，压缩中止")
+            }
+        }
+        closeHandle()
+        let bytes = out.toArray()
+        writeFileAtomically(path, bytes, sync)
+        headerEnd = header.size
+        length = bytes.size
+        syncedGen = writeGen
+        // 保留 .del 文件：内容与刚写入的日志头一致，崩溃在任何一步结果都相同
+        seenVersion = bumpJournalVersion(path)
+        log_journal.info("日志 ${path} 惰性压缩：删除水位 ${deletedTo}，剩余 ${live} 条")
     }
 
     /** 删除整个日志（旧 deleteEvents 语义：连同最高序号一起清除） */
@@ -562,10 +693,18 @@ class JournalFile {
                         syncDirectory(dir)
                     }
                 }
+                // 先删数据文件再删标记：中间崩溃时下次打开看到"无数据文件 + 有标记"会清掉标记，不会复活事件
+                if (exists(deleteMarkerPath())) {
+                    remove(deleteMarkerPath())
+                    if (sync) {
+                        syncDirectory(dir)
+                    }
+                }
                 highestSeq = 0
                 deletedTo = 0
                 length = 0
                 loaded = true
+                seenVersion = bumpJournalVersion(path)
             }
         }
     }

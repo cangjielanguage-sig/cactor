@@ -13,6 +13,7 @@ import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
+import cactor_testkit.{awaitCondition}
 
 /**
  * 标准测试Actor - 用于单元测试
@@ -93,7 +94,6 @@ public class StandardActorSystemTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
 
@@ -142,7 +142,6 @@ public class StandardActorSystemTestSuite {
         actor.tell(message)
 
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
 
         // 简化验证 - 只验证系统仍然活跃
         @Assert(!system.isTerminated(), true)
@@ -169,7 +168,6 @@ public class StandardActorSystemTestSuite {
         }
 
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
 
         // 简化验证
         @Assert(!system.isTerminated(), true)
@@ -198,7 +196,6 @@ public class StandardActorSystemTestSuite {
         }
 
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
 
         // 简化验证
         @Assert(!system.isTerminated(), true)
@@ -224,9 +221,8 @@ public class StandardActorSystemTestSuite {
         // 终止系统
         system.terminate()
 
-        // 等待终止完成
-        sleep(Duration.second * 1)
-        @Assert(system.isTerminated(), true)
+        // 等待终止完成（terminate 异步，条件等待而不是固定 sleep）
+        @Assert(awaitCondition(Duration.second * 5, { => system.isTerminated() }), true)
     }
 
     /**
@@ -243,7 +239,6 @@ public class StandardActorSystemTestSuite {
         actor.tell(StringMessage("Basic test message"))
 
         // 等待处理
-        sleep(Duration.millisecond * 100)
 
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -271,7 +266,6 @@ public class StandardActorSystemTestSuite {
         actor.tell(StringMessage("recovery message"))
 
         // 等待处理
-        sleep(Duration.millisecond * 200)
 
         // 验证系统恢复正常
         @Assert(!system.isTerminated(), true)

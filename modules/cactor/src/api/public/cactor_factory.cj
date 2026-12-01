@@ -12,8 +12,9 @@ import cactor_runtime.{RuntimeActorSystem}
 /**
  * CActor系统工厂
  *
- * 提供统一的Actor系统创建接口，隐藏底层实现细节。
- * 这是创建CActor系统的主要入口点，支持多种配置选项。
+ * ⚠️ 入口收敛（G1-5）：**新代码请用 `cactor.api.CActorSystemFactory.create(name)`**（返回
+ * `cactor.api.CActorSystem`，经典/类型化 Actor 都从它创建）。本工厂为兼容早期代码保留，
+ * 只返回 core 的 `ActorSystem` 接口，缺少类型化入口。
  *
  * @since 1.0.0
  * @author CActor Team
@@ -75,7 +76,9 @@ public struct CActorFactory {
 /**
  * CActor系统构建器
  *
- * 提供流式API构建Actor系统，支持链式调用配置各种参数。
+ * ⚠️ 入口收敛（G1-5）：新代码请用 `cactor.api.CActorSystemFactory.create(settings)`，
+ * 用不可变 `ActorSystemSettings` 一次性表达名称、调度模式、预算与默认邮箱。
+ * 本构建器仅为兼容早期代码保留；`withDispatcher` / `withMailbox` 已 @Deprecated（系统级配置未接入运行时）。
  * 使用构建器模式可以更灵活地配置Actor系统的各个组件。
  *
  * 使用示例：

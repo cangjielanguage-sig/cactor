@@ -178,4 +178,67 @@ public class ScopedTokenTest {
         }
         kit.shutdown()
     }
+
+    /** 时钟偏差容差：默认 0 保持严格过期；配置后容忍签发方时钟略快 */
+    @TestCase
+    public func scopedTokenClockSkewTolerance(): Unit {
+        let now = 1_700_000_000_000
+        let expired = ScopedTokenCodec.issue("auth-secret", "alice", "/user/a", ["call"],
+            ttlMillis: -500, nowMillis: now)
+        match (ScopedTokenCodec.verify("auth-secret", expired, nowMillis: now)) {
+            case Expired(_) => ()
+            case _ => @Fail("默认无容差应判为过期")
+        }
+        match (ScopedTokenCodec.verify("auth-secret", expired, nowMillis: now, clockSkewToleranceMillis: 1000)) {
+            case Valid(t) =>
+                // tokenId 是签名，可用于撤销
+                @Expect(t.tokenId.isEmpty(), false)
+            case _ => @Fail("带容差应判为有效")
+        }
+    }
+
+    /** 可选撤销：启用内存撤销表后，签名合法但被撤销的令牌 401；未启用时不受影响 */
+    @TestCase
+    public func scopedTokenRevocationIsOptional(): Unit {
+        let revocation = InMemoryTokenRevocation()
+        let gate = AuthGate("auth-secret", revocation: Some(revocation))
+        let live = ScopedTokenCodec.issue("auth-secret", "alice", "/user/a", ["call"],
+            ttlMillis: 60_000, nowMillis: authNow())
+        var tokenId = ""
+        match (gate.authenticate(Some(live))) {
+            case Allowed(t) =>
+                tokenId = t.tokenId
+                @Expect(tokenId.isEmpty(), false)
+            case Rejected(_, reason) => @Fail("撤销前应有效: ${reason}")
+        }
+        revocation.revoke(tokenId)
+        @Expect(revocation.size(), 1)
+        match (gate.check(Some(live), "/user/a", AccessOp.Call)) {
+            case Rejected(status, _) => @Expect(status, 401)
+            case Allowed(_) => @Fail("已撤销令牌必须被拒绝")
+        }
+        // 未启用撤销表的 gate 不受影响
+        let plain = AuthGate("auth-secret")
+        match (plain.authenticate(Some(live))) {
+            case Allowed(_) => ()
+            case Rejected(_, reason) => @Fail("未启用撤销时不应拒绝: ${reason}")
+        }
+    }
+
+    /** Edge 恢复令牌同样支持时钟偏差容差（默认 0） */
+    @TestCase
+    public func edgeRecoveryTokenClockSkewTolerance(): Unit {
+        let now = 1000
+        let token = EdgeRecoveryToken.issue("edge-secret", "session-x", 5, ttlMillis: -100, nowMillis: now)
+        match (EdgeRecoveryToken.verify("edge-secret", token, nowMillis: now)) {
+            case Expired(_) => ()
+            case _ => @Fail("默认无容差应判为过期")
+        }
+        match (EdgeRecoveryToken.verify("edge-secret", token, nowMillis: now, clockSkewToleranceMillis: 200)) {
+            case Valid(sid, ack) =>
+                @Expect(sid, "session-x")
+                @Expect(ack, 5)
+            case _ => @Fail("带容差应判为有效")
+        }
+    }
 }

@@ -106,6 +106,23 @@ class ReceptionistWatch <: Message {
     }
 }
 
+/**
+ * 解除对某个目标的监视（P2-5）：登记项被注销、订阅被取消而目标仍存活时发给监视者。
+ * 此前只在目标终止（Terminated）时由运行时自动解除，反复 register→deregister / subscribe→unsubscribe
+ * 而 Actor 不停止时，监视者的 watch 集合会无界增长。
+ */
+class ReceptionistUnwatch <: Message {
+    let target: ActorRef
+
+    init(target: ActorRef) {
+        this.target = target
+    }
+
+    public func messageType(): String {
+        "ReceptionistUnwatch"
+    }
+}
+
 /** 监视已登记的实例，实例停止后注销 */
 class ReceptionistWatcher <: Actor {
     private let owner: Receptionist
@@ -127,6 +144,9 @@ class ReceptionistWatcher <: Actor {
             case w: ReceptionistWatch =>
                 context.watch(w.target)
                 MessageResult.Handled
+            case u: ReceptionistUnwatch =>
+                context.unwatch(u.target)
+                MessageResult.Handled
             case t: Terminated =>
                 owner.removeAll(t.actor.path.getPath())
                 MessageResult.Handled
@@ -145,6 +165,9 @@ public class Receptionist {
     private let subscribers = HashMap<String, ArrayList<SubscriberEntry>>()
     private var nextSubscriptionId: Int64 = 0
     private var watcher: Option<ActorRef> = None<ActorRef>
+    // 已向监视者登记 watch 的目标（路径 -> 经典引用）。当某个路径不再被任何登记项或 Actor 订阅引用时移除并 unwatch，
+    // 避免 watch 集合随"反复注册/退订但 Actor 仍存活"无界增长（P2-5）。仅在 watcher 存在时维护。
+    private let watchedRefs = HashMap<String, ActorRef>()
 
     /**
      * @param spawnWatcher 创建监视者 Actor 的函数；传 None 时不会自动注销已停止的实例
@@ -159,34 +182,44 @@ public class Receptionist {
     /** 登记服务实例（重复登记同一实例无效果） */
     public func register<T>(key: ServiceKey<T>, ref: TypedActorRef<T>): Unit {
         let path = ref.pathString()
-        let added = synchronized(lock) {
+        let classicOpt = ref.toClassic()
+        // 锁内完成"登记 + 决定是否需要首次监视"，watch 消息在锁外发送（tell 可能触发其它代码）
+        let toWatch = synchronized(lock) {
             for (e in entries) {
                 if (e.keyId == key.id && e.path == path) {
                     return
                 }
             }
-            entries.add(ServiceEntry(key.id, path, ref.toClassic(), ref))
-            true
-        }
-        if (added) {
-            if (let Some(w) <- watcher) {
-                if (let Some(c) <- ref.toClassic()) {
-                    w.tell(ReceptionistWatch(c))
-                }
+            entries.add(ServiceEntry(key.id, path, classicOpt, ref))
+            match (classicOpt) {
+                case Some(c) => ensureWatchedLocked(path, c)
+                case None => None<ActorRef>
             }
-            notify(key.id)
         }
+        match (toWatch) {
+            case Some(c) => tellWatcher(ReceptionistWatch(c))
+            case None => ()
+        }
+        notify(key.id)
     }
 
     /** 注销服务实例 */
     public func deregister<T>(key: ServiceKey<T>, ref: TypedActorRef<T>): Unit {
         let path = ref.pathString()
-        let removed = synchronized(lock) {
+        let outcome = synchronized(lock) {
             let before = entries.size
             entries.removeIf({ e => e.keyId == key.id && e.path == path })
-            entries.size != before
+            if (entries.size == before) {
+                (false, None<ActorRef>)
+            } else {
+                (true, releaseIfUnusedLocked(path))
+            }
         }
-        if (removed) {
+        if (outcome[0]) {
+            match (outcome[1]) {
+                case Some(c) => tellWatcher(ReceptionistUnwatch(c))
+                case None => ()
+            }
             notify(key.id)
         }
     }
@@ -212,10 +245,16 @@ public class Receptionist {
      */
     public func subscribe<T>(key: ServiceKey<T>, subscriber: TypedActorRef<Listing<T>>): ReceptionistSubscription {
         let sub = addSubscriber<T>(key, Some(subscriber.pathString()), { listing: Listing<T> => subscriber.tell(listing) })
-        if (let Some(w) <- watcher) {
-            if (let Some(c) <- subscriber.toClassic()) {
-                w.tell(ReceptionistWatch(c))
+        let path = subscriber.pathString()
+        let toWatch = synchronized(lock) {
+            match (subscriber.toClassic()) {
+                case Some(c) => ensureWatchedLocked(path, c)
+                case None => None<ActorRef>
             }
+        }
+        match (toWatch) {
+            case Some(c) => tellWatcher(ReceptionistWatch(c))
+            case None => ()
         }
         sub
     }
@@ -227,15 +266,36 @@ public class Receptionist {
 
     /** 取消订阅；返回订阅是否仍然存在 */
     public func unsubscribe(subscription: ReceptionistSubscription): Bool {
-        synchronized(lock) {
+        let outcome = synchronized(lock) {
             match (subscribers.get(subscription.keyId)) {
                 case Some(list) =>
+                    // 先取出被删订阅的 ownerPath，判断是否需要解除监视
+                    var ownerPath: Option<String> = None<String>
+                    for (e in list) {
+                        if (e.id == subscription.id) {
+                            ownerPath = e.ownerPath
+                            break
+                        }
+                    }
                     let before = list.size
                     list.removeIf({ e => e.id == subscription.id })
-                    list.size != before
-                case None => false
+                    if (list.size == before) {
+                        (false, None<ActorRef>)
+                    } else {
+                        let toUnwatch = match (ownerPath) {
+                            case Some(p) => releaseIfUnusedLocked(p)
+                            case None => None<ActorRef>
+                        }
+                        (true, toUnwatch)
+                    }
+                case None => (false, None<ActorRef>)
             }
         }
+        match (outcome[1]) {
+            case Some(c) => tellWatcher(ReceptionistUnwatch(c))
+            case None => ()
+        }
+        outcome[0]
     }
 
     /** 某个服务当前的订阅数 */
@@ -274,6 +334,60 @@ public class Receptionist {
         }
     }
 
+    /**
+     * 当前监视者持有 watch 的目标数（P2-5）。
+     *
+     * 每次 register/subscribe 首次监视为一个目标，deregister/unsubscribe 后若不再被任何登记项
+     * 或 Actor 订阅引用则解除。回归测试用它确认反复注册/停止后不会无界增长。
+     */
+    public func watchedPathCount(): Int64 {
+        synchronized(lock) {
+            watchedRefs.size
+        }
+    }
+
+    /** 首次监视某路径时登记并返回需要 watch 的引用；已监视或没有监视者时返回 None（调用方在锁外发送）。需持有 lock */
+    private func ensureWatchedLocked(path: String, classic: ActorRef): Option<ActorRef> {
+        if (watcher.isNone()) {
+            return None<ActorRef>
+        }
+        if (watchedRefs.contains(path)) {
+            return None<ActorRef>
+        }
+        watchedRefs.add(path, classic)
+        Some(classic)
+    }
+
+    /**
+     * 若该路径已不再被任何登记项或 Actor 订阅引用，则移除监视并返回需要 unwatch 的引用。
+     * 同一路径可能同时被多个 key 的登记项或订阅引用，只有全部释放才解除。需持有 lock
+     */
+    private func releaseIfUnusedLocked(path: String): Option<ActorRef> {
+        if (!watchedRefs.contains(path)) {
+            return None<ActorRef>
+        }
+        for (e in entries) {
+            if (e.path == path) {
+                return None<ActorRef>
+            }
+        }
+        for ((_, list) in subscribers) {
+            for (s in list) {
+                if (s.ownerPath == Some(path)) {
+                    return None<ActorRef>
+                }
+            }
+        }
+        watchedRefs.remove(path)
+    }
+
+    private func tellWatcher(message: Message): Unit {
+        match (watcher) {
+            case Some(w) => w.tell(message)
+            case None => ()
+        }
+    }
+
     /** 实例停止：注销其全部服务，并移除它作为订阅者的全部订阅 */
     func removeAll(path: String): Unit {
         let keys = synchronized(lock) {
@@ -287,6 +401,8 @@ public class Receptionist {
             for ((_, list) in subscribers) {
                 list.removeIf({ e => e.ownerPath == Some(path) })
             }
+            // 该 Actor 已终止：watch 由运行时自动解除，这里只需把路径移出记账集合
+            watchedRefs.remove(path)
             ks.toArray()
         }
         for (k in keys) {

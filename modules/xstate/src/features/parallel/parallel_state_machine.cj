@@ -243,8 +243,7 @@ public class ParallelStateMachineActor <: Actor {
      * 更新区域完成状态
      */
     private func updateRegionCompletionStatus(message: Message): Unit {
-        // 在实际实现中，这里会解析消息获取区域ID和完成状态
-        // 简化实现：标记第一个区域为完成
+        // 消息里不带区域 ID；这里把首个未完成区域标记为完成（模块冻结，不再扩展并行区域统计）
         for ((regionId, regionState) in regionStates) {
             if (!isRegionCompleted(regionId)) {
                 let completedRegionState = RegionState(regionId, "completed", true)

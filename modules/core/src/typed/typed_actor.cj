@@ -304,6 +304,10 @@ public interface TypedActorContext<T> {
 
 /**
  * 类型安全的 Actor 系统
+ *
+ * **入口收敛（G1-5）**：不要直接构造实现类。应用代码用
+ * `cactor.api.CActorSystemFactory.create(name)` 得到 `CActorSystem`，再调用 `system.typed()`
+ * 取得本接口的实现（共享同一个运行时），随后用 `system.typedActorOf(...)` 创建类型化 Actor。
  */
 public interface TypedActorSystem {
     prop name: String

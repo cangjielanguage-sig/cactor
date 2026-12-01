@@ -39,6 +39,11 @@ public class PartyMember {
     public static func create(id: String, role: String, ref: ActorRef): PartyMember {
         PartyMember(id, role, ref, DateTime.now().toUnixTimeStamp().toMilliseconds())
     }
+
+    /** 可序列化标识：用于睡眠/重启后按路径解析回引用（远程与本地共用同一路径形态） */
+    public func pathString(): String {
+        ref.path.toString()
+    }
 }
 
 /** 加入结果：上限拒绝是明确结果（accepted=false + reason），不是静默丢弃 */
@@ -446,6 +451,38 @@ class PartySelfReply <: Message {
     public func messageType(): String { "PartySelfReply" }
 }
 
+// ---------------- 睡眠/恢复（P1-12）：可序列化成员关系 ----------------
+
+/** 取可落盘快照（成员只含路径字符串） */
+class PartySnapshotQuery <: Message {
+    public func messageType(): String { "PartySnapshotQuery" }
+}
+
+class PartySnapshotReply <: Message {
+    let snapshot: PartySnapshot
+
+    init(snapshot: PartySnapshot) {
+        this.snapshot = snapshot
+    }
+
+    public func messageType(): String { "PartySnapshotReply" }
+}
+
+/** 取恢复时无法解析回引用的成员（观测"睡眠后哪些成员丢失"） */
+class PartyDisconnectedQuery <: Message {
+    public func messageType(): String { "PartyDisconnectedQuery" }
+}
+
+class PartyDisconnectedReply <: Message {
+    let members: Array<PartyDisconnectedMember>
+
+    init(members: Array<PartyDisconnectedMember>) {
+        this.members = members
+    }
+
+    public func messageType(): String { "PartyDisconnectedReply" }
+}
+
 /** 维护成员表与主持者；所有状态只在本 Actor 线程上修改，无需锁 */
 class PartyActor <: Actor {
     private let maxMembers: Int64
@@ -465,15 +502,78 @@ class PartyActor <: Actor {
     private var idleSinceMillis: Int64 = 0
     // Party 创建时刻（GetPartyProfile 用）
     private var createdAtMillis: Int64 = 0
+    // 睡眠/重启恢复（P1-12）：可序列化快照 + 路径→引用解析器
+    private let restoreFrom: Option<PartySnapshot>
+    private let resolver: Option<PartyMemberResolver>
+    // 恢复时无法解析回引用的成员：可观测，不静默丢弃
+    private let disconnected = ArrayList<PartyDisconnectedMember>()
 
-    init(maxMembers: Int64, secret: String) {
+    init(maxMembers: Int64, secret: String, restoreFrom!: Option<PartySnapshot> = None,
+        resolver!: Option<PartyMemberResolver> = None) {
         this.maxMembers = maxMembers
         this.secret = secret
+        this.restoreFrom = restoreFrom
+        this.resolver = resolver
     }
 
     public func onStarted(context: ActorContext): Unit {
         partyPath = context.self.path.toString()
         createdAtMillis = nowMillis()
+        match (restoreFrom) {
+            case Some(snapshot) => restoreMembers(context, snapshot)
+            case None => ()
+        }
+    }
+
+    /**
+     * 按快照重建成员：每个成员经解析器把路径还原为引用；失败者记入 `disconnected` 并通知其余成员。
+     * 成员顺序保持快照顺序（主持人回退逻辑不变）。
+     */
+    private func restoreMembers(context: ActorContext, snapshot: PartySnapshot): Unit {
+        createdAtMillis = snapshot.createdAtMillis
+        isPublic = snapshot.isPublic
+        idle = snapshot.idle
+        idleSinceMillis = snapshot.idleSinceMillis
+        for (m in snapshot.members) {
+            let resolved = match (resolver) {
+                case Some(r) => r.resolve(m.path)
+                case None => None<ActorRef>
+            }
+            match (resolved) {
+                case Some(ref) =>
+                    if (Int64(members.size) >= maxMembers) {
+                        disconnected.add(PartyDisconnectedMember(m.id, m.role, m.path, "party is full after restore"))
+                    } else {
+                        let member = PartyMember(m.id, m.role, ref, m.joinedAtMillis)
+                        members.add(member)
+                        // 远程成员不能走本地 DeathWatch（与 join 一致）
+                        match (member.ref) {
+                            case _: RemoteActorRef => ()
+                            case _ => context.watch(member.ref)
+                        }
+                    }
+                case None =>
+                    disconnected.add(PartyDisconnectedMember(m.id, m.role, m.path, "unresolved actor path"))
+            }
+        }
+        if (!snapshot.hostId.isEmpty() && indexOf(snapshot.hostId) >= 0) {
+            hostOverride = Some<String>(snapshot.hostId)
+        }
+        // 把"谁没回来"告诉其余成员：恢复不是静默丢人
+        for (d in disconnected) {
+            let notice = StringMessage("party.member.disconnected:${d.id}")
+            for (m in members) {
+                m.ref.tell(notice)
+            }
+        }
+    }
+
+    private func buildSnapshot(): PartySnapshot {
+        let arr = ArrayList<PartyMemberSnapshot>()
+        for (m in members) {
+            arr.add(PartyMemberSnapshot(m.id, m.role, m.pathString(), m.joinedAtMillis))
+        }
+        PartySnapshot(arr.toArray(), hostId(), isPublic, idle, idleSinceMillis, createdAtMillis)
     }
 
     private func nowMillis(): Int64 {
@@ -729,6 +829,10 @@ class PartyActor <: Actor {
                     ids.add(m.id)
                 }
                 context.reply(PartyMembersReply(ids.toArray(), hostId()))
+            case _: PartySnapshotQuery =>
+                context.reply(PartySnapshotReply(buildSnapshot()))
+            case _: PartyDisconnectedQuery =>
+                context.reply(PartyDisconnectedReply(disconnected.toArray()))
             case t: Terminated =>
                 markActive()
                 let path = t.actor.path.toString()
@@ -771,6 +875,22 @@ public class PartyHost {
             throw IllegalArgumentException("Party 成员上限必须为正数: ${maxMembers}")
         }
         let ref = system.actorOf({ => PartyActor(maxMembers, secret) }, name)
+        PartyHost(system, ref, timeout)
+    }
+
+    /**
+     * 从可落盘快照恢复一个 Party（P1-12）：成员按路径经 `resolver` 解析回引用，
+     * 解析失败的成员记入 `disconnectedMembers()` 并通知其余成员（不静默丢人）。
+     * 与 `start` 的区别仅在于初始成员来自快照。
+     */
+    public static func resume(system: CActorSystem, name: String, snapshot: PartySnapshot,
+        resolver: PartyMemberResolver, maxMembers!: Int64 = 16, secret!: String = "",
+        timeout!: Duration = Duration.second * 5): PartyHost {
+        if (maxMembers <= 0) {
+            throw IllegalArgumentException("Party 成员上限必须为正数: ${maxMembers}")
+        }
+        let ref = system.actorOf({ => PartyActor(maxMembers, secret,
+            restoreFrom: Some<PartySnapshot>(snapshot), resolver: Some<PartyMemberResolver>(resolver)) }, name)
         PartyHost(system, ref, timeout)
     }
 
@@ -924,6 +1044,22 @@ public class PartyHost {
 
     public func memberCount(): Int64 {
         Int64(memberIds().size)
+    }
+
+    /** 当前成员关系的可落盘快照（P1-12）：睡眠/重启前保存，`resume` 时用来恢复 */
+    public func snapshot(): PartySnapshot {
+        match (AskInbox.ask(ref, PartySnapshotQuery()).get(timeout) as PartySnapshotReply) {
+            case Some(r) => r.snapshot
+            case None => throw IllegalStateException("Party.snapshot 收到了非预期回复")
+        }
+    }
+
+    /** 恢复时无法解析回引用的成员（观测"睡眠后哪些成员丢失"，含原因） */
+    public func disconnectedMembers(): Array<PartyDisconnectedMember> {
+        match (AskInbox.ask(ref, PartyDisconnectedQuery()).get(timeout) as PartyDisconnectedReply) {
+            case Some(r) => r.members
+            case None => throw IllegalStateException("Party.disconnectedMembers 收到了非预期回复")
+        }
     }
 
     public func stop(): Unit {

@@ -186,17 +186,15 @@ public class StateMachineActor <: Actor {
      */
     public func receive(message: Message, context: ActorContext): MessageResult {
         if (message.messageType() == "ProcessEvent") {
-            // 简化实现：直接处理事件，不进行复杂的类型转换
+            // 只记录消息类型，不驱动状态转换（状态机能力以 @StateMachine 宏为准）
             log_state_machine_actor.debug("处理ProcessEvent消息")
             return MessageResult.Handled
         } else if (message.messageType() == "GetCurrentState") {
-            let response = CurrentStateResponse(currentStateId)
-            // 简化实现：直接打印响应，不发送消息
+            // 只记录当前状态到日志，未向发送方回发 CurrentStateResponse
             log_state_machine_actor.debug("当前状态: ${currentStateId}")
             return MessageResult.Handled
         } else if (message.messageType() == "GetStatistics") {
-            let response = StatisticsResponse(statistics)
-            // 简化实现：直接打印统计信息，不发送消息
+            // 只记录统计到日志，未向发送方回发 StatisticsResponse
             log_state_machine_actor.debug("统计信息: ${statistics.getSummary()}")
             return MessageResult.Handled
         } else if (message.messageType() == "Reset") {

@@ -457,6 +457,34 @@ public class ReliableEnvelope <: Message {
     }
 }
 
+/**
+ * 可靠消息被放弃的事件（G1-13）。只在"这条消息确定不会送达"时产生：
+ * - 载荷编码失败（没注册编解码器、编解码器抛异常）；
+ * - 通道数、每通道未确认数或节点级预算满额，准入被拒。
+ *
+ * 集成层用 `SimpleRemoteManager.onDropped` 订阅，转发到系统死信：
+ * `remote.onDropped({ ev => system.publishDeadLetter(ev.message, ev.target) })`。
+ * 连接失败（进入重发队列、最终可能 giveUp）不在此列，那是"暂时失败"。
+ */
+public struct DroppedMessageEvent <: ToString {
+    /** 被放弃的原消息（没有经过线编码） */
+    public let message: Message
+    /** 原目标描述，形如 `地址/actor 名` */
+    public let target: String
+    /** 放弃原因（编码失败 / 通道满 / 节点预算满 / 通道数上限） */
+    public let reason: String
+
+    public init(message: Message, target: String, reason: String) {
+        this.message = message
+        this.target = target
+        this.reason = reason
+    }
+
+    public func toString(): String {
+        "DroppedMessageEvent(${target}: ${reason})"
+    }
+}
+
 class ReliableEnvelopeCodec <: MessageCodec {
     private let inner = MessageSerializer()
 
@@ -889,6 +917,8 @@ public class RemotingCore {
     let wireIncompatibleSent = AtomicInt64(0)
     let wireProtocolRejected = AtomicInt64(0)
     var wireListener: Option<(WireIncompatibleEvent) -> Unit> = None<(WireIncompatibleEvent) -> Unit>
+    // 可靠消息放弃监听（G1-13）：编码失败、通道/预算满额被拒的消息经此交给集成层（默认无监听，转发到系统死信）
+    private let droppedListeners = ArrayList<(DroppedMessageEvent) -> Unit>()
     // F5：GoAway 收发与超限帧计数；lastGoAway 供诊断与测试断言原因
     let goAwaySent = AtomicInt64(0)
     let goAwayReceived = AtomicInt64(0)
@@ -1668,6 +1698,8 @@ public class RemotingCore {
                 }
             case None =>
                 overflowDropped.fetchAdd(1)
+                // G1-13：准入被拒，这条可靠消息不会送达，交给放弃监听（集成层转发到死信）
+                notifyDropped(message, "${addr.toString()}/${target.getActorName()}", "可靠通道准入被拒：${verdict}")
                 overflowLog.tryLog({ text => log_remoting.warn(text) }, { =>
                     "可靠通道 ${k} 准入失败（${verdict}），丢弃新消息 ${message.messageType()}"
                 })
@@ -1701,6 +1733,34 @@ public class RemotingCore {
                 let reason = "${ex.message}"
                 onEncodeFailure(ch, p, e, reason)
                 Some(reason)
+        }
+    }
+
+    /** 登记可靠消息放弃监听（G1-13）：可多次登记，事件按登记顺序通知；默认无监听 */
+    func addDroppedListener(l: (DroppedMessageEvent) -> Unit): Unit {
+        synchronized(lock) {
+            droppedListeners.add(l)
+        }
+    }
+
+    /**
+     * 通知可靠消息放弃监听。在锁外调用（监听方可能回调任意代码，甚至再进远程层）：
+     * 先在锁内拷贝一份监听表，再逐个在锁外回调，单个监听抛异常不影响其他监听与投递路径。
+     */
+    private func notifyDropped(message: Message, target: String, reason: String): Unit {
+        let listeners = synchronized(lock) {
+            ArrayList<(DroppedMessageEvent) -> Unit>(droppedListeners)
+        }
+        if (listeners.isEmpty()) {
+            return
+        }
+        let ev = DroppedMessageEvent(message, target, reason)
+        for (l in listeners) {
+            try {
+                l(ev)
+            } catch (e: Exception) {
+                log_remoting.error("可靠消息放弃监听失败: ${e.message}")
+            }
         }
     }
 
@@ -1743,6 +1803,8 @@ public class RemotingCore {
             }
             out
         }
+        // G1-13：这条可靠消息确定不会送达，交给放弃监听（集成层转发到死信）。只在真正移除成功时通知
+        notifyDropped(p.message, "${ch.address.toString()}/${ch.target}", "编码失败，已放弃：${reason}")
         let tail = if (resend.isEmpty()) { "" } else { "；其余 ${resend.size} 条未确认消息改用新一代通道重发" }
         encodeFailureLog.tryLog({ text => log_remoting.warn(text) }, { =>
             "可靠消息 ${p.message.messageType()} 发往 ${ch.address.toString()}/${ch.target} 编码失败，放弃这一条（不重试）：${reason}${tail}"
@@ -2428,5 +2490,15 @@ extend SimpleRemoteManager {
     /** 重组完成的大消息数 */
     public func reassembledFrameCount(): Int64 {
         getReceiver().getReassembledFrameCount()
+    }
+
+    /**
+     * 订阅"可靠消息被放弃"（G1-13）：载荷编码失败、或因通道 / 预算满额准入被拒的消息。
+     * 典型用法：转发到系统死信 `remote.onDropped({ ev => system.publishDeadLetter(ev.message, ev.target) })`。
+     * 可登记多个监听（按登记顺序通知）；连接失败进入重发队列、最终可能 giveUp 的消息不在此列。
+     * Cluster 构造时已默认接到所在系统的死信，业务侧一般无需再登记。
+     */
+    public func onDropped(listener: (DroppedMessageEvent) -> Unit): Unit {
+        core.addDroppedListener(listener)
     }
 }

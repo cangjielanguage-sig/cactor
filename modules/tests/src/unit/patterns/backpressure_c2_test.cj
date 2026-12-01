@@ -54,6 +54,7 @@ class SlowConsumer <: Actor {
     public prop description: String { get() { "slow" } }
 
     public func receive(message: Message, context: ActorContext): MessageResult {
+        // 模拟慢消费者：制造可观察的积压，是背压用例的被测前提（必须真实耗时）
         sleep(delay)
         processed.fetchAdd(1)
         MessageResult.Handled
@@ -77,8 +78,8 @@ public class BackpressureC2Test {
             ref.tell(StringMessage("m2"))
             ref.tell(StringMessage("m3"))
             @Expect(awaitCondition(Duration.second * 10, { => ref.pendingCount() >= 2 }), true)
-            sleep(Duration.millisecond * 80)
-            @Expect(ref.mailboxBacklogSeconds() > 0.0, true)
+            // 积压最老消息的等待时长随真实时间增长：用条件等待它 > 0，而不是固定 sleep
+            @Expect(awaitCondition(Duration.second * 10, { => ref.mailboxBacklogSeconds() > 0.0 }), true)
 
             release.store(true)
             @Expect(awaitCondition(Duration.second * 10, { => processed.load() == 3 }), true)

@@ -12,6 +12,7 @@ package cactor_streams
 
 import std.sync.*
 import cactor_core.typed.*
+import cactor_runtime.typed.{TypedActorSystemImpl}
 import cactor.api.CActorSystem
 
 /**
@@ -89,9 +90,33 @@ public class Materializer {
         Materializer({ b, n, p => system.typedActorOf<IslandCmd>(b, n, p) }, StreamSettings())
     }
 
-    /** 岛作为类型化系统的顶层 Actor */
+    /**
+     * 岛作为类型化系统的顶层 Actor。
+     *
+     * `TypedActorSystem` 接口只声明了不带 props 的 `actorOf`，因此这里按具体实现
+     * （`TypedActorSystemImpl`）下转以传入 `islandProps`——否则 `withSettings` 指定的调度器会被丢弃。
+     * 拿不到具体实现时：默认 props 走兼容的 2 参路径，自定义 props 明确报错而不是静默失效。
+     */
     public static func create(system: TypedActorSystem): Materializer {
-        Materializer({ b, n, _ => system.actorOf<IslandCmd>(b, n) }, StreamSettings())
+        Materializer({ b, n, p => spawnIslandOnTypedSystem(system, b, n, p) }, StreamSettings())
+    }
+
+    private static func spawnIslandOnTypedSystem(system: TypedActorSystem, behavior: TypedBehavior<IslandCmd>,
+        name: String, props: TypedProps): TypedActorRef<IslandCmd> {
+        match (system as TypedActorSystemImpl) {
+            case Some(impl) => impl.actorOf<IslandCmd>(behavior, name, props)
+            case None =>
+                if (!isDefaultIslandProps(props)) {
+                    throw IllegalStateException(
+                        "当前 TypedActorSystem 实现不支持自定义 islandProps（dispatcher=${props.dispatcher}）；" +
+                        "请用 TypedActorSystemImpl 或 Materializer.create(CActorSystem)")
+                }
+                system.actorOf<IslandCmd>(behavior, name)
+        }
+    }
+
+    private static func isDefaultIslandProps(props: TypedProps): Bool {
+        props.dispatcher == "default" && props.mailboxCapacity == 0 && props.protocolTypeName.isNone()
     }
 
     /**

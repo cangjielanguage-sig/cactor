@@ -248,6 +248,7 @@ public class ConcurrencyHardeningTest {
                         let live = metricValue(kit.system.metricsText(false), "cactor_actors_live") ?? -1
                         println("churn progress: rounds=${rounds.load()} live=${live} heapMB=${getUsedHeapSize() / 1048576} scrapes=${scrapes.load()} lookups=${lookups.load()}")
                     }
+                    // 验收模式的周期采样（每 100ms 检查一次是否该做 GC 报告），属于监控节奏，不是断言等待
                     sleep(Duration.millisecond * 100)
                 }
             })

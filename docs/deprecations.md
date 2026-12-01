@@ -19,11 +19,19 @@
 | 模块 | 数量 | since 分布 | 计划移除版本 |
 |---|---|---|---|
 | persistence | 39 | 全部 1.2.0 | 2.0.0 |
-| patterns | 3 | 2×1.3.0 + 1×1.2.0 | 2.0.0 |
+| patterns | 4 | 3×1.3.0 + 1×1.2.0 | 2.0.0 |
 | cactor | 2 | 1.2.0 | 2.0.0 |
-| core | 1 | 1.2.0 | 2.0.0 |
+| core | 3 | 2×1.2.0 + 1×1.3.0 | 2.0.0 |
 | runtime | 1 | 1.2.0 | 2.0.0 |
-| **合计** | **46** | | 全部 **2.0.0**（46/46 已声明移除版本） |
+| **合计** | **49** | | 全部 **2.0.0**（49/49 已声明移除版本） |
+
+> **G2-1 待办（未加注解）**：foundation 的 `UnifiedConfigManager` / `GlobalConfigManager` / `ConfigHotReloadManager`
+> 与 `EnhancedSerializer` / `EnhancedSerializationManager` 两套并行实现，唯一消费者是
+> `examples/config_system_demo`、`examples/enhanced_serialization_demo`。这两个示例仍参与整仓编译，
+> 且不在本轮可改范围；直接加 `@Deprecated` 会给构建新增约 20 条弃用警告，违背 G2-6「示例警告清零」。
+> 本轮已改为文件头注明「非推荐，正式入口 LayeredConfig / SerializationManager」并从 `cactor_foundation`
+> 门面包移除 serialization 整体重导出；待 2.0 迁移两个示例后再统一加 `@Deprecated`（since 1.3.0，2.0.0 移除）。
+> 假实现已修复：`ConfigValue` 真实保存值、`setDouble` 走 Double、`removeChangeListener` 真正移除、时间戳取真实时钟。
 
 ## 明细
 
@@ -97,11 +105,12 @@ E8′ 收敛前的旧持久化 API（插件式 Enhanced / CQRS / PersistentActor
 | 344 | `public class SimpleReadModel` | 1.2.0 | 2.0.0 |
 | 401 | `public class SimpleQuerySpec` | 1.2.0 | 2.0.0 |
 
-### patterns（3 处）
+### patterns（4 处）
 
 | 文件:行 | 符号 | since | 移除版本 | 替代 |
 |---|---|---|---|---|
-| `patterns/src/ask/ask_pattern.cj:183` | `AskPatternManager` | 1.3.0 | 2.0.0 | `cactor_core.dsl.AskInbox.ask`（经典）/ `TypedAsk.ask`、`ctx.ask`（类型化） |
+| `patterns/src/ask/ask_pattern.cj` | `AskPatternManager` | 1.3.0 | 2.0.0 | `cactor_core.dsl.AskInbox.ask`（经典）/ `TypedAsk.ask`、`ctx.ask`（类型化） |
+| `patterns/src/ask/ask_pattern.cj` | `AskReplyActor` | 1.3.0 | 2.0.0 | 同上（临时回复 Actor 只有旧 ask 套件内部使用） |
 | `patterns/src/ask/ask_api.cj:28` | `Ask` | 1.3.0 | 2.0.0 | 同上 |
 | `patterns/src/ask/ask_api.cj:75` | `Ask.askTyped` | 1.2.0 | 2.0.0 | `cactor_core.typed.TypedAsk.ask` / `ctx.ask` |
 
@@ -112,11 +121,13 @@ E8′ 收敛前的旧持久化 API（插件式 Enhanced / CQRS / PersistentActor
 | `cactor/src/api/public/cactor_factory.cj:112` | `CActorSystemBuilder.withDispatcher` | 1.2.0 | 2.0.0 | 在 `Props` 上用 `withDispatcher`（系统级调度器名未接入运行时，计划 E49） |
 | `cactor/src/api/public/cactor_factory.cj:124` | `CActorSystemBuilder.withMailbox` | 1.2.0 | 2.0.0 | 在 `Props` 上用 `withMailbox`（同上） |
 
-### core（1 处）
+### core（3 处）
 
 | 文件:行 | 符号 | since | 移除版本 | 替代 |
 |---|---|---|---|---|
 | `core/src/supervision/supervision_strategy.cj:308` | `BackoffSupervisorStrategy` | 1.2.0 | 2.0.0 | `BackoffSupervisionStrategy(BackoffPolicy(...))`（类型化 `restartWithBackoff` 共用同一算法） |
+| `core/src/typed/typed_actor_ref.cj:37` | `SimpleTypedActorSelection<T>`（骨架，不解析路径） | 1.3.0 | 2.0.0 | `TypedActorSystem.actorSelection` / `actorSelectionAs` / `findActor` |
+| `core/src/system/enterprise_actor_system.cj:21` | `EnterpriseActorSystem`（internal，无实现者） | 1.2.0 | 2.0.0 | 门面 `cactor.api.CActorSystemFactory` |
 
 ### runtime（1 处）
 

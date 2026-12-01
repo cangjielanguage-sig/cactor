@@ -18,6 +18,7 @@ import std.unittest.testmacro.*
 import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorContext, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
+import cactor_testkit.{awaitCondition}
 
 class Counter <: Actor {
     let processed: AtomicInt64
@@ -38,14 +39,7 @@ class Counter <: Actor {
 }
 
 private func waitUntil(cond: () -> Bool, timeout: Duration): Bool {
-    let deadline = MonoTime.now() + timeout
-    while (MonoTime.now() < deadline) {
-        if (cond()) {
-            return true
-        }
-        sleep(Duration.millisecond)
-    }
-    cond()
+    awaitCondition(timeout, cond)
 }
 
 @Test
@@ -117,6 +111,8 @@ public class StopRaceTestSuite {
                     for (i in 0..perSender) {
                         ref.tell(StringMessage("x"))
                         if (i % 4 == 0) {
+                            // 零时长只是让出一次 CPU 的调度点（不是等待时长）：让 Actor 经常把邮箱处理空，
+                            // 以便命中"incoming 为空"的停止竞态窗口，属于本用例的复现手段
                             sleep(Duration.Zero)
                         }
                     }
@@ -127,6 +123,7 @@ public class StopRaceTestSuite {
             let stopper = spawn {
                 while (!go.load()) {}
                 while (processed.load() < stopAfter && !stopped.load()) {
+                    // 零时长是让出 CPU 的调度点，让停止时刻随轮次落在不同处理阶段（复现手段，非定时等待）
                     sleep(Duration.Zero)
                 }
                 system.stop(ref)

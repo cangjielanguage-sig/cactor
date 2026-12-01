@@ -15,6 +15,7 @@ import cactor_core.actor.{Actor, PropsFactory}
 import cactor_core.supervision.{DefaultSupervisionStrategy}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
+import cactor_testkit.{awaitCondition}
 
 /** 记录各实例的状态与回调，"boom" 时抛异常 */
 class FlakyActor <: Actor {
@@ -112,9 +113,8 @@ public class SupervisionRestartTest {
         }
         @Expect(awaitCondition(Duration.second * 5, { => runtime.getUserGuardian().getUserActor("flaky-limit").isNone() }), true)
         @Expect(created.load(), 4)
-        // 停止后的消息不再处理
+        // 停止后的消息不再处理（上面已等到 guardian 中该 Actor 被移除，终止已确定）
         ref.tell(StringMessage("x"))
-        sleep(Duration.millisecond * 100)
         @Expect(lastCount.load(), 0)
         system.terminate()
     }

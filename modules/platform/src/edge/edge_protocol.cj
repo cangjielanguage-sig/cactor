@@ -89,16 +89,20 @@ public class EdgeWs {
     }
 }
 
-/** 与框架无关的接入请求（只需要 method/path/headers） */
+/** 与框架无关的接入请求（method/path/headers；可选对端地址用于限流标识） */
 public struct EdgeRequest {
     public let method: String
     public let path: String
     public let headers: HashMap<String, String>
+    /** 对端地址（适配器从连接读取）；空表示未提供，限流回退到会话 id */
+    public let remoteAddr: String
 
-    public init(method: String, path: String, headers!: HashMap<String, String> = HashMap<String, String>()) {
+    public init(method: String, path: String, headers!: HashMap<String, String> = HashMap<String, String>(),
+        remoteAddr!: String = "") {
         this.method = method
         this.path = path
         this.headers = headers
+        this.remoteAddr = remoteAddr
     }
 }
 
@@ -143,7 +147,8 @@ public class EdgeGateway {
         }
         let token = request.headers.get(HEADER_RESUME_TOKEN)
         let accessToken = request.headers.get(HEADER_ACCESS_TOKEN)
-        match (router.connect(sessionId, resumeToken: token, accessToken: accessToken)) {
+        match (router.connect(sessionId, resumeToken: token, accessToken: accessToken,
+            callerId: request.remoteAddr)) {
             case Connected(conn) =>
                 let headers = HashMap<String, String>()
                 headers[HEADER_SESSION_ID] = sessionId

@@ -368,6 +368,7 @@ public class DummyActorRef <: ActorRef {
 /**
  * Ask响应处理Actor - 临时Actor，用于接收Ask请求的响应
  */
+@Deprecated["经典 ask 请改用 cactor_core.dsl.AskInbox.ask(target, message).get(timeout)；2.0.0 移除", since: "1.3.0"]
 public class AskReplyActor <: ActorRef {
     private let requestId: String
     private let manager: AskPatternManager

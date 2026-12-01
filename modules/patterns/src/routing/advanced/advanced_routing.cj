@@ -342,7 +342,7 @@ public class AdvancedRouter <: Router {
     public func removeRoutee(routee: ActorRef): Unit {
         mutex.lock()
         try {
-            // 简化实现：遍历查找并移除
+            // 线性查找后按位置移除（routee 数量小，不维护额外索引）
             var index = -1
             for (i in 0..routees.size) {
                 if (routees[i].equals(routee)) {

@@ -21,6 +21,9 @@
  *     不会先把任意大的 body 读进内存再判断；
  *   - `start` 绑定非回环地址（如 0.0.0.0）且未配置鉴权时拒绝启动，除非显式
  *     `allowUnauthenticatedNonLoopback: true`——tools/call 等同远程执行，静默暴露到网络的代价远大于多写一个参数。
+ *
+ * 限流（G1-12 / P1-14）：构造时可选传入 `rateLimiter`（默认 None = 不启用）。启用后按调用方标识计数：
+ * 已鉴权用令牌 subject，否则用对端地址；超限返回 429 并在 HTTP 响应头带 `Retry-After`（秒）。
  */
 package cactor_platform.mcp
 
@@ -33,6 +36,7 @@ import stdx.log.{LogLevel}
 import stdx.net.http.*
 import cactor_core.typed.{TypedAskTimeoutException, TypedPromise}
 import cactor_platform.auth.{AccessOp, AuthGate, AuthDecision}
+import cactor_platform.limit.{RateLimiter}
 
 /** HTTP 入口默认请求体上限：4MB，足够容纳正常的 JSON-RPC 调用，又不会被单个请求耗尽内存 */
 public let MCP_DEFAULT_MAX_BODY_BYTES: Int64 = 4 * 1024 * 1024
@@ -41,10 +45,24 @@ public let MCP_DEFAULT_MAX_BODY_BYTES: Int64 = 4 * 1024 * 1024
 public struct McpHttpResponse {
     public let status: UInt16
     public let body: String
+    /** 429 时建议的等待毫秒数（>0 时 HTTP 入口写 Retry-After 头）；其余状态为 0 */
+    public let retryAfterMillis: Int64
 
-    public init(status: UInt16, body: String) {
+    public init(status: UInt16, body: String, retryAfterMillis!: Int64 = 0) {
         this.status = status
         this.body = body
+        this.retryAfterMillis = retryAfterMillis
+    }
+}
+
+/** 鉴权结果：rejection 非空表示拒绝响应；subject 是已鉴权的调用方（用于限流标识） */
+struct McpAuthCheck {
+    let rejection: Option<McpHttpResponse>
+    let subject: Option<String>
+
+    init(rejection: Option<McpHttpResponse>, subject: Option<String>) {
+        this.rejection = rejection
+        this.subject = subject
     }
 }
 
@@ -94,14 +112,16 @@ public class McpServer {
     private let defaultTimeout: Duration
     private let authGate: Option<AuthGate>
     private let maxBodyBytes: Int64
+    private let rateLimiter: Option<RateLimiter>
 
     /**
      * @param authGate 网络入口的鉴权；None 表示不鉴权（此时 `start` 只允许绑回环地址，除非显式 opt-in）
      * @param maxBodyBytes 网络入口的请求体上限（字节），超限 413
+     * @param rateLimiter 网络入口的可选限流器；None（默认）不启用
      */
     public init(serverName!: String = "cactor-mcp", serverVersion!: String = "1.2.1",
         defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate> = None,
-        maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES) {
+        maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter> = None) {
         if (maxBodyBytes <= 0) {
             throw IllegalArgumentException("maxBodyBytes 必须为正数: ${maxBodyBytes}")
         }
@@ -110,6 +130,7 @@ public class McpServer {
         this.defaultTimeout = defaultTimeout
         this.authGate = authGate
         this.maxBodyBytes = maxBodyBytes
+        this.rateLimiter = rateLimiter
     }
 
     /** 是否配置了网络入口鉴权 */
@@ -140,12 +161,18 @@ public class McpServer {
     }
 
     /**
-     * 网络入口的单次处理：先鉴权（401/403），再检查体积（413），通过后等同 `handle(path, body)`。
+     * 网络入口的单次处理：先鉴权（401/403），再限流（429），再检查体积（413），通过后等同 `handle(path, body)`。
      * `authorization` 是 `Authorization` 头原文（`Bearer <token>`，也接受裸令牌）；未配置鉴权时忽略。
+     * `callerId` 是调用方标识（嵌入式路由可传对端地址）；已鉴权时优先用令牌 subject。
      * 便于把 MCP 挂到其他 HTTP 框架时复用同一套检查。
      */
-    public func handleRequest(path: String, body: String, authorization!: Option<String> = None): McpHttpResponse {
-        if (let Some(rejected) <- checkAuth(path, authorization)) {
+    public func handleRequest(path: String, body: String, authorization!: Option<String> = None,
+        callerId!: Option<String> = None): McpHttpResponse {
+        let auth = checkAuthDetailed(path, authorization)
+        if (let Some(rejected) <- auth.rejection) {
+            return rejected
+        }
+        if (let Some(rejected) <- checkRate(rateKey(auth.subject, callerId))) {
             return rejected
         }
         if (Int64(body.size) > maxBodyBytes) {
@@ -193,7 +220,12 @@ public class McpServer {
         if (resp.status == 401u16) {
             builder.header("WWW-Authenticate", "Bearer")
         }
-        if (resp.status == 413u16) {
+        if (resp.status == 429u16 && resp.retryAfterMillis > 0) {
+            // Retry-After 用整秒，向上取整（HTTP 规范不接受小数）
+            let seconds = (resp.retryAfterMillis + 999) / 1000
+            builder.header("Retry-After", seconds.toString())
+        }
+        if (resp.status == 413u16 || resp.status == 429u16) {
             // 剩余 body 没读，连接不能复用
             builder.header("Connection", "close")
         }
@@ -202,7 +234,12 @@ public class McpServer {
 
     private func serveHttpInner(ctx: HttpContext, path: String): McpHttpResponse {
         // 鉴权在读 body 之前：未鉴权的客户端连 body 都不该让我们读
-        if (let Some(rejected) <- checkAuth(path, ctx.request.headers.getFirst("authorization"))) {
+        let auth = checkAuthDetailed(path, ctx.request.headers.getFirst("authorization"))
+        if (let Some(rejected) <- auth.rejection) {
+            return rejected
+        }
+        // 限流同样在读取 body 之前：已鉴权按 subject，否则按对端地址计数
+        if (let Some(rejected) <- checkRate(rateKey(auth.subject, Some<String>(ctx.request.remoteAddr)))) {
             return rejected
         }
         if (let Some(declared) <- ctx.request.bodySize) {
@@ -223,17 +260,49 @@ public class McpServer {
         handle(path, body)
     }
 
-    /** 返回 Some(拒绝响应) 表示不放行；未配置鉴权时总是放行 */
-    private func checkAuth(path: String, authorization: Option<String>): Option<McpHttpResponse> {
+    /**
+     * 鉴权：返回 (拒绝响应, 已鉴权的 subject)。未配置鉴权时总是放行且无 subject。
+     * subject 用于限流标识（已鉴权按人计数，避免同一令牌换 IP 绕过限制）。
+     */
+    private func checkAuthDetailed(path: String, authorization: Option<String>): McpAuthCheck {
         let gate = match (authGate) {
             case Some(g) => g
-            case None => return None<McpHttpResponse>
+            case None => return McpAuthCheck(None<McpHttpResponse>, None<String>)
         }
         // 整个挂载点按 call 授权：tools/list 也会暴露工具面，不单独放宽为 read
         match (gate.check(bearerToken(authorization), path, AccessOp.Call)) {
-            case AuthDecision.Allowed(_) => None<McpHttpResponse>
+            case AuthDecision.Allowed(token) => McpAuthCheck(None<McpHttpResponse>, Some<String>(token.subject))
             case AuthDecision.Rejected(status, reason) =>
-                Some<McpHttpResponse>(McpHttpResponse(UInt16(status), errorBody(reason)))
+                McpAuthCheck(Some<McpHttpResponse>(McpHttpResponse(UInt16(status), errorBody(reason))),
+                    None<String>)
+        }
+    }
+
+    /** 限流标识：已鉴权按令牌 subject，否则按对端地址（嵌入式入口用 callerId） */
+    private func rateKey(subject: Option<String>, callerId: Option<String>): String {
+        match (subject) {
+            case Some(s) => "sub:${s}"
+            case None =>
+                match (callerId) {
+                    case Some(c) where !c.isEmpty() => "caller:${c}"
+                    case _ => "caller:unknown"
+                }
+        }
+    }
+
+    /** 限流检查：返回 Some(429) 表示超限；未配置限流器时总是放行 */
+    private func checkRate(key: String): Option<McpHttpResponse> {
+        match (rateLimiter) {
+            case Some(limiter) =>
+                let decision = limiter.tryAcquire(key)
+                if (!decision.allowed) {
+                    Some<McpHttpResponse>(McpHttpResponse(429u16,
+                        errorBody("请求过于频繁，请在 ${decision.retryAfterMillis}ms 后重试"),
+                        retryAfterMillis: decision.retryAfterMillis))
+                } else {
+                    None<McpHttpResponse>
+                }
+            case None => None<McpHttpResponse>
         }
     }
 

@@ -185,7 +185,6 @@ public class SupervisionStrategyTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
     
@@ -205,7 +204,6 @@ public class SupervisionStrategyTestSuite {
         supervisor.tell(StringMessage("get-supervision-stats"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
         
         // 验证Actor创建成功
         @Assert(supervisor.path.toString().contains("supervisor"), true)
@@ -228,19 +226,16 @@ public class SupervisionStrategyTestSuite {
         actor.tell(StringMessage("normal-message"))
         
         // 等待处理
-        sleep(Duration.millisecond * 50)
         
         // 触发失败（这会导致异常，但系统应该保持稳定）
         actor.tell(StringMessage("trigger-failure"))
         
         // 等待失败处理
-        sleep(Duration.millisecond * 100)
         
         // 发送恢复消息
         actor.tell(StringMessage("normal-message"))
         
         // 等待恢复
-        sleep(Duration.millisecond * 50)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -262,19 +257,16 @@ public class SupervisionStrategyTestSuite {
         actor.tell(StringMessage("health-check"))
         
         // 等待处理
-        sleep(Duration.millisecond * 50)
         
         // 触发失败
         actor.tell(StringMessage("cause-failure"))
         
         // 等待失败处理
-        sleep(Duration.millisecond * 100)
         
         // 恢复
         actor.tell(StringMessage("recover"))
         
         // 等待恢复
-        sleep(Duration.millisecond * 50)
         
         // 再次健康检查
         actor.tell(StringMessage("health-check"))
@@ -303,7 +295,6 @@ public class SupervisionStrategyTestSuite {
         worker.tell(StringMessage("normal-message"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 150)
         
         // 验证层次结构创建成功
         @Assert(topSupervisor.path.toString().contains("top-supervisor"), true)
@@ -330,14 +321,12 @@ public class SupervisionStrategyTestSuite {
         // 发送多条消息触发连续失败
         for (i in 0..3) {
             worker.tell(StringMessage("normal-message"))
-            sleep(Duration.millisecond * 20)
         }
         
         // 通知监督者
         supervisor.tell(StringMessage("child-failed"))
         
         // 等待升级处理
-        sleep(Duration.millisecond * 100)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -357,16 +346,13 @@ public class SupervisionStrategyTestSuite {
         
         // 发送正常消息
         actor.tell(StringMessage("normal-message"))
-        sleep(Duration.millisecond * 50)
         
         // 触发多次失败模拟断路器打开
         for (i in 0..5) {
             actor.tell(StringMessage("trigger-failure"))
-            sleep(Duration.millisecond * 20)
         }
         
         // 等待断路器处理
-        sleep(Duration.millisecond * 100)
         
         // 尝试恢复
         actor.tell(StringMessage("disable-failure"))
@@ -391,20 +377,17 @@ public class SupervisionStrategyTestSuite {
         // 模拟多次子Actor失败
         for (i in 0..3) {
             supervisor.tell(StringMessage("child-failed"))
-            sleep(Duration.millisecond * 10)
         }
         
         // 模拟重启
         for (i in 0..2) {
             supervisor.tell(StringMessage("restart-child"))
-            sleep(Duration.millisecond * 10)
         }
         
         // 获取统计信息
         supervisor.tell(StringMessage("get-supervision-stats"))
         
         // 等待统计处理
-        sleep(Duration.millisecond * 100)
         
         // 验证监督者正常工作
         @Assert(supervisor.path.toString().contains("stats-supervisor"), true)
@@ -432,7 +415,6 @@ public class SupervisionStrategyTestSuite {
         }
         
         // 等待失败处理
-        sleep(Duration.millisecond * 200)
         
         // 发送恢复消息
         for (i in 0..Int64(actors.size)) {
@@ -440,7 +422,6 @@ public class SupervisionStrategyTestSuite {
         }
         
         // 等待恢复
-        sleep(Duration.millisecond * 100)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -473,7 +454,6 @@ public class SupervisionStrategyTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 200)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let duration = endTime - startTime

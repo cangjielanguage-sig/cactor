@@ -79,7 +79,7 @@ public class RegexValidator <: ConfigValidator {
     
     public func validate(key: String, value: ConfigValue): Bool {
         let strValue = value.asString()
-        // 简化实现：基本的模式匹配
+        // 只识别两种内置模式（标识符、纯数字），其余 pattern 视为通过；正则能力不在此实现
         if (pattern == "^[a-zA-Z][a-zA-Z0-9_]*$") {
             // 标识符模式
             return isValidIdentifier(strValue)
@@ -98,18 +98,35 @@ public class RegexValidator <: ConfigValidator {
         if (str.isEmpty()) {
             return false
         }
-
-        // 简化实现：基本的标识符检查
-        return str == "valid_identifier" || str.startsWith("test") || str.startsWith("demo")
+        // 首字符必须是字母或下划线；其余为字母、数字或下划线
+        let bytes = str.toArray()
+        for (i in 0..bytes.size) {
+            let c = bytes[i]
+            let isLetter = (c >= UInt8(65) && c <= UInt8(90)) || (c >= UInt8(97) && c <= UInt8(122))
+            let isDigit = c >= UInt8(48) && c <= UInt8(57)
+            if (i == 0) {
+                if (!isLetter && c != UInt8(95)) {
+                    return false
+                }
+            } else if (!isLetter && !isDigit && c != UInt8(95)) {
+                return false
+            }
+        }
+        true
     }
 
     private func isNumeric(str: String): Bool {
         if (str.isEmpty()) {
             return false
         }
-
-        // 简化实现：基本的数字检查
-        return str == "0" || str == "1" || str == "10" || str == "100"
+        // 全部字符必须是 0-9
+        let bytes = str.toArray()
+        for (c in bytes) {
+            if (c < UInt8(48) || c > UInt8(57)) {
+                return false
+            }
+        }
+        true
     }
 }
 

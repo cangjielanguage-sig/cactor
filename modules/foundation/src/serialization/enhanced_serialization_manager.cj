@@ -1,8 +1,11 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * Foundation Layer - 增强序列化管理器
+ * Foundation Layer - 增强序列化管理器（实验性，非推荐）
  * Plan 0.20 Phase 4.2: 序列化框架优化
  * 提供高性能序列化管理、版本兼容、自定义序列化器注册
+ *
+ * ⚠️ G2-1：与正式实现并行，新代码请用 cactor_foundation.serialization.SerializationManager。
+ * 计划随 2.0 移除；届时需同步迁移唯一消费者 examples/enhanced_serialization_demo。
  */
 package cactor_foundation.serialization
 
@@ -330,8 +333,7 @@ public class SerializationMetrics {
         mutex.lock()
         errorCount += 1
         errors.add("${serializerId}:${operation} - ${message}")
-        if (errors.size > 100) {  // 限制错误日志数量
-            // 简化实现：清空所有错误
+        if (errors.size > 100) {  // 错误日志上限 100 条，防止长期运行无界增长
             errors.clear()
         }
         mutex.unlock()

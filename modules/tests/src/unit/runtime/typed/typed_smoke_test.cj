@@ -25,7 +25,6 @@ public class TypedSmokeTest {
         @Assert(system.getName().contains("typed-smoke-test"), true)
 
         system.terminate()
-        sleep(Duration.millisecond * 100)
     }
 }
 

@@ -117,9 +117,12 @@ public class Span {
     public func logWithFields(fields: HashMap<String, String>): Span {
         mutex.lock()
         if (!finished) {
-            // 简化实现：将字段转换为字符串消息
-            let fieldsStr = "fields_logged"
-            logs.add(SpanLog(getCurrentTimeMillis(), fieldsStr))
+            // 字段拼成 k=v, k=v 形式写入日志条目
+            let parts = ArrayList<String>()
+            for ((k, v) in fields) {
+                parts.add("${k}=${v}")
+            }
+            logs.add(SpanLog(getCurrentTimeMillis(), parts.toString()))
         }
         mutex.unlock()
         this

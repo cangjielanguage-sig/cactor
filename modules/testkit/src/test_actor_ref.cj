@@ -22,6 +22,7 @@ package cactor_testkit
 
 import std.sync.*
 import std.time.*
+import std.collection.*
 import cactor_core.actor.{Actor, ActorRef, ActorContext, Receive}
 import cactor_core.message.{Message, MessageResult}
 import cactor.api.{CActorSystem}
@@ -88,6 +89,9 @@ public class TestActorContext <: ActorContext {
     private var senderPath: Option<String>
     private var senderRefOpt: Option<ActorRef>
     private var selfRef: Option<ActorRef>
+    // 同步上下文观察到的 Effect（P2-6c）。watch/unwatch 不再抛异常，而是像 BehaviorTestKit 一样记录下来，
+    // 供测试断言；其它未支持的操作（become / 定时器 / actorSelection）仍抛异常。
+    private let effects = ArrayList<Effect>()
 
     public init(system: CActorSystem) {
         this.testSystem = system
@@ -149,11 +153,22 @@ public class TestActorContext <: ActorContext {
     }
 
     public func watch(actor: ActorRef): Unit {
-        throw IllegalStateException("同步上下文不支持 watch，请使用 ActorTestKit")
+        // 同步测试里没有真实 Cell，监视无对象可挂；记录成 Effect 供断言（与 BehaviorTestKit 一致）
+        effects.add(Effect.Watched(actor.path.toString()))
     }
 
     public func unwatch(actor: ActorRef): Unit {
-        throw IllegalStateException("同步上下文不支持 unwatch，请使用 ActorTestKit")
+        effects.add(Effect.Unwatched(actor.path.toString()))
+    }
+
+    /** 同步上下文记录到的 Effect（当前只包含 watch/unwatch） */
+    public func recordedEffects(): Array<Effect> {
+        Array<Effect>(effects.size, { i => effects[i] })
+    }
+
+    /** 清空已记录的 Effect，便于反复断言 */
+    public func clearEffects(): Unit {
+        effects.clear()
     }
 
     public func become(behavior: Receive): Unit {
@@ -183,6 +198,8 @@ public class TestActorRef {
     private let mutex: Mutex
     private var lastResult: MessageResult
     private var lastException: Option<Exception>
+    // 最近一次 tellAndWait 使用的同步上下文（P2-6c）：测试可从中读取 watch/unwatch 记录的 Effect
+    private var lastContext: Option<TestActorContext> = None<TestActorContext>
 
     public init(actor: Actor, actorRef: ActorRef, system: CActorSystem) {
         this.underlyingActor = actor
@@ -209,6 +226,7 @@ public class TestActorRef {
         try {
             // 创建测试上下文，直接调用Actor的receive方法
             let testContext = TestActorContext(system)
+            lastContext = Some(testContext)
             result = underlyingActor.receive(message, testContext)
             lastResult = result
             lastException = None
@@ -250,6 +268,14 @@ public class TestActorRef {
         let result = lastResult
         mutex.unlock()
         result
+    }
+
+    /** 最近一次 tellAndWait 使用的同步上下文（其中记录了 watch/unwatch Effect） */
+    public func getLastContext(): Option<TestActorContext> {
+        mutex.lock()
+        let ctx = lastContext
+        mutex.unlock()
+        ctx
     }
 
     /**

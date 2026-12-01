@@ -163,8 +163,7 @@ public struct ActorPath {
     }
 
     public func parent(): Option<ActorPath> {
-        // 简化实现，暂时返回None
-        // 实际实现需要字符串处理功能
+        // 当前恒返回 None：ActorPath 未保存路径分段，无法解析父路径
         None
     }
 

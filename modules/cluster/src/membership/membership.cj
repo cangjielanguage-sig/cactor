@@ -9,8 +9,10 @@
  * - Leader：可达的 Up / Leaving 成员中地址最小者（还没有 Up 成员时在 Joining 中选）。
  *   只有 Leader 推进状态，并且只在收敛时推进：Joining → Up（分配 upNumber）、Leaving → Exiting、
  *   Exiting → Removed、Down → Removed。因此所有节点看到的成员变化顺序一致。
- * - 可达性：节点之间定期心跳，用 Phi Accrual 故障检测器判定；不可达成员会阻止收敛，
- *   需要手动 down，或配置 downing 策略（见 sbr.cj：KeepMajority / KeepOldest / StaticQuorum，或不安全的 AutoDownAfter）。
+ * - 可达性：节点之间定期心跳，用 Phi Accrual 故障检测器判定；不可达成员会阻止收敛。
+ *   默认 downing 为 KeepMajority（可达性视图稳定 7 s 后把少数派一侧的不可达成员 down 掉，见 sbr.cj），
+ *   使网络长时间断开的分区能自行收敛；其他可选 KeepOldest / StaticQuorum / NoDowning（不安全的 AutoDownAfter 仅适合不会分区的环境）。
+ *   显式配置 NoDowning 时不可达成员只能手动 down。
  *
  * 节点实例（对标 Akka UniqueAddress，N4）：成员记录带上远程层的启动标识 uid，"地址#uid" 唯一确定一个进程。
  * 同一地址重启的新进程不继承旧成员的身份：加入时旧实例先被 down、由 Leader 移除，之后新实例才以 Joining 加入；
@@ -626,6 +628,8 @@ public let CLUSTER_CLIENT_QUERY: String = "$cc-members|"
 
 let DEFAULT_SEED_NODE_TIMEOUT = Duration.second * 5
 let DEFAULT_PRUNE_TOMBSTONES_AFTER = Duration.hour * 24
+/** SBR 默认稳定窗口：可达性视图稳定 7 s 后再判定（对标 Akka split-brain-resolver stable-after = 7 s） */
+let DEFAULT_SBR_STABLE_AFTER = Duration.second * 7
 
 // ======================= 加入时的兼容检查（E42） =======================
 
@@ -812,29 +816,34 @@ public struct ClusterSettings {
     }
 
     /**
-     * gossip 1s、心跳 1s、phi 8、可接受停顿 3s、不自动 down（与 Akka 默认值相同）。
+     * gossip 1s、心跳 1s、phi 8、可接受停顿 3s、默认脑裂处理 KeepMajority，稳定窗口 7s（对标 Akka SBR 的默认
+     * stable-after = 7 s）。默认值是生产可用的：网络分区稳定 7 s 后，少数派一侧的不可达成员被 down，集群收敛。
      *
-     * 生产注意：NoDowning 下网络断开的成员一直是"不可达但 Up"。分片获取 / 移交与单例 HandOver 采用许可式
-     * 两阶段确认（单活不依赖视图收敛，E13′），必须等每个可能托管者确认，因此会一直等它——相关分片与单例
-     * 在它恢复或被 down 之前不可用（等待超过阈值会记 WARN，并经 acquisitionHealth / handOverHealth 暴露）。
-     * 生产环境请配置 SBR：构造时传 DowningStrategy.KeepMajority(...) / KeepOldest / StaticQuorum，
-     * 或在分层配置里设 cluster.downing = keep-majority 等（fromConfig）。
+     * 分片获取 / 移交与单例 HandOver 采用许可式两阶段确认（单活不依赖视图收敛，E13′），必须等每个可能托管者确认。
+     * 在 KeepMajority 下，被判定为少数派并 down 掉的成员不再阻止移交；只有在被 down 之前（最多约 7 s + 故障检测）
+     * 相关分片与单例可能暂时不可用（等待超过阈值会记 WARN，并经 acquisitionHealth / handOverHealth 暴露）。
+     *
+     * 显式配置 NoDowning（DowningStrategy.NoDowning）时行为回到旧语义：不可达成员一直是"不可达但 Up"，不会被自动
+     * down，相关分片与单例在它恢复或被手动 down 之前一直不可用。此时以 NoDowning 启动会记一条 WARN（见 ClusterDaemon），
+     * 生产请改用 KeepMajority / KeepOldest / StaticQuorum，或静态环境才考虑 AutoDownAfter。
      */
     public static func defaults(): ClusterSettings {
-        ClusterSettings(Duration.second, Duration.second, 8.0, Duration.second * 3, DowningStrategy.NoDowning)
+        ClusterSettings(Duration.second, Duration.second, 8.0, Duration.second * 3,
+            DowningStrategy.KeepMajority(DEFAULT_SBR_STABLE_AFTER))
     }
 
     /**
      * 从分层配置读取（键均在 cluster. 下，缺少的项取默认值）：
      *   gossip-interval、heartbeat-interval、phi-threshold、acceptable-heartbeat-pause（时长，例如 1s）
      *   downing = none | auto-down | keep-majority | keep-oldest | static-quorum
-     *   stable-after（时长，SBR 策略使用）、auto-down-after（时长）、quorum-size（整数）
+     *   stable-after（时长，SBR 策略使用，默认 7s）、auto-down-after（时长）、quorum-size（整数）
      *   seed-node-timeout（时长，默认 5s）
+     *   未配置 cluster.downing 时与 ClusterSettings.defaults() 一致，取 keep-majority（stable-after 默认 7s）。
      */
     public static func fromConfig(cfg: LayeredConfig): ClusterSettings {
         let d = defaults()
-        let stable = cfg.getDuration("cluster.stable-after", Duration.second * 7)
-        let downing = match (cfg.getString("cluster.downing", "none")) {
+        let stable = cfg.getDuration("cluster.stable-after", DEFAULT_SBR_STABLE_AFTER)
+        let downing = match (cfg.getString("cluster.downing", "keep-majority")) {
             case "none" => DowningStrategy.NoDowning
             case "auto-down" => DowningStrategy.AutoDownAfter(cfg.getDuration("cluster.auto-down-after", Duration.second * 10))
             case "keep-majority" => DowningStrategy.KeepMajority(stable)
@@ -977,6 +986,8 @@ class ClusterShared {
     var terminated = false
     // 本节点因脑裂处理判定为不存活而停止
     var downedBySbr = false
+    // 以 NoDowning 启动时已记录 WARN（G1-11，供日志不便断言时查询）
+    var noDowningWarned = false
     var gossipsSent: Int64 = 0
     // 加入被拒绝的原因（配置不兼容，E42）
     var joinRejection: Option<String> = None
@@ -1063,6 +1074,18 @@ class ClusterDaemon <: Actor {
 
     public func onStarted(context: ActorContext): Unit {
         startedAt = monotonicMillis()
+        // G1-11：以 NoDowning 启动时记一条 WARN。NoDowning 下不可达成员不会被自动 down，
+        // 分片移交与单例 HandOver 会一直等待它，生产环境应改用 KeepMajority 等 SBR 策略。
+        match (settings.downing) {
+            case NoDowning =>
+                log.warn("集群以 NoDowning 启动（${selfAddress}）：网络断开的成员会一直是「不可达但 Up」，不会被自动 down——"
+                    + "分片获取 / 移交与单例 HandOver 会一直等待它，相关分片与单例在它恢复或被手动 down 之前不可用。"
+                    + "生产环境请改用 KeepMajority（默认）/ KeepOldest / StaticQuorum。")
+                synchronized(shared.lock) {
+                    shared.noDowningWarned = true
+                }
+            case _ => ()
+        }
         context.timers.startTimerWithFixedDelay("gossip", Tick("gossip"), settings.gossipInterval)
         context.timers.startTimerWithFixedDelay("heartbeat", Tick("heartbeat"), settings.heartbeatInterval)
         publish(gossip, gossip, None<String>, HashSet<String>())
@@ -1915,6 +1938,8 @@ public class Cluster {
     private let shared = ClusterShared()
     private let daemon: ActorRef
     private let system: CActorSystem
+    // 排空可靠投递通道时需要读它的未确认计数（见 installCoordinatedShutdown）
+    private let remote: SimpleRemoteManager
     private let shutdownInstalled = AtomicBool(false)
     private let downing: DowningStrategy
 
@@ -1925,6 +1950,7 @@ public class Cluster {
     public init(system: CActorSystem, remote: SimpleRemoteManager, seeds: Array<NetworkAddress>, settings: ClusterSettings,
         roles!: Array<String> = Array<String>(), dataCenter!: String = DEFAULT_DATA_CENTER) {
         this.system = system
+        this.remote = remote
         this.selfAddress = remote.getLocalAddress().toString()
         this.selfUid = remote.selfUid()
         this.downing = settings.downing
@@ -1936,14 +1962,28 @@ public class Cluster {
         this.daemon = system.actorOf({ => ClusterDaemon(me, uid, seedAddrs, remote, settings, sh, r, dataCenter) },
             "cluster-${me.replace(":", "_").replace(".", "_")}")
         remote.exposeActor("cluster", daemon)
+        // G1-13：可靠消息编码失败 / 通道或预算满额被拒时，交给本系统的死信（对标 Akka dead letters）。
+        // Cluster 同时持有 system 与 remote，是库内唯一的接线点；业务侧订阅 subscribeDeadLetters 即可看到这些消息
+        remote.onDropped({ ev => system.publishDeadLetter(ev.message, ev.target) })
     }
 
     /**
-     * 本节点使用的 downing 策略（来自 ClusterSettings.downing）。NoDowning 时不可达成员只能手动 down，
-     * 分片获取与单例 HandOver 会一直等待它们（见 ShardingSettings / ClusterSingletonSettings 的说明）。
+     * 本节点使用的 downing 策略（来自 ClusterSettings.downing）。默认是 KeepMajority(7s)：可达性视图稳定后把
+     * 少数派一侧的不可达成员 down 掉。显式配置 NoDowning 时不可达成员只能手动 down，分片获取与单例 HandOver
+     * 会一直等待它们（见 ShardingSettings / ClusterSingletonSettings 的说明）。
      */
     public func downingStrategy(): DowningStrategy {
         downing
+    }
+
+    /**
+     * 以 NoDowning 启动时是否已记录 WARN（可观测性，G1-11）。默认配置（KeepMajority）下为 false。
+     * 日志不便断言时用这个查询确认提醒已发出；生产请勿依赖 NoDowning。
+     */
+    public func noDowningWarningEmitted(): Bool {
+        synchronized(shared.lock) {
+            shared.noDowningWarned
+        }
     }
 
     /** 本节点的角色（与 Member.roles 一致，排序去重） */
@@ -2123,17 +2163,23 @@ public class Cluster {
     }
 
     /**
-     * 把优雅离开接入协调关闭（差距 4.1 / C3）：在 cluster-leave 阶段发送 leave、等待本地离开 Up，
-     * 并（可选）等待本地托管的实体移交出去；后续 actor-system-terminate 阶段才停止守护 Actor，
-     * 其余节点因此看到 Leaving/Exiting 而不是直接不可达。
+     * 把优雅离开接入协调关闭（差距 4.1 / C3，G1-7）：在 cluster-leave 阶段按顺序收尾：
+     * 1. 发送 leave，等待本地离开 Up（其余节点看到 Leaving/Exiting，而不是直接不可达）；
+     * 2. 等待本地托管的分片实体全部移交出去（归属重算后旧节点上的实体停止）；
+     * 3. 等待本地运行的 ClusterSingleton 实例 HandOver 停止（其他节点成为最老成员后发起移交）；
+     * 4. 排空可靠投递通道：给在途未确认消息一个被确认的机会。
+     * 之后 actor-system-terminate 阶段才停止守护 Actor。四个等待共用一个预算，超时只记日志、继续关闭。
      *
-     * @param waitForLeave 两个等待（离开 Up + 分片移交）共用的总预算；超时只记日志、继续关闭
+     * @param waitForLeave 各等待共用的总预算（有界）；超时只记日志、不阻塞关闭流程
      * @param shardings 本节点上需要等待移交的分片区域；空数组表示不等分片
+     * @param singletons 本节点上需要等待 HandOver 的单例；空数组表示不等单例
      *
-     * 幂等；等待超过预算时不阻塞关闭流程（与 Akka 的阶段超时语义一致）。
+     * 单节点集群（或视图里已只剩自己）跳过 2~4，避免无意义的等待。
+     * 幂等；与 Akka 的阶段超时语义一致，任何一步卡住都不会让关闭永远结束不了。
      */
     public func installCoordinatedShutdown(waitForLeave!: Duration = Duration.second * 2,
-        shardings!: Array<ClusterSharding> = Array<ClusterSharding>()): Unit {
+        shardings!: Array<ClusterSharding> = Array<ClusterSharding>(),
+        singletons!: Array<ClusterSingleton> = Array<ClusterSingleton>()): Unit {
         if (!shutdownInstalled.compareAndSwap(false, true)) {
             return
         }
@@ -2145,8 +2191,10 @@ public class Cluster {
                 while (isUp() && MonoTime.now() < deadline) {
                     sleep(Duration.millisecond * 10)
                 }
+                // 只剩自己时没有接管者，2~4 无意义（徒然耗尽预算）
+                let multiNode = state().members.size > 1
                 // C3：等本地托管的实体全部移交（离开后分片归属重算，旧节点上的实体停止）
-                if (shardings.size > 0 && MonoTime.now() < deadline) {
+                if (multiNode && shardings.size > 0 && MonoTime.now() < deadline) {
                     while (MonoTime.now() < deadline) {
                         var local: Int64 = 0
                         for (s in shardings) {
@@ -2155,6 +2203,28 @@ public class Cluster {
                         if (local == 0) {
                             break
                         }
+                        sleep(Duration.millisecond * 10)
+                    }
+                }
+                // G1-7：等本节点的单例实例 HandOver 停止（新最老成员会发 HANDOVER_TO_ME）
+                if (multiNode && singletons.size > 0 && MonoTime.now() < deadline) {
+                    while (MonoTime.now() < deadline) {
+                        var running = false
+                        for (s in singletons) {
+                            if (s.isRunningHere()) {
+                                running = true
+                                break
+                            }
+                        }
+                        if (!running) {
+                            break
+                        }
+                        sleep(Duration.millisecond * 10)
+                    }
+                }
+                // G1-7：可靠投递通道排空——在途未确认消息先被确认，再让上层停远程管理器
+                if (MonoTime.now() < deadline) {
+                    while (remote.reliableBudgetUsage().retainedUnacked > 0 && MonoTime.now() < deadline) {
                         sleep(Duration.millisecond * 10)
                     }
                 }

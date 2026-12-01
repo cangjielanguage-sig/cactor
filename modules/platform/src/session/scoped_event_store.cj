@@ -15,6 +15,26 @@ import std.collection.*
 import std.convert.*
 import cactor_persistence.{Event, EventEnvelope, EventStore}
 
+/**
+ * 作用域删除未完成：至少一个标识删除失败。
+ *
+ * 删除是"尽力而为 + 明确失败"：已成功的部分不会回滚，失败原因与剩余标识一并带回；
+ * 调用方重试 `deleteScope()` 即可——已删除的标识不在 `persistenceIds()` 里，重试只会删剩余的，
+ * 因此删除操作可重入、最终一致（不会出现"部分删除却无从得知"）。
+ */
+public class ScopeDeleteIncompleteException <: Exception {
+    public let total: Int64
+    public let deleted: Int64
+    public let failed: Array<String>
+
+    public init(total: Int64, deleted: Int64, failed: Array<String>) {
+        super("作用域删除未完成：共 ${total} 个，已删 ${deleted} 个，失败 ${failed.size} 个")
+        this.total = total
+        this.deleted = deleted
+        this.failed = failed
+    }
+}
+
 /** 把底层事件按外来视角还原（getActorId 返回原标识，而不是带前缀的键） */
 class ViewEvent <: Event {
     private let inner: Event
@@ -112,10 +132,28 @@ public class ScopedEventStore <: EventStore {
         out.toArray()
     }
 
-    /** 删除本作用域的全部事件（会话归档/清理） */
+    /**
+     * 删除本作用域的全部事件（会话归档/清理）。
+     *
+     * 非原子：逐个标识删除。中途某个标识失败时不会静默——继续删除其余标识，最后抛
+     * `ScopeDeleteIncompleteException` 带回计数与剩余标识。由于已删除的标识不再出现在
+     * `persistenceIds()` 里，调用方直接重试本方法即可补齐（可重入、最终完整删除）。
+     */
     public func deleteScope(): Unit {
-        for (id in scopedIds()) {
-            inner.deleteEvents(keyOf(id))
+        let ids = scopedIds()
+        let total = Int64(ids.size)
+        var deleted: Int64 = 0
+        let failed = ArrayList<String>()
+        for (id in ids) {
+            try {
+                inner.deleteEvents(keyOf(id))
+                deleted++
+            } catch (e: Exception) {
+                failed.add(id)
+            }
+        }
+        if (failed.size > 0) {
+            throw ScopeDeleteIncompleteException(total, deleted, failed.toArray())
         }
     }
 

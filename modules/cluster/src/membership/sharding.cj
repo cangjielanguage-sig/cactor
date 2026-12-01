@@ -305,9 +305,10 @@ public class ShardingSettings {
      * 获取分片等待该时长后开始告警、并计入 acquisitionHealth 的 slow 计数（默认 10 s）。
      * 只影响观测，不影响正确性：获取仍会一直重发直到对方确认（否则可能两个节点同时托管同一分片）。
      *
-     * NoDowning 风险（G1-2）：不可达但仍 Up 的成员同样必须确认。ClusterSettings.defaults() 是 NoDowning，
-     * 网络断开的成员不会被自动 down，相关分片的获取 / 移交会一直停在"获取中"（见 acquisitionHealth 的
-     * unreachablePending）。生产环境请配置 SBR（KeepMajority / KeepOldest / StaticQuorum）或由运维手动 down。
+     * 不可达风险（G1-2 / G1-11）：不可达但仍 Up 的成员同样必须确认。默认 downing 是 KeepMajority（稳定 7 s 后
+     * 把少数派一侧的不可达成员 down 掉），被 down 的成员不再阻止移交；在被 down 之前（约 7 s + 故障检测），
+     * 相关分片的获取 / 移交会暂时停在"获取中"（见 acquisitionHealth 的 unreachablePending）。
+     * 显式配置 NoDowning 时，网络断开的成员不会被自动 down，移交会一直等它——此时请由运维手动 down 或改用 SBR。
      */
     public let acquireWarnAfter: Duration
     /**
@@ -503,8 +504,9 @@ public struct ShardLeaseStatus <: ToString {
  *   - `oldestMs`：最久的一个已经等了多久；
  *   - `pendingMembers`：这些分片还在等的成员地址（通常是没跑同类型 ClusterSharding 的节点）；
  *   - `slowWarnings`：累计告警次数（每过一个阈值窗口 +1）；
- *   - `unreachablePending`：pendingMembers 中当前不可达的成员（G1-2）。默认 NoDowning 下它们不会被自动 down，
- *     获取会一直等到它们恢复或被 down——这是最常见的"分片长期不可用"原因，生产环境请配置 SBR。
+ *   - `unreachablePending`：pendingMembers 中当前不可达的成员（G1-2）。默认 KeepMajority 会在稳定窗口后把它们 down，
+ *     移交随之继续；显式配置 NoDowning 时它们不会被自动 down，获取会一直等到它们恢复或被手动 down——这是最常见的
+ *     "分片长期不可用"原因，此时请配置 SBR。
  */
 public struct AcquisitionHealth <: ToString {
     public let hosted: Int64
@@ -702,7 +704,7 @@ class RegionShared {
     var oldestAcquireMs: Int64 = 0
     var acquireSlowWarnings: Int64 = 0
     let pendingAcquireMembers = HashSet<String>()
-    // pendingAcquireMembers 中当前不可达的成员（NoDowning 下不会被自动 down，获取会一直等）
+    // pendingAcquireMembers 中当前不可达的成员（显式 NoDowning 下不会被自动 down，获取会一直等）
     let unreachableAcquireMembers = HashSet<String>()
     // 每个分片上当前运行的实体数（供负载报告 / 再平衡决策，E62/E13′ 后续）
     let shardCounts = HashMap<Int64, Int64>()
@@ -1576,8 +1578,9 @@ class ShardRegionActor <: Actor {
     }
 
     /**
-     * 告警附言：区分"对方没跑区域"与"对方不可达"。后者在 NoDowning 下不会自行解除（成员不会被自动 down），
-     * 必须让运维知道该 down 谁或去配置 SBR——但绝不因此跳过它：它可能还托管着这个分片。
+     * 告警附言：区分"对方没跑区域"与"对方不可达"。默认 KeepMajority 会在稳定窗口后把少数派一侧的不可达成员 down，
+     * 移交随之继续；显式 NoDowning 下不可达成员不会自行解除（不会被自动 down），必须让运维知道该 down 谁或去配置 SBR。
+     * 但在被 down 之前绝不因此跳过它：它可能还托管着这个分片。
      */
     private func slowHint(pending: HashSet<String>): String {
         let blocked = ArrayList<String>()
@@ -1592,7 +1595,7 @@ class ShardRegionActor <: Actor {
             return "（这些节点需要运行同类型的 ClusterSharding 且网络可达）"
         }
         "，其中不可达：${blocked.toArray()}——不可达成员被 down 之前不会被跳过；" +
-            "当前 downing 为 ${downingName(cluster.downingStrategy())}，NoDowning 下请手动 down 或配置 SBR"
+            "当前 downing 为 ${downingName(cluster.downingStrategy())}，显式 NoDowning 下请手动 down 或配置 SBR"
     }
 
     /** 把获取健康度写进共享区：告警之外，运维还能从 /cluster/shards 看到卡在等谁 */
@@ -2604,7 +2607,7 @@ public class ClusterSharding {
     public func acquisitionHealth(): AcquisitionHealth {
         synchronized(shared.lock) {
             let pending = ArrayList<String>(shared.pendingAcquireMembers)
-            pending.sort()
+            sort(pending)
             let blocked = ArrayList<String>(shared.unreachableAcquireMembers)
             sort(blocked)
             AcquisitionHealth(shared.hostedShards, shared.acquiringShards, shared.slowAcquires,
@@ -2635,8 +2638,9 @@ public class ClusterSharding {
                 waiting.add((sh, now - since))
             }
             // 按分片号排序：HashMap 迭代顺序不稳定，运维比对与测试都需要确定的顺序
-            held.sortBy(comparator: { a, b => a[0].compare(b[0]) })
-            waiting.sortBy(comparator: { a, b => a[0].compare(b[0]) })
+            // 分片号是 HashMap 键、不会重复，按首个元素排序即可得到确定顺序（无需稳定排序）
+            sort(held, by: { a, b => a[0].compare(b[0]) })
+            sort(waiting, by: { a, b => a[0].compare(b[0]) })
             ShardLeaseStatus(true, owner, held.toArray(), waiting.toArray(), shared.leaseAttempts,
                 shared.leaseFailures, shared.leaseLost)
         }

@@ -1,0 +1,168 @@
+/*
+ * CActor Platform.Limit - 平台 HTTP 入口的可选速率限制（G1-12 / P1-14）
+ *
+ * 默认不启用：入口的 limiter 参数默认为 None，行为与之前完全一致；配置后才生效。
+ * 本文件只做"按调用方标识计数 + 给出 Retry-After"，不绑定 HTTP 框架：
+ *   - 固定窗口算法：每个 key 一个 [windowStart, count]；到期计数归零；
+ *   - 表有上限：记录数达到 maxKeys 时先清理过期窗口，仍超限则淘汰最早窗口的一条，
+ *     调用方标识再多也不会让表无界增长；
+ *   - 时钟可注入：`clock` 返回毫秒，测试用虚拟时钟验证"窗口过后恢复"，不 sleep。
+ *
+ * 标识由入口决定：MCP/Edge 已鉴权时用令牌 subject，否则用对端地址（或会话 id 兜底）。
+ */
+package cactor_platform.limit
+
+import std.collection.*
+import std.sync.*
+import std.time.*
+
+/** 限流决策：allowed=false 时 retryAfterMillis 给出建议等待时间（入口转成 Retry-After） */
+public struct RateLimitDecision {
+    public let allowed: Bool
+    public let retryAfterMillis: Int64
+
+    public init(allowed: Bool, retryAfterMillis: Int64) {
+        this.allowed = allowed
+        this.retryAfterMillis = retryAfterMillis
+    }
+}
+
+/** 限流策略（固定窗口）：windowMillis 内最多 limit 次，最多跟踪 maxKeys 个调用方 */
+public struct RateLimitPolicy {
+    public let limit: Int64
+    public let windowMillis: Int64
+    public let maxKeys: Int64
+
+    public init(limit: Int64, windowMillis: Int64, maxKeys!: Int64 = 10000) {
+        if (limit <= 0) {
+            throw IllegalArgumentException("限流上限必须为正数: ${limit}")
+        }
+        if (windowMillis <= 0) {
+            throw IllegalArgumentException("限流窗口必须为正数: ${windowMillis}")
+        }
+        if (maxKeys <= 0) {
+            throw IllegalArgumentException("限流表容量必须为正数: ${maxKeys}")
+        }
+        this.limit = limit
+        this.windowMillis = windowMillis
+        this.maxKeys = maxKeys
+    }
+}
+
+/** 一个调用方的固定窗口状态 */
+class RateWindow {
+    var windowStart: Int64
+    var count: Int64
+
+    init(nowMillis: Int64) {
+        this.windowStart = nowMillis
+        this.count = 0
+    }
+}
+
+/**
+ * 固定窗口限流器（线程安全、表有上限、时钟可注入）。
+ *
+ * 用法：
+ * ```cangjie
+ * let limiter = RateLimiter(RateLimitPolicy(100, 1000))  // 每秒 100 次
+ * let d = limiter.tryAcquire("sub:alice")
+ * if (!d.allowed) { /* 429 + Retry-After */ }
+ * ```
+ */
+public class RateLimiter {
+    private let policy: RateLimitPolicy
+    private let clock: () -> Int64
+    private let lock = Mutex()
+    private let windows = HashMap<String, RateWindow>()
+    private var lastSweep: Int64 = 0
+
+    /**
+     * @param clock 毫秒时钟；默认取系统墙钟。测试注入虚拟时钟即可验证窗口恢复
+     */
+    public init(policy: RateLimitPolicy,
+        clock!: () -> Int64 = { => DateTime.now().toUnixTimeStamp().toMilliseconds() }) {
+        this.policy = policy
+        this.clock = clock
+        this.lastSweep = clock()
+    }
+
+    /** 当前策略（诊断用；字段名 policy 与方法名不能重名，故叫 policyValue） */
+    public func policyValue(): RateLimitPolicy {
+        policy
+    }
+
+    /** 记一次调用并判定是否放行；拒绝时给出建议等待毫秒数 */
+    public func tryAcquire(key: String): RateLimitDecision {
+        let now = clock()
+        synchronized(lock) {
+            sweepIfNeeded(now)
+            let w = match (windows.get(key)) {
+                case Some(existing) =>
+                    advance(existing, now)
+                    existing
+                case None =>
+                    if (Int64(windows.size) >= policy.maxKeys) {
+                        evictOldest()
+                    }
+                    let created = RateWindow(now)
+                    windows[key] = created
+                    created
+            }
+            if (w.count >= policy.limit) {
+                let remaining = w.windowStart + policy.windowMillis - now
+                return RateLimitDecision(false, if (remaining < 0) { 0 } else { remaining })
+            }
+            w.count++
+            RateLimitDecision(true, 0)
+        }
+    }
+
+    /** 当前跟踪的调用方数量（测试与诊断） */
+    public func trackedKeys(): Int64 {
+        synchronized(lock) {
+            Int64(windows.size)
+        }
+    }
+
+    /** 窗口到点归零（惰性，每次访问该 key 时判定） */
+    private func advance(w: RateWindow, now: Int64): Unit {
+        if (now - w.windowStart >= policy.windowMillis) {
+            w.windowStart = now
+            w.count = 0
+        }
+    }
+
+    /** 每过一个窗口做一次全表过期清理，避免每次请求都全表扫描 */
+    private func sweepIfNeeded(now: Int64): Unit {
+        if (now - lastSweep < policy.windowMillis) {
+            return
+        }
+        lastSweep = now
+        let expired = ArrayList<String>()
+        for ((k, w) in windows) {
+            if (now - w.windowStart >= policy.windowMillis) {
+                expired.add(k)
+            }
+        }
+        for (k in expired) {
+            windows.remove(k)
+        }
+    }
+
+    /** 表满：移除窗口起点最早的一条，保证记录数始终不超过 maxKeys */
+    private func evictOldest(): Unit {
+        var oldestKey: Option<String> = None
+        var oldestStart: Int64 = Int64.Max
+        for ((k, w) in windows) {
+            if (w.windowStart < oldestStart) {
+                oldestStart = w.windowStart
+                oldestKey = Some<String>(k)
+            }
+        }
+        match (oldestKey) {
+            case Some(k) => windows.remove(k)
+            case None => ()
+        }
+    }
+}

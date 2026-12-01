@@ -227,4 +227,103 @@ public class JournalV2Test {
         @Expect(store.append("p", [ev("p", 4)], 3), 4)
         @ExpectThrows[IllegalArgumentException](store.append("p", [ev("other", 1)], 4))
     }
+
+    /**
+     * 扩展性回归（G2-3）：打开过的日志再次 append 不再 stat。
+     * 旧实现每次 append 前都 FileInfo(path).size，N 个标识逐个追加时系统调用随事件数线性增长；
+     * 现在只在打开/恢复（或本进程内其他实例写过）时 stat。
+     */
+    @TestCase
+    func appendDoesNotStatAfterOpen(): Unit {
+        let dir = freshDir("nostat")
+        // 句柄上限放大，保证 5000 个标识的句柄不会被 LRU 关掉（关掉后重开需要重新 stat，不算追加的锅）
+        let store = FileEventStore(dir, fsync: false, maxOpenFiles: 6000)
+        let ids = Array<String>(5000, { i => "acct-${i}" })
+        // 每个标识先追加 3 条（首批打开文件，允许每个标识 stat 一次）
+        for (id in ids) {
+            store.append(id, [ev(id, 1), ev(id, 2), ev(id, 3)], 0)
+        }
+        let before = journalStatCounter.load()
+        // 第二轮：每个标识再追加 1 条，句柄已常驻，不应触发任何 stat
+        for (id in ids) {
+            store.append(id, [ev(id, 4)], 3)
+        }
+        @Expect(journalStatCounter.load() - before, 0)
+        @Expect(store.highestSequenceNr("acct-4999"), 4)
+        store.close()
+        remove(dir, recursive: true)
+    }
+
+    /**
+     * deleteTo 不再整文件重写：数据文件大小不变，删除水位原子写入 .del；
+     * 重启后已删事件不重新出现，序号不回退，后续 append 继续连续。
+     */
+    @TestCase
+    func deleteToDoesNotRewriteJournal(): Unit {
+        let dir = freshDir("delnowrite")
+        let store = FileEventStore(dir)
+        store.append("p", [ev("p", 1), ev("p", 2), ev("p", 3), ev("p", 4), ev("p", 5)], 0)
+        let path = journalFileOf(dir, "p")
+        let before = FileInfo(path).size
+        store.deleteTo("p", 3)
+        @Expect(FileInfo(path).size, before) // 没有重写
+        @Expect(exists("${path}.del"), true) // 水位在独立文件里
+        @Expect(seqsOf(store.replay("p", 1, Int64.Max)), "4,5")
+        @Expect(store.highestSequenceNr("p"), 5)
+        @Expect(store.append("p", [ev("p", 6)], 5), 6)
+        // 重启：删除水位仍然生效（物理上 1..6 都在文件里）
+        let reopened = FileEventStore(dir)
+        @Expect(seqsOf(reopened.replay("p", 1, Int64.Max)), "4,5,6")
+        @Expect(reopened.highestSequenceNr("p"), 6)
+        reopened.deleteTo("p", 5)
+        @Expect(seqsOf(FileEventStore(dir).replay("p", 1, Int64.Max)), "6")
+        @Expect(FileEventStore(dir).highestSequenceNr("p"), 6)
+        remove(dir, recursive: true)
+    }
+
+    /** 已删部分过半且文件够大时才惰性压缩：空间回收、事件语义不变 */
+    @TestCase
+    func deleteToCompactsWhenMostEventsAreDeleted(): Unit {
+        let dir = freshDir("compact")
+        let store = FileEventStore(dir)
+        let payload = String(Array<Rune>(2000, repeat: r'x'))
+        let events = Array<Event>(200, { i => BasicEvent("e${i}", "p", "T", payload, i) })
+        store.append("p", events, 0)
+        let path = journalFileOf(dir, "p")
+        let before = FileInfo(path).size
+        @Expect(before > COMPACT_THRESHOLD_BYTES, true)
+        store.deleteTo("p", 190)
+        let after = FileInfo(path).size
+        @Expect(after < before / 4, true) // 压缩后只剩 10 条
+        @Expect(seqsOf(store.replay("p", 1, Int64.Max)), joined(Array<String>(10, { i => "${191 + i}" })))
+        @Expect(store.highestSequenceNr("p"), 200)
+        // 重启后同样正确
+        @Expect(FileEventStore(dir).replay("p", 1, Int64.Max).size, 10)
+        @Expect(FileEventStore(dir).append("p", [ev("p", 201)], 200), 201)
+        remove(dir, recursive: true)
+    }
+
+    /** persistenceIds 首次扫目录后走缓存：本实例新增/删除即时反映；外部（另一实例）新增需重新打开 */
+    @TestCase
+    func persistenceIdsUsesCache(): Unit {
+        let dir = freshDir("idcache")
+        let store = FileEventStore(dir)
+        store.append("a", [ev("a", 1)], 0)
+        let first = store.persistenceIds()
+        @Expect(first.size, 1)
+        @Expect(first.contains("a"), true)
+        // 同一实例的新增立即出现在缓存里
+        store.append("b", [ev("b", 1)], 0)
+        let second = store.persistenceIds()
+        @Expect(second.size, 2)
+        @Expect(second.contains("a") && second.contains("b"), true)
+        // 另一个实例（模拟外部写入）新增的标识，旧实例走缓存看不到；新实例能看到
+        let other = FileEventStore(dir)
+        other.append("c", [ev("c", 1)], 0)
+        @Expect(store.persistenceIds().contains("c"), false)
+        @Expect(FileEventStore(dir).persistenceIds().contains("c"), true)
+        store.deleteEvents("a")
+        @Expect(store.persistenceIds().contains("a"), false)
+        remove(dir, recursive: true)
+    }
 }

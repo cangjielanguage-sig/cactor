@@ -25,6 +25,7 @@ import cactor_foundation.logging.{Logging}
 import cactor_persistence.{DurableStateStore}
 import cactor_platform.durable.*
 import cactor_platform.auth.*
+import cactor_platform.limit.{RateLimiter}
 import cactor_cluster.membership.{ClusterReceptionist}
 
 /** 入站载荷 → 会话消息。使用方可换成自己的协议编解码，Edge 不规定业务消息类型 */
@@ -125,11 +126,13 @@ public enum EdgeConnectResult {
     | Unauthorized(Int64, String)
 }
 
-/** 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden（都不是静默丢弃） */
+/** 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden，超限是 429 语义（都不是静默丢弃） */
 public enum EdgeDeliverResult {
     | Delivered
     | NoRoute(String)
     | Forbidden(String)
+    /** 触发限流：携带建议等待毫秒数（入口转成 429 + Retry-After） */
+    | RateLimited(Int64)
 }
 
 /**
@@ -257,11 +260,16 @@ public class EdgeRouter {
     private let sinks = HashMap<String, ActorRef>()
     // 可选：开启后握手必须带 access token，投递按目标 Actor 路径再次授权（P6/G1）
     private let auth: Option<AuthGate>
+    // 可选限流（G1-12/P1-14）：默认 None 不启用
+    private let rateLimiter: Option<RateLimiter>
+    // 恢复令牌过期判断允许的时钟偏差（默认 0 保持现状）
+    private let tokenClockSkewToleranceMillis: Int64
 
     public init(system: CActorSystem, store: DurableStateStore, resolver: EdgeActorResolver, secret: String,
         messages!: EdgeMessageFactory = StringEdgeMessages(),
         replies!: EdgeReplyEncoder = StringEdgeReplies(), streamTtlSeconds!: Int64 = 0,
-        auth!: Option<AuthGate> = None) {
+        auth!: Option<AuthGate> = None, rateLimiter!: Option<RateLimiter> = None,
+        tokenClockSkewToleranceMillis!: Int64 = 0) {
         if (secret.isEmpty()) {
             throw IllegalArgumentException("Edge 恢复令牌密钥不能为空")
         }
@@ -274,6 +282,8 @@ public class EdgeRouter {
         this.replies = replies
         this.streamTtl = streamTtlSeconds
         this.auth = auth
+        this.rateLimiter = rateLimiter
+        this.tokenClockSkewToleranceMillis = tokenClockSkewToleranceMillis
     }
 
     /** 会话的出站流；同一条流在本路由器内共享一个实例（append 串行化） */
@@ -296,9 +306,10 @@ public class EdgeRouter {
      * 访问令牌的路径授权若在握手时就能解析到目标 Actor 则立即检查，否则留到 deliver。
      */
     public func connect(sessionId: String, resumeToken!: Option<String> = None,
-        accessToken!: Option<String> = None): EdgeConnectResult {
+        accessToken!: Option<String> = None, callerId!: String = ""): EdgeConnectResult {
         validateSessionId(sessionId)
         var scoped: Option<ScopedToken> = None
+        var subject: Option<String> = None
         match (auth) {
             case Some(gate) =>
                 let decision = gate.authenticate(accessToken)
@@ -313,14 +324,20 @@ public class EdgeRouter {
                             case None => ()
                         }
                         scoped = Some(t)
+                        subject = Some<String>(t.subject)
                     case Rejected(status, reason) => return EdgeConnectResult.Unauthorized(status, reason)
                 }
             case None => ()
         }
+        // 限流：已鉴权按 subject，否则按对端地址，最后回退到会话 id
+        if (let Some(retry) <- admit(rateKeyFor(subject, callerId, sessionId))) {
+            return EdgeConnectResult.Unauthorized(429, "请求过于频繁，请在 ${retry}ms 后重试")
+        }
         var lastAck: Int64 = 0
         match (resumeToken) {
             case Some(tok) =>
-                match (EdgeRecoveryToken.verify(secret, tok, nowMillis: edgeNowMillis())) {
+                match (EdgeRecoveryToken.verify(secret, tok, nowMillis: edgeNowMillis(),
+                    clockSkewToleranceMillis: tokenClockSkewToleranceMillis)) {
                     case Valid(sid, ack) =>
                         if (sid != sessionId) {
                             return EdgeConnectResult.Unauthorized(403, "恢复令牌与请求的会话不匹配")
@@ -358,7 +375,36 @@ public class EdgeRouter {
         registry.exists(edgeStreamPath(sessionId))
     }
 
+    /** 限流标识：已鉴权按 subject，否则按对端地址，最后回退到会话 id */
+    private func rateKeyFor(subject: Option<String>, callerId: String, sessionId: String): String {
+        match (subject) {
+            case Some(s) => "sub:${s}"
+            case None => if (!callerId.isEmpty()) { "addr:${callerId}" } else { "session:${sessionId}" }
+        }
+    }
+
+    /** 返回 Some(建议等待毫秒) 表示超限；未配置限流器时放行（None） */
+    func admit(key: String): Option<Int64> {
+        match (rateLimiter) {
+            case Some(limiter) =>
+                let decision = limiter.tryAcquire(key)
+                if (decision.allowed) {
+                    None<Int64>
+                } else {
+                    Some<Int64>(decision.retryAfterMillis)
+                }
+            case None => None<Int64>
+        }
+    }
+
     func deliver(sessionId: String, payload: String, token: Option<ScopedToken>): EdgeDeliverResult {
+        let subject = match (token) {
+            case Some(t) => Some<String>(t.subject)
+            case None => None<String>
+        }
+        if (let Some(retry) <- admit(rateKeyFor(subject, "", sessionId))) {
+            return EdgeDeliverResult.RateLimited(retry)
+        }
         match (resolveActor(sessionId)) {
             case Some(ref) =>
                 // 授权按目标 Actor 的真实路径判断：会话迁移后旧前缀令牌不能顺手越权

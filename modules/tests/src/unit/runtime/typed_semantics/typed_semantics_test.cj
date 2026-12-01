@@ -227,13 +227,14 @@ public class TypedSemanticsTest {
         let target = sys.actorOf(counter(0), "target")
         sys.actorOf(TypedBehaviors.setup<String>({ ctx =>
             ctx.watchWith(target, "target-gone")
+            rec.record("watching")
             TypedBehaviors.receiveMessage<String>({ m =>
                 rec.record(m)
                 TypedBehaviors.same<String>()
             })
         }), "watcher")
-        // 等 watcher 完成 setup 再停止目标
-        sleep(Duration.millisecond * 50)
+        // 等 watcher 完成 setup（watch 已建立）再停止目标，改用条件等待
+        @Expect(rec.await("watching", T3S), true)
         target << CounterCmd.StopIt
         @Expect(rec.await("target-gone", T3S), true)
         kit.shutdown()
@@ -246,6 +247,7 @@ public class TypedSemanticsTest {
         let rec = EventRecorder()
         let watcher = sys.actorOf(TypedBehaviors.setup<String>({ ctx =>
             ctx.watch(target)
+            rec.record("watching")
             TypedBehaviors.receiveMessage<String>({ _ => TypedBehaviors.same<String>() })
                 .receiveSignal({ _, sig =>
                     if (sig is PostStop) {
@@ -254,7 +256,8 @@ public class TypedSemanticsTest {
                     TypedBehaviors.unhandled<String>()
                 })
         }), "watcher")
-        sleep(Duration.millisecond * 50)
+        // 等 watch 建立再停止目标，避免漏掉 Terminated（条件等待，不固定 sleep）
+        @Expect(rec.await("watching", T3S), true)
         target << CounterCmd.StopIt
         // 未处理 Terminated -> DeathPactException -> 默认策略停止
         @Expect(rec.await("watcher-stopped", T3S), true)
@@ -590,7 +593,6 @@ public class TypedSemanticsTest {
             r << i
         }
         @Expect(col.awaitSize(5), true)
-        sleep(Duration.millisecond * 30)
         @Expect(col.size(), 5)
         kit.shutdown()
     }
@@ -636,9 +638,7 @@ public class TypedSemanticsTest {
         let gate = AtomicBool(false)
         let col = Collector<Int64>()
         let r = sys.actorOf(TypedBehaviors.receiveMessage<Int64>({ n =>
-            while (!gate.load()) {
-                sleep(Duration.millisecond)
-            }
+            let _ = awaitCondition(Duration.second * 30, { => gate.load() })
             col.add(n)
             TypedBehaviors.same<Int64>()
         }), "bounded", TypedProps().withBoundedMailbox(5).withDispatcher("blocking"))
@@ -648,7 +648,8 @@ public class TypedSemanticsTest {
         let dropped = kit.system.deadLetterCount()
         gate.store(true)
         @Expect(dropped >= 40, true)
-        sleep(Duration.millisecond * 100)
+        // 有界邮箱容量 5 + 1 条在途：最多处理 6 条（条件等待处理完，再确认没有第 7 条）
+        @Expect(awaitCondition(Duration.second * 5, { => col.size() >= 6 }), true)
         @Expect(col.size() <= 6, true)
         kit.shutdown()
     }

@@ -143,6 +143,8 @@ public class DeathWatchTest {
                     // 等目标停止，再留一点时间让死亡通知进入本 Actor 的系统队列：
                     // 这样 Result 与死亡通知在本 Actor 下次处理时同时待处理（旧实现先处理系统消息，Terminated 抢在前面）
                     let _ = awaitCondition(T, { => rec.contains("x:postStop") })
+                    // 目标已停止；死亡通知进入本 Actor 系统队列的时刻无法从 Actor 内部观测，
+                    // 必须留一小段真实时间，否则 Result 可能先于 Terminated 被处理（会改变本用例的排序前提）
                     sleep(Duration.millisecond * 50)
                 case c: Cmd where c.text == "result" => rec.record("w:result")
                 case _: Terminated => rec.record("w:terminated")
@@ -175,6 +177,8 @@ public class DeathWatchTest {
                 case c: Cmd where c.text == "block" =>
                     rec.record("w:blocking")
                     let _ = awaitCondition(T, { => rec.contains("x:postStop") })
+                    // 目标已停止；死亡通知进入本 Actor 系统队列的时刻无法从 Actor 内部观测，
+                    // 必须留一小段真实时间，否则 Result 可能先于 Terminated 被处理（会改变本用例的排序前提）
                     sleep(Duration.millisecond * 50)
                 case c: Cmd where c.text == "unwatch" => ctx.unwatch(c.ref.getOrThrow())
                 case c: Cmd where c.text == "ping" => pr.tell(Cmd("pong"))
@@ -285,6 +289,8 @@ public class DeathWatchTest {
                 case c: Cmd where c.text == "block" =>
                     rec.record("w:blocking")
                     let _ = awaitCondition(T, { => rec.contains("x:postStop") })
+                    // 目标已停止；死亡通知进入本 Actor 系统队列的时刻无法从 Actor 内部观测，
+                    // 必须留一小段真实时间，否则 Result 可能先于 Terminated 被处理（会改变本用例的排序前提）
                     sleep(Duration.millisecond * 50)
                 case _: Terminated => rec.record("w:terminated")
                 case _ => ()

@@ -8,7 +8,9 @@ package cactor_foundation
 // 基础设施组件导出
 public import cactor_foundation.memory.*
 public import cactor_foundation.queue.*
-public import cactor_foundation.serialization.*
+// 不再整体重导出 serialization：其中还包含实验性的 EnhancedSerializer / EnhancedSerializationManager
+// 两套并行实现，整体导出会让它们以「推荐 API」的形态出现在门面包里。
+// 正式序列化入口请显式 `import cactor_foundation.serialization.{SerializationManager, Serializer}`。
 public import cactor_foundation.network.*
 
 // 配置只有一套入口：cactor_foundation.config（LayeredConfig）。

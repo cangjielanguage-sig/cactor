@@ -4,7 +4,7 @@
  * 整个集群中只运行一个实例，位于最老的 Up 成员上（upNumber 最小）。
  * - 选择最老成员时不排除不可达成员：网络分区不会让另一侧再启动一个实例；
  *   只有原节点离开（Leaving）、被 down 或被移除后，实例才会在下一个最老的成员上启动。
- *   因此宕机节点需要手动 down 或配置 downing 策略（推荐 KeepMajority 等脑裂处理策略，见 sbr.cj）。
+ *   因此宕机节点需要被 down 掉（默认 KeepMajority 自动完成；显式 NoDowning 时需手动 down 或配置 SBR，见 sbr.cj）。
  * - HandOver 握手（对标 Akka HandOverToMe / HandOverDone，N16）：成为最老成员的节点先向其他每个
  *   Up / Leaving / Exiting 成员发 HANDOVER_TO_ME，对方若运行着实例就发 PoisonPill（先处理完邮箱里的消息），
  *   实例终止后回 HANDOVER_DONE；收齐才启动新实例。任何时刻最多一个实例，即使旧实例停止得很慢。
@@ -12,9 +12,11 @@
  *   进程通常还在、实例可能还在停止，继续等它回应，最多 SINGLETON_HANDOVER_GRACE_MS（10 s，对标 Akka 的
  *   hand-over-retry）。两种离开方式经集群事件区分：成员被移除前，所有可达节点都必定看到过它的 Exiting 或 Down。
  *   收到请求的节点无条件让出（放弃自己的获取），视图暂时不一致时只影响可用性、不会出现两个实例。
- *   代价（G1-2）：不可达但仍 Up 的成员同样要确认。默认 NoDowning 下它不会被自动 down，HandOver 会一直等，
- *   单例在它恢复或被 down 之前不启动。等待超过 handOverWarnAfter 记 WARN（按窗口重复）并经 handOverHealth()
- *   暴露在等谁、其中谁不可达；生产环境请配置 SBR（见 sbr.cj），不要指望超时强启。
+ *   代价（G1-2 / G1-11）：不可达但仍 Up 的成员同样要确认。默认 downing 是 KeepMajority（稳定 7 s 后把少数派一侧的
+ *   不可达成员 down 掉），被 down 的成员不再阻止 HandOver；在被 down 之前（约 7 s + 故障检测）单例暂不启动。
+ *   显式配置 NoDowning 时它不会被自动 down，HandOver 会一直等，单例在它恢复或被手动 down 之前不启动。
+ *   等待超过 handOverWarnAfter 记 WARN（按窗口重复）并经 handOverHealth() 暴露在等谁、其中谁不可达；
+ *   显式 NoDowning 下请配置 SBR（见 sbr.cj），不要指望超时强启。
  * - 每个节点都可以通过 proxy 发送消息：消息先进本节点的管理器，本节点运行着实例就直接投递，
  *   否则经远程发给最老成员的管理器（入口 singleton-<名称>）；对方正在握手时由它缓冲，实例启动后按序投递。
  *   还不知道实例在哪里时先缓冲（默认最多 1000 条，超出丢弃最早的）。
@@ -142,8 +144,9 @@ class SingletonLeaseLost <: Message {
  *     ClusterSingleton.handOverHealth 的 slow（默认 10 s）。只影响观测，不影响正确性：
  *     最老成员仍会一直等每个 Up / Leaving / Exiting 成员确认，绝不因等久了就启动实例（否则可能两个实例同时运行）。
  *
- * 注意（NoDowning 风险）：ClusterSettings.defaults() 的 downing 是 NoDowning。此时网络断开的成员一直是
- * "不可达但 Up"，HandOver 会一直等它，单例在它恢复或被 down 之前不会启动。生产环境请配置 SBR
+ * 默认 downing 是 KeepMajority（稳定 7 s 后把少数派一侧的不可达成员 down 掉），被 down 的成员不再阻止 HandOver；
+ * 在被 down 之前（约 7 s + 故障检测）单例暂不启动。显式配置 NoDowning 时，网络断开的成员一直是「不可达但 Up」，
+ * HandOver 会一直等它，单例在它恢复或被手动 down 之前不会启动——此时请配置 SBR
  * （DowningStrategy.KeepMajority / KeepOldest / StaticQuorum），或由运维根据 handOverHealth 手动 down。
  */
 public struct ClusterSingletonSettings {
@@ -210,7 +213,8 @@ public struct ClusterSingletonSettings {
  *   - `waitedMs`：本轮已等待多久（不在等待时为 0）；
  *   - `slow`：是否已超过 ClusterSingletonSettings.handOverWarnAfter；
  *   - `pendingMembers`：还没确认的成员地址（排序）；
- *   - `unreachablePending`：其中当前不可达的成员——NoDowning 下它们不会被自动 down，需要运维处理；
+ *   - `unreachablePending`：其中当前不可达的成员——默认 KeepMajority 会在稳定窗口后 down 掉少数派一侧，
+ *     显式 NoDowning 下它们不会被自动 down，需要运维处理；
  *   - `slowWarnings`：累计告警次数（每过一个阈值窗口 +1）。
  */
 public struct SingletonHandOverHealth <: ToString {
@@ -541,7 +545,7 @@ class SingletonManager <: Actor {
             "（这些节点需要创建同名 ClusterSingleton 且网络可达）"
         } else {
             "，其中不可达：${blocked.toArray()}——不可达成员被 down 之前不会被跳过；" +
-                "当前 downing 为 ${downingName(cluster.downingStrategy())}，NoDowning 下请手动 down 或配置 SBR"
+                "当前 downing 为 ${downingName(cluster.downingStrategy())}，显式 NoDowning 下请手动 down 或配置 SBR"
         }
         log.warn("Singleton ${singletonName} 在 ${cluster.selfAddress} 的 HandOver 已等待 ${waited} ms，仍未确认的成员：${pending}${hint}")
     }
@@ -958,7 +962,8 @@ public class ClusterSingleton {
 
     /**
      * HandOver 健康度（G1-2）：本节点作为最老成员正在等哪些成员确认、等了多久、其中哪些不可达。
-     * NoDowning 下不可达的 Up 成员会让 HandOver 一直等待，运维据此决定手动 down 或配置 SBR。
+     * 默认 KeepMajority 会在稳定窗口后把少数派一侧的不可达成员 down；显式 NoDowning 下不可达的 Up 成员会让
+     * HandOver 一直等待，运维据此决定手动 down 或配置 SBR。
      */
     public func handOverHealth(): SingletonHandOverHealth {
         synchronized(shared.lock) {

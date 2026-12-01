@@ -4,6 +4,9 @@
  *
  * core 不能依赖 cactor（顶层 API 包），因此用接口表达，由运行时实现：
  * 在 Actor 中通过 context.system() 取得，可以创建 / 停止顶层 Actor、按路径查找、查看死信、终止系统。
+ *
+ * 入口收敛（G1-5）：本接口只用于 Actor 内部以接口形式访问系统能力，不要作为创建入口；
+ * 应用代码请用 `cactor.api.CActorSystemFactory.create(name)`。
  */
 package cactor_core.actor
 

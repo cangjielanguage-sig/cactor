@@ -74,8 +74,7 @@ public struct Ask {
      */
     @Deprecated["askTyped 与 ask 等价，请改用 cactor_core.typed.TypedAsk.ask 或 ctx.ask；2.0.0 移除", since: "1.2.0"]
     public static func askTyped(target: ActorRef, message: Message, timeout: Duration): AskFuture<Message> {
-        // 简化实现：返回普通的Ask Future
-        // 用户可以在获取响应后自行进行类型检查
+        // 与 ask 等价：返回 Message 的 AskFuture，用户自行做类型检查
         ensureInitialized()
         return ask(target, message, timeout)
     }
@@ -157,7 +156,7 @@ public struct Ask {
      */
     public static func getStats(): AskStats {
         ensureInitialized()
-        AskStats(0, Duration.second * 5)  // 简化实现
+        AskStats(defaultManager.getPendingRequestCount(), Duration.second * 5)
     }
 }
 

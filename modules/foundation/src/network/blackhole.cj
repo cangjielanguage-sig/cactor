@@ -12,6 +12,7 @@ package cactor_foundation.network
 
 import std.sync.*
 import std.collection.*
+import std.sort.*
 
 /**
  * 黑洞注入：对选定目标地址丢弃出站帧。
@@ -75,7 +76,7 @@ public class BlackholeTransport <: NetworkTransport {
     public func blackholedAddresses(): Array<String> {
         synchronized(lock) {
             let out = ArrayList<String>(blocked)
-            out.sort()
+            sort(out)
             out.toArray()
         }
     }

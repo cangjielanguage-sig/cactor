@@ -15,18 +15,7 @@ import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
-
-/** 轮询等待条件成立，避免固定 sleep */
-func awaitCondition(timeout: Duration, cond: () -> Bool): Bool {
-    let deadline = MonoTime.now() + timeout
-    while (MonoTime.now() < deadline) {
-        if (cond()) {
-            return true
-        }
-        sleep(Duration.millisecond * 2)
-    }
-    return cond()
-}
+import cactor_testkit.{awaitCondition}
 
 /** 检测是否存在并发进入 receive */
 class SerialCheckActor <: Actor {
@@ -123,6 +112,7 @@ class SlowActor <: Actor {
     }
 
     public func receive(message: Message, context: ActorContext): MessageResult {
+        // 模拟 200ms 慢处理：是"tell 不阻塞发送方"用例的被测前提，必须真实占用线程
         sleep(Duration.millisecond * 200)
         handled.fetchAdd(1)
         MessageResult.Handled
@@ -209,10 +199,11 @@ public class ActorCellConcurrencyTest {
         ref.tell(StringMessage("before"))
         @Expect(awaitCondition(Duration.second * 5, { => actor.handled.load() == 1 }), true)
         system.getRuntime().stop(ref)
+        // 等 Actor 真正终止后再发送：终止后的消息必须被丢弃（条件等待取代固定 sleep）
+        @Expect(awaitCondition(Duration.second * 5, { => ref.isTerminated() }), true)
         for (_ in 0..10) {
             ref.tell(StringMessage("after"))
         }
-        sleep(Duration.millisecond * 100)
         @Expect(actor.handled.load(), 1)
         system.terminate()
     }

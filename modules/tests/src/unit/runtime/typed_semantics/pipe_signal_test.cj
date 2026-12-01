@@ -54,13 +54,11 @@ class PsActor <: TypedBehavior<String> {
         active.fetchSub(1)
     }
 
-    private func pipe(ctx: TypedActorContext<String>, outcome: AskOutcome<Int64>, delayMs: Int64): Unit {
+    private func pipe(ctx: TypedActorContext<String>, outcome: AskOutcome<Int64>): Unit {
         let p = TypedPromise<Int64>()
         ctx.pipeSignalToSelf<Int64>(p, { o => PsDone(o) })
+        // 在别的线程完成 Promise：信号回送到 Actor 邮箱本就是异步的，不需要用 sleep 制造延迟
         spawn {
-            if (delayMs > 0) {
-                sleep(Duration.millisecond * delayMs)
-            }
             p.tryComplete(outcome)
         }
     }
@@ -68,11 +66,11 @@ class PsActor <: TypedBehavior<String> {
     public func onMessage(message: String, ctx: TypedActorContext<String>): TypedBehavior<String> {
         enter()
         match (message) {
-            case "ok" => pipe(ctx, AskOutcome<Int64>.Replied(42), 10)
-            case "fail" => pipe(ctx, AskOutcome<Int64>.Failed(Exception("io failed")), 10)
+            case "ok" => pipe(ctx, AskOutcome<Int64>.Replied(42))
+            case "fail" => pipe(ctx, AskOutcome<Int64>.Failed(Exception("io failed")))
             case "burst" =>
                 for (i in 0..200) {
-                    pipe(ctx, AskOutcome<Int64>.Replied(1000 + i), 0)
+                    pipe(ctx, AskOutcome<Int64>.Replied(1000 + i))
                 }
             case m => rec.record("msg")
         }

@@ -6,11 +6,7 @@
 package cactor_foundation.memory
 
 import std.sync.*
-import std.collection.*
 import std.collection.concurrent.*
-import cactor_foundation.logging.{Logger, Logging}
-
-let log_object_pool: Logger = Logging.logger("cactor_foundation.memory.object_pool")
 
 /**
  * 对象池接口
@@ -40,8 +36,11 @@ public interface ObjectPool<T> {
 /**
  * 基于仓颉GC的对象池实现
  * 针对仓颉的垃圾回收器优化
+ *
+ * 公开面只保留 `ObjectPool<T>` 接口（运行时 PooledActorContextPool 使用）；
+ * 具体池实现没有仓库内消费者，按 G2-1 收敛为 internal，避免继续扩大公开 API 面。
  */
-public class CangjieFriendlyObjectPool<T> <: ObjectPool<T> {
+internal class CangjieFriendlyObjectPool<T> <: ObjectPool<T> {
     private let pool: ConcurrentLinkedQueue<T>
     private let factory: () -> T
     private let resetFunction: (T) -> Unit
@@ -130,7 +129,7 @@ public class CangjieFriendlyObjectPool<T> <: ObjectPool<T> {
 /**
  * 对象池统计信息
  */
-public struct PoolStatistics {
+internal struct PoolStatistics {
     public let currentSize: Int64
     public let maxSize: Int64
     public let totalAcquired: Int64
@@ -158,7 +157,7 @@ public struct PoolStatistics {
  * 字符串对象池
  * 专门用于字符串对象的池化管理
  */
-public class StringPool <: ObjectPool<String> {
+internal class StringPool <: ObjectPool<String> {
     private let innerPool: CangjieFriendlyObjectPool<String>
 
     public init(maxSize: Int64) {
@@ -203,7 +202,7 @@ public class StringPool <: ObjectPool<String> {
  * 字节数组对象池
  * 专门用于字节数组的池化管理
  */
-public class ByteArrayPool <: ObjectPool<Array<UInt8>> {
+internal class ByteArrayPool <: ObjectPool<Array<UInt8>> {
     private let innerPool: CangjieFriendlyObjectPool<Array<UInt8>>
 
     public init(maxSize: Int64) {
@@ -220,8 +219,8 @@ public class ByteArrayPool <: ObjectPool<Array<UInt8>> {
     }
 
     private static func resetByteArray(_: Array<UInt8>): Unit {
-        // 字节数组重置（清零）
-        // 注意：这里简化实现，实际可能需要更复杂的重置逻辑
+        // 不清零：池只复用数组容量，调用方必须自行覆盖自己使用的区间；
+        // 清零会带来一次 O(n) 写，抵消复用带来的收益。
     }
 
     public func acquire(): Array<UInt8> {
@@ -249,7 +248,7 @@ public class ByteArrayPool <: ObjectPool<Array<UInt8>> {
  * 分层对象池
  * 支持不同大小的对象使用不同的池
  */
-public class TieredObjectPool<T> <: ObjectPool<T> {
+internal class TieredObjectPool<T> <: ObjectPool<T> {
     private let smallPool: ObjectPool<T>    // 小对象池
     private let mediumPool: ObjectPool<T>   // 中等对象池
     private let largePool: ObjectPool<T>    // 大对象池
@@ -265,7 +264,8 @@ public class TieredObjectPool<T> <: ObjectPool<T> {
     }
 
     public func acquire(): T {
-        // 简化实现：从小池开始尝试
+        // acquire 不带大小信息，统一从小池取（池为空时按 factory 新建）；
+        // release 时才按 sizeClassifier 放回对应层级的池。分层收益在归还侧体现。
         match (smallPool.acquire()) {
             case obj => obj
         }
@@ -293,38 +293,9 @@ public class TieredObjectPool<T> <: ObjectPool<T> {
 /**
  * 池层级枚举
  */
-public enum PoolTier {
+internal enum PoolTier {
     | Small
     | Medium
     | Large
 }
 
-/**
- * 对象池管理器
- * 管理系统中的所有对象池
- */
-public class PoolManager {
-    private let pools: ConcurrentHashMap<String, ObjectPool<Object>>
-    private let statistics: AtomicInt64
-
-    public init() {
-        this.pools = ConcurrentHashMap<String, ObjectPool<Object>>()
-        this.statistics = AtomicInt64(0)
-    }
-
-    public func registerPool<T>(name: String, pool: ObjectPool<T>): Unit {
-        // 简化实现，实际需要类型转换
-        log_object_pool.debug("注册对象池: ${name}")
-    }
-
-    public func getPool<T>(name: String): Option<ObjectPool<T>> {
-        // 简化实现
-        None
-    }
-
-    public func getAllStatistics(): Array<PoolStatistics> {
-        let stats = ArrayList<PoolStatistics>()
-        // 收集所有池的统计信息
-        stats.toArray()
-    }
-}

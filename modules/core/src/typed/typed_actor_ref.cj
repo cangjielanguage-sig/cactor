@@ -28,8 +28,13 @@ public struct TypedActorRefs {
 }
 
 /**
- * 简单的基于路径的选择器（默认不解析通配符，仅保留骨架）
+ * 简单的基于路径的选择器（默认不解析通配符，仅保留骨架）。
+ *
+ * 它只在调用方给出的候选列表上做 `*` / `**` 匹配，不查真实 Actor 系统；类型化系统的实际入口是
+ * `TypedActorSystem.actorSelection` / `actorSelectionAs`（runtime 的 `LookupTypedSelection`，按路径查活 Actor）。
+ * 保留类型只是为了源码兼容，勿在新代码中使用；1.3.0 起弃用，2.0.0 移除。
  */
+@Deprecated["SimpleTypedActorSelection 只是候选集上的通配符骨架，不解析真实 Actor 路径；请改用 TypedActorSystem.actorSelection / actorSelectionAs（或 findActor）；1.3.0 起弃用，2.0.0 移除", since: "1.3.0"]
 public class SimpleTypedActorSelection<T> <: TypedActorSelection<T> {
     private let path: String
     private let candidates: Array<TypedActorRef<T>>

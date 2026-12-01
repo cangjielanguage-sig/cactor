@@ -30,10 +30,9 @@ class Gated <: Actor {
     public prop description: String { get() { "gated" } }
     public func receive(message: Message, context: ActorContext): MessageResult {
         entered.fetchAdd(1)
-        while (!gate.load()) {
-            sleep(Duration.millisecond)
-        }
+        let _ = awaitCondition(Duration.second * 30, { => gate.load() })
         if (delay > Duration.Zero) {
+            // 消费者减速：Block 策略下"发送方被限速"用例的被测前提（每条约 2ms），必须真实耗时
             sleep(delay)
         }
         count.fetchAdd(1)
@@ -62,9 +61,7 @@ class GatedStopAware <: Actor {
     public prop description: String { get() { "gated-stop" } }
     public func receive(message: Message, context: ActorContext): MessageResult {
         entered.fetchAdd(1)
-        while (!gate.load()) {
-            sleep(Duration.millisecond)
-        }
+        let _ = awaitCondition(Duration.second * 30, { => gate.load() })
         count.fetchAdd(1)
         MessageResult.Handled
     }
@@ -205,6 +202,7 @@ public class BackpressureTest {
             // 错开进入等待的时刻，使各自的 50ms 分段重查相位不同（这是测量手段，不是等待异步结果）
             sleep(Duration.millisecond * 10)
         }
+        // 等最后一个 producer 也进入阻塞的 tell，再断言"仍在阻塞"（确认未返回，属测量手段）
         sleep(Duration.millisecond * 20)
         for (p in 0..producers) {
             // 仍阻塞中：10s 超时远未到

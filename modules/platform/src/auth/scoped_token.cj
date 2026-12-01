@@ -17,6 +17,7 @@ package cactor_platform.auth
 
 import std.collection.*
 import std.convert.*
+import std.sync.*
 import std.time.*
 import cactor_foundation.hashing.{constantTimeEquals, fromHex, hmacSha256, toHex}
 
@@ -45,12 +46,19 @@ public class ScopedToken {
     public let actorPath: String
     public let scopes: Array<String>
     public let expiresAtMillis: Int64
+    /**
+     * 令牌标识：校验通过后填入签名（hex）。用于可选撤销（`TokenRevocation`），
+     * 手工构造的令牌为空字符串。
+     */
+    public let tokenId: String
 
-    public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64) {
+    public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64,
+        tokenId!: String = "") {
         this.subject = subject
         this.actorPath = actorPath
         this.scopes = scopes
         this.expiresAtMillis = expiresAtMillis
+        this.tokenId = tokenId
     }
 
     /** 是否允许该操作；`*` 表示全部 */
@@ -72,8 +80,56 @@ public class ScopedToken {
         targetPath.startsWith(actorPath + "/")
     }
 
-    public func expired(nowMillis: Int64): Bool {
-        nowMillis > expiresAtMillis
+    /**
+     * 是否过期。`toleranceMillis` 是允许的时钟偏差（默认 0 = 现状，严格 now > expires 才过期）；
+     * 分布式部署下各节点时钟可能略快于签发方，配一个小的容差可避免"刚签发就被判过期"。
+     */
+    public func expired(nowMillis: Int64, toleranceMillis!: Int64 = 0): Bool {
+        nowMillis > expiresAtMillis + toleranceMillis
+    }
+}
+
+/**
+ * 可选的令牌撤销检查（默认不启用）。
+ *
+ * 本实现按令牌标识（签名 hex）撤销：令牌自包含，服务端无需存储全部令牌，
+ * 只保存被主动撤销的少量 id 即可。启用时 `AuthGate` 在校验通过后再查一次。
+ */
+public interface TokenRevocation {
+    func revoke(tokenId: String): Unit
+    func isRevoked(tokenId: String): Bool
+}
+
+/** 内存撤销表（进程内、线程安全）；多节点部署时应换成共享存储实现 */
+public class InMemoryTokenRevocation <: TokenRevocation {
+    private let lock = Mutex()
+    private let revoked = HashSet<String>()
+
+    public init() {}
+
+    public func revoke(tokenId: String): Unit {
+        if (tokenId.isEmpty()) {
+            return
+        }
+        synchronized(lock) {
+            revoked.add(tokenId)
+        }
+    }
+
+    public func isRevoked(tokenId: String): Bool {
+        if (tokenId.isEmpty()) {
+            return false
+        }
+        synchronized(lock) {
+            revoked.contains(tokenId)
+        }
+    }
+
+    /** 当前撤销的令牌数（诊断） */
+    public func size(): Int64 {
+        synchronized(lock) {
+            Int64(revoked.size)
+        }
     }
 }
 
@@ -160,8 +216,12 @@ public struct ScopedTokenCodec {
         "${payload}|${signScoped(secret, payload)}"
     }
 
-    /** 校验：先验签再判过期，篡改的令牌不会因为"恰好过期"被误判 */
-    public static func verify(secret: String, token: String, nowMillis!: Int64): ScopedTokenResult {
+    /**
+     * 校验：先验签再判过期，篡改的令牌不会因为"恰好过期"被误判。
+     * `clockSkewToleranceMillis` 是允许的时钟偏差（默认 0 保持现状）。
+     */
+    public static func verify(secret: String, token: String, nowMillis!: Int64,
+        clockSkewToleranceMillis!: Int64 = 0): ScopedTokenResult {
         if (secret.isEmpty()) {
             return Invalid("Scoped 令牌密钥不能为空")
         }
@@ -198,8 +258,9 @@ public struct ScopedTokenCodec {
             return Invalid("令牌签名不匹配")
         }
         let scopes = if (scopesText.isEmpty()) { Array<String>() } else { scopesText.split(",") }
-        let tokenValue = ScopedToken(subject, actorPath, scopes, expires)
-        if (tokenValue.expired(nowMillis)) {
+        // tokenId 用签名本身：同一令牌内容确定性同 id，撤销只需记这个值，不必存全量令牌
+        let tokenValue = ScopedToken(subject, actorPath, scopes, expires, tokenId: parts[5])
+        if (tokenValue.expired(nowMillis, toleranceMillis: clockSkewToleranceMillis)) {
             return Expired(tokenValue)
         }
         Valid(tokenValue)
@@ -214,22 +275,41 @@ public struct ScopedTokenCodec {
 public class AuthGate {
     private let secret: String
     private let authorizer: TokenAuthorizer
+    private let revocation: Option<TokenRevocation>
+    private let clockSkewToleranceMillis: Int64
 
-    public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer()) {
+    /**
+     * @param revocation 可选撤销检查；None（默认）不启用
+     * @param clockSkewToleranceMillis 允许的时钟偏差（默认 0 保持现状）
+     */
+    public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer(),
+        revocation!: Option<TokenRevocation> = None, clockSkewToleranceMillis!: Int64 = 0) {
         if (secret.isEmpty()) {
             throw IllegalArgumentException("AuthGate 密钥不能为空")
         }
         this.secret = secret
         this.authorizer = authorizer
+        this.revocation = revocation
+        this.clockSkewToleranceMillis = clockSkewToleranceMillis
     }
 
-    /** 身份校验：缺失/非法/过期 → 401 */
+    /** 身份校验：缺失/非法/过期/已撤销 → 401 */
     public func authenticate(tokenText: Option<String>): AuthDecision {
         match (tokenText) {
             case None => Rejected(401, "缺少访问令牌")
             case Some(text) =>
-                match (ScopedTokenCodec.verify(secret, text, nowMillis: authNowMillis())) {
-                    case Valid(t) => Allowed(t)
+                match (ScopedTokenCodec.verify(secret, text, nowMillis: authNowMillis(),
+                    clockSkewToleranceMillis: clockSkewToleranceMillis)) {
+                    case Valid(t) =>
+                        // 启用了撤销表时，签名合法但已被主动撤销的令牌仍拒绝（401，客户端需重新鉴权）
+                        match (revocation) {
+                            case Some(r) => if (r.isRevoked(t.tokenId)) {
+                                Rejected(401, "访问令牌已撤销")
+                            } else {
+                                Allowed(t)
+                            }
+                            case None => Allowed(t)
+                        }
                     case Expired(_) => Rejected(401, "访问令牌已过期")
                     case Invalid(reason) => Rejected(401, "访问令牌无效: ${reason}")
                 }

@@ -12,6 +12,7 @@ import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
+import cactor_testkit.{awaitCondition}
 
 /**
  * 简单测试用Actor
@@ -74,7 +75,6 @@ public class SimpleActorTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
     
@@ -123,7 +123,6 @@ public class SimpleActorTestSuite {
         actor.tell(message)
 
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
 
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -146,7 +145,6 @@ public class SimpleActorTestSuite {
         }
 
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
 
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -170,10 +168,9 @@ public class SimpleActorTestSuite {
 
         // 终止系统
         system.terminate()
-        sleep(Duration.second * 1)
 
-        // 验证系统终止状态
-        @Assert(system.isTerminated(), true)
+        // 验证系统终止状态（terminate 异步，条件等待而不是固定 sleep）
+        @Assert(awaitCondition(Duration.second * 5, { => system.isTerminated() }), true)
     }
     
     /**
@@ -193,7 +190,6 @@ public class SimpleActorTestSuite {
         }
 
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
 
         // 验证系统状态
         @Assert(!system.isTerminated(), true)
@@ -234,7 +230,6 @@ public class SimpleActorTestSuite {
         }
 
         // 等待消息处理
-        sleep(Duration.millisecond * 300)
 
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -276,7 +271,6 @@ public class SimpleActorTestSuite {
         actor.tell(StringMessage(""))
 
         // 等待消息处理
-        sleep(Duration.millisecond * 100)
 
         // 验证系统状态
         @Assert(!system.isTerminated(), true)

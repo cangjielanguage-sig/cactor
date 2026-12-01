@@ -21,6 +21,10 @@ import cactor_core.message.{Message}
 /**
  * CActorSystem - 参考Akka设计的统一Actor系统API
  * 提供类型安全、简洁的Actor创建接口
+ *
+ * **唯一推荐入口（G1-5）**：通过 `CActorSystemFactory.create(name)` / `create(settings)` 获得本类型。
+ * 经典 Actor 用 `actorOf`，类型化 Actor 用 `typedActorOf` 或先 `typed()` 取类型化系统。
+ * 常见的错误用法是直接 `CActorSystem(name)` 或绕过本类型去构造运行时实现——除测试与框架内部外不要这样做。
  */
 public class CActorSystem {
     private let runtime: CActorRuntime
@@ -422,6 +426,9 @@ public class CActorSystem {
 
 /**
  * CActorSystem工厂方法 - 参考Akka的ActorSystem.create()
+ *
+ * **唯一推荐入口（G1-5）**：创建 CActor 系统的标准方式。
+ * 经典与类型化 Actor 都能从返回的 CActorSystem 上创建（`actorOf` / `typedActorOf` / `typed()`）。
  */
 public struct CActorSystemFactory {
     /**

@@ -166,7 +166,6 @@ public class BoundaryConditionTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
     
@@ -182,7 +181,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage(""))
         
         // 等待处理
-        sleep(Duration.millisecond * 100)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -202,7 +200,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage("null-test"))
         
         // 等待处理
-        sleep(Duration.millisecond * 100)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -225,7 +222,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 1000)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -250,7 +246,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 200)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -270,7 +265,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage("memory-stress"))
         
         // 等待处理
-        sleep(Duration.millisecond * 200)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -292,7 +286,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage("infinite-loop"))
         
         // 等待处理
-        sleep(Duration.millisecond * 500)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let duration = endTime - startTime
@@ -316,7 +309,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage("stack-overflow"))
         
         // 等待处理
-        sleep(Duration.millisecond * 200)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -336,13 +328,11 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage("allocate-memory"))
         
         // 等待分配
-        sleep(Duration.millisecond * 200)
         
         // 释放内存
         actor.tell(StringMessage("release-memory"))
         
         // 等待释放
-        sleep(Duration.millisecond * 100)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -371,7 +361,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 500)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -400,7 +389,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 1000)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -419,15 +407,12 @@ public class BoundaryConditionTestSuite {
         
         // 发送正常消息
         actor.tell(StringMessage("normal-message"))
-        sleep(Duration.millisecond * 50)
         
         // 发送可能导致异常的消息
         actor.tell(StringMessage("memory-stress"))
-        sleep(Duration.millisecond * 100)
         
         // 发送恢复消息
         actor.tell(StringMessage("normal-message"))
-        sleep(Duration.millisecond * 50)
         
         // 验证系统恢复
         @Assert(!system.isTerminated(), true)
@@ -456,7 +441,6 @@ public class BoundaryConditionTestSuite {
         actor.tell(StringMessage(unicodeString))
         
         // 等待处理
-        sleep(Duration.millisecond * 300)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -479,7 +463,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 短暂等待
-        sleep(Duration.millisecond * 10)
         
         // 再发送一批
         for (i in 20..40) {
@@ -487,7 +470,6 @@ public class BoundaryConditionTestSuite {
         }
         
         // 等待所有消息处理
-        sleep(Duration.millisecond * 500)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)

@@ -279,6 +279,71 @@ public func receive(message: Message, context: ActorContext): MessageResult {
 }
 ```
 
+## 🧭 1.3.0 门面收敛（G1-5）
+
+CActor 1.3.0 收敛了 `ActorSystem` 的公开入口：**一个推荐入口，其余入口只做兼容保留**，不做破坏性删除。
+新代码一律从下面这个入口开始。
+
+### 唯一推荐入口
+
+```cangjie
+import cactor.api.{CActorSystemFactory}
+
+main() {
+    // 经典 + 类型化共用同一个系统；需要配置时传 ActorSystemSettings
+    let system = CActorSystemFactory.create("my-system")
+
+    // 经典 Actor
+    let worker = system.actorOf({ => MyClassicActor() }, "worker")
+
+    // 类型化 Actor（推荐）
+    let assistant = system.typedActorOf<Cmd>(myBehavior, "assistant")
+
+    // 需要类型化系统视图（ask / receptionist / findActor）时
+    let typedSystem = system.typed()
+
+    system.terminate()
+}
+```
+
+### 旧入口 → 推荐入口对照表
+
+| 旧入口（兼容保留） | 所在包 | 推荐入口 | 说明 |
+|---|---|---|---|
+| `cactor_core.system.ActorSystem`（接口） | `cactor_core.system` | `cactor.api.CActorSystemFactory.create(...)` → `CActorSystem` | core 层抽象，只供上层组件以接口依赖；应用不要直接实现/构造 |
+| `cactor_core.typed.TypedActorSystem`（接口） | `cactor_core.typed` | `CActorSystem.typed()`（或直接在 `CActorSystem` 上 `typedActorOf`） | 类型化系统由推荐入口共享同一运行时 |
+| `cactor_core.actor.ActorSystemView`（接口） | `cactor_core.actor` | Actor 内 `context.system()` | 只用于 Actor 内部访问系统能力，不是创建入口 |
+| `cactor_runtime.RuntimeActorSystem`（实现类） | `cactor_runtime` | `CActorSystemFactory.create(...)` | 运行时实现，应用代码不要直接 `RuntimeActorSystem(...)` |
+| `cactor_runtime.typed.TypedActorSystemImpl`（实现类） | `cactor_runtime.typed` | `CActorSystem.typed()` | 同上 |
+| `cactor.api.CActorSystem(name)` 直接构造 | `cactor.api` | `CActorSystemFactory.create(name)` | 直接构造缺少统一设置入口，除测试/框架内部外不要用 |
+| `cactor.api.public.CActorFactory.createSystem(...)` | `cactor.api.public` | `CActorSystemFactory.create(...)` | 早期工厂，只返回 `ActorSystem` 接口，无类型化入口 |
+| `cactor.api.public.CActorSystemBuilder().build()` | `cactor.api.public` | `CActorSystemFactory.create(settings)`（不可变 `ActorSystemSettings`） | 构建器的 `withDispatcher/withMailbox` 已 @Deprecated |
+
+### 迁移示例：构建器 → 不可变设置
+
+```cangjie
+// 旧写法（兼容保留）
+let old = CActorSystemBuilder().withName("svc").build()
+
+// 新写法：用 ActorSystemSettings 一次性表达
+let settings = ActorSystemSettings("svc")
+    .withDispatcherMode(DispatcherMode.Affinity)
+    .withMaxActors(100_000)
+let system = CActorSystemFactory.create(settings)
+```
+
+> 说明：`CActorSystemBuilder.withDispatcher` / `withMailbox` 自 1.2.0 起 @Deprecated（系统级名称未接入运行时），
+> 计划 2.0.0 移除；请把调度器/邮箱配置放到 `Props` 上。
+
+### 相关迁移
+
+- **经典 ask**：`cactor_patterns.ask.Ask` / `AskPatternManager` / `AskReplyActor` → `cactor_core.dsl.AskInbox.ask(target, message).get(timeout)`
+  （目标照常 `context.reply(...)`，无需解包 `AskMessage`）；类型化用 `TypedAsk.ask` / `ctx.ask`。
+- **持久化**：`EnhancedEventStore` / `PersistentActor` / CQRS 三套 → `EventSourcedActor + EventStore`（`append / replay / deleteTo`）。
+- **配置**：`foundation.config.UnifiedConfigManager` / `GlobalConfigManager` / `ConfigHotReloadManager` → `foundation.config.LayeredConfig`。
+- **序列化**：`EnhancedSerializer` / `EnhancedSerializationManager` → `foundation.serialization.SerializationManager` / `Serializer<T>`。
+- **状态机**：`cactor_xstate` 已冻结（不提供分布式能力），新代码用 `@StateMachine` 宏。
+
 ## 🛠️ 迁移工具
 
 ### 1. 代码转换工具

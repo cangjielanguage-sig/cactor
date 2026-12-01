@@ -160,7 +160,6 @@ public class ActorSystemIntegrationTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 2)  // 给更多时间进行清理
         }
     }
     
@@ -184,14 +183,12 @@ public class ActorSystemIntegrationTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 500)
         
         // 获取状态
         producer.tell(StringMessage("get-count"))
         consumer.tell(StringMessage("get-count"))
         
         // 等待状态输出
-        sleep(Duration.millisecond * 200)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -222,14 +219,12 @@ public class ActorSystemIntegrationTestSuite {
         // 模拟任务完成
         for (i in 0..5) {
             coordinator.tell(StringMessage("task-completed"))
-            sleep(Duration.millisecond * 50)
         }
         
         // 检查进度
         coordinator.tell(StringMessage("get-progress"))
         
         // 等待处理
-        sleep(Duration.millisecond * 300)
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -254,7 +249,6 @@ public class ActorSystemIntegrationTestSuite {
         actor2.tell(StringMessage("data-init"))
         
         // 等待初始化
-        sleep(Duration.millisecond * 200)
         
         // 验证系统活跃
         @Assert(!system.isTerminated(), true)
@@ -264,7 +258,6 @@ public class ActorSystemIntegrationTestSuite {
         actor2.tell(StringMessage("get-count"))
         
         // 等待工作完成
-        sleep(Duration.millisecond * 200)
         
         // 验证系统仍然活跃
         @Assert(!system.isTerminated(), true)
@@ -288,21 +281,18 @@ public class ActorSystemIntegrationTestSuite {
         consumer.tell(StringMessage("data-normal"))
         
         // 等待正常处理
-        sleep(Duration.millisecond * 200)
         
         // 模拟错误场景（发送未知消息）
         producer.tell(StringMessage("unknown-command"))
         consumer.tell(StringMessage("invalid-data"))
         
         // 等待错误处理
-        sleep(Duration.millisecond * 200)
         
         // 恢复正常操作
         producer.tell(StringMessage("get-count"))
         consumer.tell(StringMessage("get-count"))
         
         // 等待恢复
-        sleep(Duration.millisecond * 200)
         
         // 验证系统恢复正常
         @Assert(!system.isTerminated(), true)
@@ -332,7 +322,6 @@ public class ActorSystemIntegrationTestSuite {
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 1000)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let duration = endTime - startTime

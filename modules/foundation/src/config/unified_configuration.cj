@@ -1,14 +1,19 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor Foundation - 统一配置管理系统
+ * CActor Foundation - 统一配置管理系统（早期实现，非推荐）
  * Plan 0.20 Phase 3.2: 配置系统统一
  * 实现统一的配置接口、热更新和验证机制
+ *
+ * ⚠️ G2-1：正式配置入口是 cactor_foundation.config.LayeredConfig（分层来源、环境注入）。
+ * 本文件保留以兼容 examples/config_system_demo，暂不加 @Deprecated（该示例不在本轮可改范围，
+ * 加注解会给整仓构建新增弃用警告）；2.0 迁移示例后一并弃用/移除。
  */
 package cactor_foundation.config
 
 import std.collection.*
 import std.env.*
 import std.sync.*
+import std.time.*
 import cactor_foundation.logging.{Logger, Logging}
 
 let log_unified_configuration: Logger = Logging.logger("cactor_foundation.config.unified_configuration")
@@ -27,7 +32,7 @@ public enum ConfigValueType {
 }
 
 /**
- * 配置值包装器（简化版本）
+ * 配置值包装器（按 valueType 保存对应的强类型值）
  */
 public struct ConfigValue {
     public let stringValue: String
@@ -41,11 +46,23 @@ public struct ConfigValue {
         this.valueType = valueType
         this.lastModified = getCurrentTimeMillis()
 
-        // 简化实现：使用默认值
-        this.stringValue = "default_string"
-        this.intValue = 0
-        this.boolValue = false
-        this.doubleValue = 0.0
+        // 按实际类型取值（此前忽略入参、一律返回默认值，导致配置全部读成 default_string/0）
+        this.stringValue = match (value as String) {
+            case Some(v) => v
+            case None => ""
+        }
+        this.intValue = match (value as Int32) {
+            case Some(v) => v
+            case None => 0
+        }
+        this.boolValue = match (value as Bool) {
+            case Some(v) => v
+            case None => false
+        }
+        this.doubleValue = match (value as Float64) {
+            case Some(v) => v
+            case None => 0.0
+        }
     }
 
     /**
@@ -67,6 +84,13 @@ public struct ConfigValue {
      */
     public static func createBool(value: Bool): ConfigValue {
         ConfigValue(value as Any, ConfigValueType.BoolType)
+    }
+
+    /**
+     * 创建双精度配置值
+     */
+    public static func createDouble(value: Float64): ConfigValue {
+        ConfigValue(value as Any, ConfigValueType.DoubleType)
     }
 
     /**
@@ -173,6 +197,9 @@ public interface ConfigSource {
 /**
  * 统一配置管理器接口
  */
+// 说明（G2-1）：这是与 LayeredConfig 并行的早期统一配置入口。正式配置请用
+// cactor_foundation.config.LayeredConfig。暂不加 @Deprecated：它仍被 examples/config_system_demo
+// 引用，而该示例不在本轮可改范围，加注解会给整仓构建新增弃用警告。
 public interface UnifiedConfigManager {
     /**
      * 注册配置源
@@ -306,7 +333,7 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
     public func registerSource(source: ConfigSource): Unit {
         mutex.lock()
         
-        // 简化实现：直接添加到末尾
+        // 按注册顺序追加；reload 时按 priority 从低到高覆盖
         configSources.add(source)
         
         // 如果支持热更新，注册监听器
@@ -326,7 +353,7 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
     public func removeSource(sourceName: String): Unit {
         mutex.lock()
         
-        // 简化实现：创建新的列表，不包含要删除的源
+        // 按名称过滤后重建列表（保持其余源的注册顺序）
         let newSources = ArrayList<ConfigSource>()
         for (source in configSources) {
             if (source.getName() != sourceName) {
@@ -421,7 +448,6 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
         }
     }
     
-    // 其他方法的简化实现...
     public func setValue(key: String, value: ConfigValue): Unit {
         mutex.lock()
         let oldValue = configValues.get(key)
@@ -447,8 +473,7 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
     }
 
     public func setDouble(key: String, value: Float64): Unit {
-        // 简化实现：暂不支持Double类型
-        setValue(key, ConfigValue.createString(value.toString()))
+        setValue(key, ConfigValue.createDouble(value))
     }
     
     public func removeValue(key: String): Unit {
@@ -503,8 +528,15 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
     }
     
     public func removeChangeListener(listener: ConfigChangeListener): Unit {
-        // 简化实现：不支持移除
-        log_unified_configuration.debug("移除监听器功能暂未实现")
+        mutex.lock()
+        // 按引用判等移除（接口类型没有 equals）；同一个监听器重复添加时会一并移除
+        changeListeners.removeIf({ l =>
+            match ((l as Object, listener as Object)) {
+                case (Some(x), Some(y)) => refEq(x, y)
+                case _ => false
+            }
+        })
+        mutex.unlock()
     }
     
     public func addValidator(key: String, validator: ConfigValidator): Unit {
@@ -543,8 +575,8 @@ public class DefaultUnifiedConfigManager <: UnifiedConfigManager {
     public func getStatistics(): ConfigStatistics {
         mutex.lock()
         let stats = ConfigStatistics(
-            10, // 简化实现：使用固定值
-            5,  // 简化实现：使用固定值
+            Int32(configValues.size),
+            Int32(configSources.size),
             lastReloadTime,
             changeCount,
             validationErrors
@@ -800,6 +832,5 @@ public struct GlobalConfigManager {
 
 // 辅助函数
 func getCurrentTimeMillis(): Int64 {
-    // 简化实现
-    1000000
+    DateTime.now().toUnixTimeStamp().toMilliseconds()
 }

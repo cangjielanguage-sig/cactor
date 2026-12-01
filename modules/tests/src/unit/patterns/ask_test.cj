@@ -108,6 +108,8 @@ public class AskPatternTest {
         let future = TypedAskFuture<Int64>("typed-1", Duration.second * 5)
         let start = MonoTime.now()
         spawn {
+            // 让 get() 先进入阻塞等待，再由另一线程完成（验证被唤醒）。这是一次性时序编排，
+            // 没有可观测的"已开始等待"信号，故保留这一小段真实延迟
             sleep(Duration.millisecond * 50)
             future.complete(42)
         }

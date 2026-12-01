@@ -142,7 +142,6 @@ public class PerformanceRegressionTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 2)
         }
     }
     
@@ -165,14 +164,13 @@ public class PerformanceRegressionTestSuite {
             actor.tell(StringMessage("perf-message-${i}"))
         }
         
-        // 等待处理完成
+        // 等待处理完成：吞吐量用例的计时窗口包含这段真实处理时间，属于被测量本身，不能虚拟化
         sleep(Duration.millisecond * 500)
         
         // 结束基准测试
         actor.tell(StringMessage("end-benchmark"))
         
-        // 等待统计输出
-        sleep(Duration.millisecond * 200)
+        // 统计输出不影响本轮断言，去掉固定等待
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let totalDuration = endTime - startTime
@@ -216,7 +214,7 @@ public class PerformanceRegressionTestSuite {
             actors[i].tell(StringMessage("end-benchmark"))
         }
         
-        // 等待所有处理完成
+        // 等待所有处理完成：并发吞吐量的计时窗口包含真实处理时间，属于被测量本身
         sleep(Duration.millisecond * 1000)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
@@ -250,7 +248,7 @@ public class PerformanceRegressionTestSuite {
             actor.tell(StringMessage("process-batch"))
         }
         
-        // 等待批处理完成
+        // 等待批处理完成：批处理吞吐量的计时窗口包含真实处理时间，属于被测量本身
         sleep(Duration.millisecond * 1000)
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
@@ -259,7 +257,6 @@ public class PerformanceRegressionTestSuite {
         
         // 获取统计信息
         actor.tell(StringMessage("get-batch-stats"))
-        sleep(Duration.millisecond * 100)
         
         println("批处理性能测试完成: ${batchThroughput} batch/s")
         
@@ -290,8 +287,6 @@ public class PerformanceRegressionTestSuite {
             actors[i].tell(StringMessage("perf-memory-test"))
         }
         
-        // 等待处理
-        sleep(Duration.millisecond * 500)
         
         // 验证内存使用（通过Actor数量间接验证）
         @Assert(actors.size == actorCount, true)
@@ -356,15 +351,13 @@ public class PerformanceRegressionTestSuite {
             actors[i].tell(StringMessage("perf-shutdown-test"))
         }
         
-        // 等待消息处理
-        sleep(Duration.millisecond * 200)
         
         let shutdownStartTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         
         // 关闭系统
         system.terminate()
         
-        // 等待关闭完成
+        // 等待关闭完成：关闭耗时就是本用例的被测量，必须用真实时间观察
         sleep(Duration.second * 2)
         
         let shutdownEndTime = DateTime.now().toUnixTimeStamp().toNanoseconds()

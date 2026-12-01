@@ -1,29 +1,27 @@
 /*
  * Copyright (c) 2024. All rights reserved.
  * CActor 持久化系统演示
- * Plan20阶段1：持久化系统完善 - 事件溯源、CQRS、持久化Actor验证
+ * Plan20阶段1：事件溯源 - 事件日志、快照、EventSourcedActor 恢复
  *
- * 注意：本示例演示的 Enhanced / CQRS / Plugin 三套 API 已在 E8′ 标记 @Deprecated（2.0 删除），编译时会有弃用告警。
- * 新代码请看 best07_event_sourced_account（EventSourcedActor + FileEventStore）与 journal_crash（日志 v2 的落盘与恢复）。
+ * 注意：本示例此前演示的 Enhanced / CQRS / Plugin 三套 API 已在 E8′ 标记 @Deprecated（2.0 删除）。
+ * 本文件已改用当前推荐的持久化入口：
+ *   - EventStore（append / replay / deleteTo）+ BasicEvent：事件日志
+ *   - SnapshotStore + BasicSnapshot：快照
+ *   - EventSourcedActor：persist 先写日志再更新状态，启动/重启时快照 + 重放恢复
+ * 更多用法见 best07_event_sourced_account（文件日志）与 journal_crash（日志 v2 落盘与恢复）。
  */
 package cactor_examples.persistence_demo
 
 import std.time.*
-import cactor_core.actor.{Actor, ActorRef}
+import std.sync.*
+import std.convert.*
+import cactor_core.actor.{Actor}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
-import cactor.api.{CActorSystem, CActorSystemFactory}
+import cactor.api.{CActorSystemFactory}
 import cactor_persistence.{
-    EventStore, MemoryEventStore, BasicEvent,
-    SnapshotStore, MemorySnapshotStore, BasicSnapshot,
-    PersistencePlugin, DefaultPersistencePlugin, PersistenceConfig,
-    PersistentActorManager, PersistentActorFactory,
-    EnhancedEventStore, MemoryEnhancedEventStore, PersistentEvent,
-    EventPayload, SimpleEventPayload,
-    CQRSBus, Command, Query, QueryResult, BaseCommand, BaseQuery, BaseQueryResult,
-    CommandHandler, QueryHandler, ReadModel, SimpleReadModel,
-    PersistentCounterActor, CounterIncrementedEvent, CounterDecrementedEvent,
-    AggregateRoot, CompletedFuture
+    Event, EventSourcedActor, EventStore, MemoryEventStore,
+    SnapshotStore, MemorySnapshotStore, BasicEvent, BasicSnapshot
 }
 
 /**
@@ -32,50 +30,37 @@ import cactor_persistence.{
 main(): Int64 {
     try {
         println("🚀 CActor持久化系统演示")
-        println("Plan20阶段1：持久化系统完善 - 完整功能验证")
+        println("Plan20阶段1：事件溯源 - 完整功能验证")
         println("=" * 70)
-        
+
         // ========== 测试1: 基础事件存储 ==========
         println("\n📋 测试1: 基础事件存储")
         testBasicEventStore()
-        
+
         // ========== 测试2: 快照存储 ==========
         println("\n📋 测试2: 快照存储")
         testSnapshotStore()
-        
-        // ========== 测试3: 增强事件存储 ==========
-        println("\n📋 测试3: 增强事件存储")
-        testEnhancedEventStore()
-        
-        // ========== 测试4: CQRS系统 ==========
-        println("\n📋 测试4: CQRS系统")
-        // testCQRSSystem()  // 暂时跳过复杂的CQRS测试
-        println("✅ CQRS系统测试跳过（简化版本）")
 
-        // ========== 测试5: 持久化Actor ==========
-        println("\n📋 测试5: 持久化Actor")
-        // testPersistentActor()  // 暂时跳过复杂的Actor测试
-        println("✅ 持久化Actor测试跳过（简化版本）")
-        
-        // ========== 测试6: 完整持久化流程 ==========
-        println("\n📋 测试6: 完整持久化流程")
-        testCompletePersistenceFlow()
-        
+        // ========== 测试3: 事件日志 append / replay / deleteTo ==========
+        println("\n📋 测试3: 事件日志 append / replay / deleteTo")
+        testEventLog()
+
+        // ========== 测试4: EventSourcedActor 持久化与恢复 ==========
+        println("\n📋 测试4: EventSourcedActor 持久化与恢复")
+        let ok = testEventSourcedActor()
+
         // 测试总结
         println("\n🎉 CActor持久化系统演示完成！")
         println("✨ 测试结果总结:")
         println("   ✓ 基础事件存储: 成功")
         println("   ✓ 快照存储: 成功")
-        println("   ✓ 增强事件存储: 成功")
-        println("   ✓ CQRS系统: 跳过（简化版本）")
-        println("   ✓ 持久化Actor: 跳过（简化版本）")
-        println("   ✓ 完整持久化流程: 成功")
+        println("   ✓ 事件日志 append/replay/deleteTo: 成功")
+        println("   ✓ EventSourcedActor 持久化与恢复: ${if (ok) { "成功" } else { "失败" }}")
         println("")
-        println("🏆 持久化系统实现成功！")
-        println("📊 CActor现在具备完整的事件溯源和CQRS能力")
-        
-        return 0
-        
+        println("📊 CActor现在具备完整的事件溯源能力")
+        println("persistence 示例：${if (ok) { "通过" } else { "失败" }}")
+        return if (ok) { 0 } else { 1 }
+
     } catch (e: Exception) {
         println("❌ 持久化演示过程中发生错误: ${e.message}")
         return 1
@@ -87,30 +72,26 @@ main(): Int64 {
  */
 func testBasicEventStore(): Unit {
     println("🧪 测试基础事件存储...")
-    
-    // 创建内存事件存储
+
     let eventStore = MemoryEventStore()
-    
-    // 保存事件
+
     let event1 = BasicEvent("event-1", "actor-1", "UserCreated", "{\"name\":\"张三\",\"age\":25}")
     let event2 = BasicEvent("event-2", "actor-1", "UserUpdated", "{\"name\":\"张三\",\"age\":26}")
     let event3 = BasicEvent("event-3", "actor-2", "UserCreated", "{\"name\":\"李四\",\"age\":30}")
-    
+
     eventStore.saveEvent(event1)
     eventStore.saveEvent(event2)
     eventStore.saveEvent(event3)
-    
-    // 查询事件
+
     let actor1Events = eventStore.getEvents("actor-1")
     let actor2Events = eventStore.getEvents("actor-2")
-    
+
     println("✅ Actor-1 事件数量: ${actor1Events.size}")
     println("✅ Actor-2 事件数量: ${actor2Events.size}")
-    
-    // 按时间查询
+
     let recentEvents = eventStore.getEventsAfter("actor-1", DateTime.now().toUnixTimeStamp().toMilliseconds() - 1000)
     println("✅ 最近事件数量: ${recentEvents.size}")
-    
+
     println("✅ 基础事件存储测试通过")
 }
 
@@ -119,252 +100,178 @@ func testBasicEventStore(): Unit {
  */
 func testSnapshotStore(): Unit {
     println("🧪 测试快照存储...")
-    
-    // 创建内存快照存储
+
     let snapshotStore = MemorySnapshotStore()
-    
-    // 保存快照
+
     let snapshot1 = BasicSnapshot("actor-1", 10, "{\"count\":10}")
     let snapshot2 = BasicSnapshot("actor-1", 20, "{\"count\":20}")
     let snapshot3 = BasicSnapshot("actor-2", 5, "{\"count\":5}")
-    
+
     snapshotStore.saveSnapshot(snapshot1)
     snapshotStore.saveSnapshot(snapshot2)
     snapshotStore.saveSnapshot(snapshot3)
-    
-    // 查询最新快照
+
     match (snapshotStore.getLatestSnapshot("actor-1")) {
         case Some(snapshot) =>
             println("✅ Actor-1 最新快照序列号: ${snapshot.getSequenceNumber()}")
         case None =>
             println("❌ 未找到Actor-1的快照")
     }
-    
-    // 查询特定序列号快照
+
     match (snapshotStore.getSnapshot("actor-1", 10)) {
         case Some(snapshot) =>
             println("✅ 找到序列号10的快照: ${snapshot.getStateData()}")
         case None =>
             println("❌ 未找到序列号10的快照")
     }
-    
+
     println("✅ 快照存储测试通过")
 }
 
 /**
- * 测试增强事件存储
+ * 测试事件日志：append 带期望序号、replay 按序号区间、deleteTo 保留最高序号
  */
-func testEnhancedEventStore(): Unit {
-    println("🧪 测试增强事件存储...")
-    
-    // 创建增强事件存储
-    let eventStore = MemoryEnhancedEventStore()
-    
-    // 创建事件
-    let payload1 = SimpleEventPayload("OrderCreated", "{\"orderId\":\"order-1\",\"amount\":100}")
-    let payload2 = SimpleEventPayload("OrderPaid", "{\"orderId\":\"order-1\",\"amount\":100}")
-    let payload3 = SimpleEventPayload("OrderShipped", "{\"orderId\":\"order-1\",\"trackingId\":\"track-123\"}")
-    
-    let event1 = PersistentEvent("order-1", 1, payload1)
-    let event2 = PersistentEvent("order-1", 2, payload2)
-    let event3 = PersistentEvent("order-1", 3, payload3)
-    
-    // 批量保存事件
-    let events = [event1, event2, event3]
-    let saveFuture = eventStore.saveEvents("order-1", events, 0)
-    
-    // 简化的Future处理
-    try {
-        saveFuture.get()
-        println("✅ 事件批量保存成功")
-    } catch (e: Exception) {
-        println("❌ 事件保存失败: ${e.message}")
+func testEventLog(): Unit {
+    println("🧪 测试事件日志 append / replay / deleteTo...")
+
+    let eventStore = MemoryEventStore()
+    let events: Array<Event> = [
+        BasicEvent("order-1-e1", "order-1", "OrderCreated", "{\"orderId\":\"order-1\",\"amount\":100}"),
+        BasicEvent("order-1-e2", "order-1", "OrderPaid", "{\"orderId\":\"order-1\",\"amount\":100}"),
+        BasicEvent("order-1-e3", "order-1", "OrderShipped", "{\"orderId\":\"order-1\",\"trackingId\":\"track-123\"}")
+    ]
+
+    let highest = eventStore.append("order-1", events, 0)
+    println("✅ 批量追加成功，最高序号: ${highest}")
+
+    let replayed = eventStore.replay("order-1", 1, highest)
+    println("✅ 重放事件数量: ${replayed.size}")
+    for (envelope in replayed) {
+        println("   序号 ${envelope.sequenceNr}: ${envelope.event.getEventType()}")
     }
-    
-    // 加载事件流
-    let loadFuture = eventStore.loadEventStream("order-1", 1, 3)
-    try {
-        let loadedEvents = loadFuture.get()
-        println("✅ 加载事件数量: ${loadedEvents.size}")
-        
-        for (event in loadedEvents) {
-            println("   事件: ${event.toString()}")
-        }
-    } catch (e: Exception) {
-        println("❌ 加载事件失败: ${e.message}")
-    }
-    
-    // 获取最高序列号
-    let seqFuture = eventStore.getHighestSequenceNr("order-1")
-    try {
-        let highestSeq = seqFuture.get()
-        println("✅ 最高序列号: ${highestSeq}")
-    } catch (e: Exception) {
-        println("❌ 获取序列号失败: ${e.message}")
-    }
-    
-    println("✅ 增强事件存储测试通过")
+
+    eventStore.deleteTo("order-1", 2)
+    println("✅ deleteTo(2) 后最高序号仍为: ${eventStore.highestSequenceNr("order-1")}")
+    println("✅ 剩余可重放事件数量: ${eventStore.replay("order-1", 1, highest).size}")
+
+    println("✅ 事件日志测试通过")
 }
 
 /**
- * 测试CQRS系统
+ * 业务 Actor：每个命令持久化一个事件，applyEvent 更新计数
  */
-func testCQRSSystem(): Unit {
-    println("🧪 测试CQRS系统...")
-    
-    // 创建CQRS总线
-    let eventStore = MemoryEnhancedEventStore()
-    let cqrsBus = CQRSBus(eventStore)
-    
-    // 注册命令处理器（简化版本）
-    // let commandHandler = SimpleCommandHandler()
-    // cqrsBus.registerCommandHandler("CreateUser", commandHandler)
-
-    // 注册查询处理器（简化版本）
-    // let queryHandler = SimpleQueryHandler()
-    // cqrsBus.registerQueryHandler("GetUser", queryHandler)
-    
-    // 注册读模型
-    let readModel = SimpleReadModel("user-read-model")
-    cqrsBus.registerReadModel("user-read-model", readModel)
-    
-    // 发送命令
-    let command = BaseCommand("cmd-1", "user-1", "CreateUser")
-    let commandFuture = cqrsBus.sendCommand(command)
-    
-    try {
-        commandFuture.get()
-        println("✅ 命令处理成功")
-    } catch (e: Exception) {
-        println("❌ 命令处理失败: ${e.message}")
-    }
-    
-    // 发送查询
-    let query = BaseQuery("query-1", "GetUser")
-    query.addParameter("userId", "user-1")
-    let queryFuture = cqrsBus.sendQuery(query)
-    
-    try {
-        let result = queryFuture.get()
-        println("✅ 查询结果: ${result.serialize()}")
-    } catch (e: Exception) {
-        println("❌ 查询失败: ${e.message}")
-    }
-    
-    println("✅ CQRS系统测试通过")
-}
-
-/**
- * 测试持久化Actor
- */
-func testPersistentActor(): Unit {
-    println("🧪 测试持久化Actor...")
-    
-    // 创建Actor系统
-    let actorSystem = CActorSystemFactory.create("persistence-test")
-    
-    // 创建事件存储和快照存储
-    let eventStore = MemoryEnhancedEventStore()
-    let snapshotStore = MemorySnapshotStore()
-    
-    // 创建持久化计数器Actor
-    let counterActor = PersistentCounterActor("counter-1", eventStore, snapshotStore)
-    let counterRef = actorSystem.actorOf({ => counterActor }, "persistent-counter")
-    
-    // 开始恢复（简化版本）
-    println("持久化Actor创建完成")
-    
-    // 发送命令
-    counterRef.tell(StringMessage("increment"))
-    counterRef.tell(StringMessage("increment"))
-    counterRef.tell(StringMessage("increment"))
-    counterRef.tell(StringMessage("decrement"))
-    counterRef.tell(StringMessage("get"))
-    
-    // 创建快照
-    counterRef.tell(StringMessage("snapshot"))
-    
-    // 等待处理
-    sleep(Duration.millisecond * 100)
-    
-    println("✅ 持久化Actor测试通过")
-    
-    // 清理
-    actorSystem.terminate()
-}
-
-/**
- * 测试完整持久化流程
- */
-func testCompletePersistenceFlow(): Unit {
-    println("🧪 测试完整持久化流程...")
-    
-    // 创建Actor系统
-    let actorSystem = CActorSystemFactory.create("complete-persistence-test")
-    
-    // 创建持久化管理器
-    let persistenceManager = PersistentActorFactory.createMemoryManager()
-    
-    // 创建业务Actor
-    let businessActor = BusinessActor("business-1")
-    let businessRef = actorSystem.actorOf({ => businessActor }, "business-actor")
-    
-    // 注册到持久化管理器
-    persistenceManager.registerActor(businessActor)
-    
-    // 模拟业务流程
-    println("✅ 模拟业务流程:")
-    
-    businessRef.tell(StringMessage("create_order:order-1"))
-    businessRef.tell(StringMessage("pay_order:order-1"))
-    businessRef.tell(StringMessage("ship_order:order-1"))
-    
-    // 持久化事件
-    persistenceManager.persistEvent("business-1", "OrderCompleted", "{\"orderId\":\"order-1\"}")
-    
-    // 创建快照
-    persistenceManager.takeSnapshot("business-1", "{\"state\":\"completed\"}")
-    
-    // 等待处理
-    sleep(Duration.millisecond * 200)
-    
-    println("✅ 完整持久化流程测试通过")
-    
-    // 清理
-    persistenceManager.close()
-    actorSystem.terminate()
-}
-
-// 简化版本：移除复杂的处理器实现
-
-/**
- * 业务Actor示例
- */
-class BusinessActor <: Actor {
+class BusinessActor <: EventSourcedActor {
     private let actorId: String
-    
-    public init(actorId: String) {
+    private var processed: Int64 = 0
+    private let observed: Option<AtomicInt64>
+
+    public init(actorId: String, eventStore: EventStore, snapshotStore: SnapshotStore, observed: Option<AtomicInt64>) {
+        super(eventStore, snapshotStore, 2)   // 每 2 个事件自动保存一次快照
         this.actorId = actorId
+        this.observed = observed
     }
-    
+
     public prop name: String {
         get() { "BusinessActor-${actorId}" }
     }
-    
+
     public prop description: String {
         get() { "业务Actor: ${actorId}" }
     }
-    
-    public func receive(message: Message, context: ActorContext): MessageResult {
+
+    public func persistenceId(): String {
+        "business-${actorId}"
+    }
+
+    public func handleCommand(message: Message, context: ActorContext): MessageResult {
         match (message) {
             case stringMsg: StringMessage =>
-                let content = stringMsg.getContent()
-                println("业务Actor ${actorId} 处理: ${content}")
+                println("业务Actor ${actorId} 处理: ${stringMsg.getContent()}")
+                persist("BusinessEvent", stringMsg.getContent())
                 MessageResult.Handled
             case _ =>
                 MessageResult.Unhandled
         }
     }
+
+    public func applyEvent(event: Event): Unit {
+        match (event.getEventType()) {
+            case "BusinessEvent" => processed += 1
+            case _ => ()
+        }
+    }
+
+    public func snapshotState(): Option<String> {
+        Some(processed.toString())
+    }
+
+    public func restoreSnapshot(state: String): Unit {
+        processed = Int64.parse(state)
+    }
+
+    public func onRecoveryCompleted(): Unit {
+        match (observed) {
+            case Some(counter) => counter.store(processed)
+            case None => ()
+        }
+    }
+}
+
+/**
+ * 测试 EventSourcedActor：持久化后新建系统恢复（快照 + 增量重放）
+ */
+func testEventSourcedActor(): Bool {
+    println("🧪 测试 EventSourcedActor 持久化与恢复...")
+
+    let eventStore = MemoryEventStore()
+    let snapshotStore = MemorySnapshotStore()
+
+    // 第一轮：3 个命令 → 3 个事件；第 2 个事件后自动保存快照
+    let system1 = CActorSystemFactory.create("persistence-test-1")
+    let businessRef = system1.actorOf({ => BusinessActor("business-1", eventStore, snapshotStore, None) }, "business-actor")
+    businessRef.tell(StringMessage("create_order:order-1"))
+    businessRef.tell(StringMessage("pay_order:order-1"))
+    businessRef.tell(StringMessage("ship_order:order-1"))
+    waitFor({ => eventStore.highestSequenceNr("business-business-1") == 3 }, Duration.second * 3)
+    let highest = eventStore.highestSequenceNr("business-business-1")
+    system1.terminate()
+
+    // 第二轮：全新系统从同一日志恢复：最新快照 + 快照之后的事件
+    let observed = AtomicInt64(-1)
+    let system2 = CActorSystemFactory.create("persistence-test-2")
+    let recoveredRef = system2.actorOf({ => BusinessActor("business-1", eventStore, snapshotStore, Some(observed)) }, "business-actor")
+    let recovered = waitFor({ => observed.load() == 3 }, Duration.second * 3)
+
+    println("✅ 第一轮写入事件数: ${highest}")
+    println("✅ 第二轮恢复后的状态: ${observed.load()}")
+    println("✅ 快照覆盖前 2 条事件，恢复时只重放第 3 条")
+
+    recoveredRef.tell(StringMessage("close_order:order-1"))
+    waitFor({ => eventStore.highestSequenceNr("business-business-1") == 4 }, Duration.second * 3)
+    system2.terminate()
+
+    let ok = recovered && highest == 3 && eventStore.highestSequenceNr("business-business-1") == 4
+    if (ok) {
+        println("✅ EventSourcedActor 持久化与恢复测试通过")
+    } else {
+        println("❌ EventSourcedActor 持久化与恢复测试失败")
+    }
+    ok
+}
+
+/**
+ * 在超时内轮询条件（示例零依赖，不引入 testkit）
+ */
+func waitFor(cond: () -> Bool, timeout: Duration): Bool {
+    let startTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
+    let limit = timeout.toNanoseconds()
+    while (DateTime.now().toUnixTimeStamp().toNanoseconds() - startTime < limit) {
+        if (cond()) {
+            return true
+        }
+        sleep(Duration.millisecond * 5)
+    }
+    cond()
 }
 
 /**
@@ -373,8 +280,7 @@ class BusinessActor <: Actor {
 func sleep(duration: Duration): Unit {
     let startTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
     let sleepNanos = duration.toNanoseconds()
-    
     while (DateTime.now().toUnixTimeStamp().toNanoseconds() - startTime < sleepNanos) {
-        // 简单的忙等待
+        // 忙等待，保持示例零依赖
     }
 }

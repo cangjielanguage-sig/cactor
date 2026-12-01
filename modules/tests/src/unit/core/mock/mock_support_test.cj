@@ -387,7 +387,6 @@ public class MockSupportTestSuite {
         mockRef.tell(StringMessage("mock test"))
         
         // 等待处理
-        sleep(Duration.millisecond * 100)
         
         // 验证集成
         @Assert(realActor.path.toString().contains("real-actor"), true)
@@ -460,7 +459,6 @@ public class MockSupportTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 1)
         }
     }
 }

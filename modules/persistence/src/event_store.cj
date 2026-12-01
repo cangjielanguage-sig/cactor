@@ -273,6 +273,10 @@ public class FileEventStore <: EventStore {
     private let mutex: Mutex
     private let journals = HashMap<String, JournalFile>()
     private let openHandles = AtomicInt64(0)
+    // 标识索引：persistenceIds() 只在第一次调用时扫目录，之后靠写入/删除维护（避免每次全目录扫描）
+    private let idsLock = Mutex()
+    private let knownIds = HashMap<String, Bool>()
+    private var idsLoaded = false
 
     public init(basePath: String) {
         this(basePath, fsync: true, maxOpenFiles: 256)
@@ -331,6 +335,9 @@ public class FileEventStore <: EventStore {
         checkOwner(persistenceId, events)
         let j = journalOf(persistenceId)
         let r = j.append(events, Some(expectedSeq))
+        if (!events.isEmpty()) {
+            rememberId(persistenceId)
+        }
         evictIfNeeded(j)
         r
     }
@@ -338,7 +345,15 @@ public class FileEventStore <: EventStore {
     public func saveEvent(event: Event): Unit {
         let j = journalOf(event.getActorId())
         j.append([event], None<Int64>)
+        rememberId(event.getActorId())
         evictIfNeeded(j)
+    }
+
+    /** 维护标识索引；索引尚未加载时只记下，首次 persistenceIds() 扫目录时会合并 */
+    private func rememberId(id: String): Unit {
+        synchronized(idsLock) {
+            knownIds[id] = true
+        }
     }
 
     public func highestSequenceNr(persistenceId: String): Int64 {
@@ -378,24 +393,39 @@ public class FileEventStore <: EventStore {
         openHandles.load()
     }
 
+    /**
+     * 有事件的标识。第一次调用扫一次目录建立索引，之后由 append/saveEvent/deleteEvents 维护；
+     * 其他进程（或本进程重启前）新增的标识要新建实例才能看到——这是扩展性换来的进程内缓存语义。
+     */
     public func persistenceIds(): Array<String> {
-        let ids = ArrayList<String>()
-        for (info in Directory.readFrom(basePath)) {
-            let name = info.name
-            if (name.endsWith(".journal")) {
-                let stem = name[0..(name.size - ".journal".size)]
-                // 哈希文件名（标识过长）：原标识在文件头里
-                let id = if (isHashedName(stem)) { journalIdOf("${basePath}/${name}") } else { unhexName(stem) }
-                if (let Some(x) <- id) {
-                    ids.add(x)
+        synchronized(idsLock) {
+            if (!idsLoaded) {
+                for (info in Directory.readFrom(basePath)) {
+                    let name = info.name
+                    if (name.endsWith(".journal")) {
+                        let stem = name[0..(name.size - ".journal".size)]
+                        // 哈希文件名（标识过长）：原标识在文件头里
+                        let id = if (isHashedName(stem)) { journalIdOf("${basePath}/${name}") } else { unhexName(stem) }
+                        if (let Some(x) <- id) {
+                            knownIds[x] = true
+                        }
+                    }
                 }
+                idsLoaded = true
             }
+            let ids = ArrayList<String>()
+            for ((id, _) in knownIds) {
+                ids.add(id)
+            }
+            ids.toArray()
         }
-        ids.toArray()
     }
 
     public func deleteEvents(actorId: String): Unit {
         journalOf(actorId).deleteAll()
+        synchronized(idsLock) {
+            knownIds.remove(actorId)
+        }
     }
 
     /** 关闭全部追加句柄（未落盘的写入先 fsync）；之后仍可继续使用，句柄按需重新打开 */

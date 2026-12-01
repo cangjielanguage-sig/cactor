@@ -11,4 +11,5 @@ output-type = "static"
 cactor_macros = { path = "../macros" }
 cactor_foundation = { path = "../foundation" }
 cactor_core = { path = "../core" }
+cactor_runtime = { path = "../runtime" }
 cactor = { path = "../cactor" }
