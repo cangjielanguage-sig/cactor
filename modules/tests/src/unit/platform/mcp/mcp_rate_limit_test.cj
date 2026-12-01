@@ -8,6 +8,7 @@
  */
 package cactor_tests.unit.platform.mcp
 
+import std.convert.*
 import std.io.{StringReader}
 import std.time.*
 import std.unittest.*

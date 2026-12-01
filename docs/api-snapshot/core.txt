@@ -1076,6 +1076,7 @@ cactor_core.typed :: Receptionist.public func subscribe<T>(key: ServiceKey<T>, c
 cactor_core.typed :: Receptionist.public func subscribe<T>(key: ServiceKey<T>, subscriber: TypedActorRef<Listing<T>>): ReceptionistSubscription
 cactor_core.typed :: Receptionist.public func subscriberCount<T>(key: ServiceKey<T>): Int64
 cactor_core.typed :: Receptionist.public func unsubscribe(subscription: ReceptionistSubscription): Bool
+cactor_core.typed :: Receptionist.public func watchedPathCount(): Int64
 cactor_core.typed :: Receptionist.public init(spawnWatcher: Option<(()->Actor)->ActorRef>)
 cactor_core.typed :: ServiceKey.public func toString(): String
 cactor_core.typed :: ServiceKey.public init(id: String, protocolTypeName!: Option<String>= None<String>)
@@ -1149,7 +1150,7 @@ cactor_core.typed :: TypedActorSystem.func terminate(): Bool
 cactor_core.typed :: TypedActorSystem.prop name: String
 cactor_core.typed :: TypedAdapters.public static func messageAdapter<In, T>(target: TypedActorRef<T>, f: (In)->T): TypedActorRef<In>
 cactor_core.typed :: TypedAsk.public static func ask<Req, Res>(target: TypedActorRef<Req>, createRequest: (TypedActorRef<Res>)->Req, timeout: Duration, cancellation!: Option<AskCancellationToken>= None<AskCancellationToken>): TypedPromise<Res>
-cactor_core.typed :: TypedAsk.public static func askRemote<Req, Res>(target: TypedActorRef<Req>, request: Req, timeout: Duration, cancellation!: Option<AskCancellationToken>= None<AskCancellationToken>): TypedPromise<Res>
+cactor_core.typed :: TypedAsk.public static func askRemote<Req, Res>(target: TypedActorRef<Req>, request: Req, timeout: Duration, cancellation!: Option<AskCancellationToken>= None<AskCancellationToken>, scheduler!: Option<ActorScheduler>= None<ActorScheduler>): TypedPromise<Res>
 cactor_core.typed :: TypedAskCancelledException.public init(message: String)
 cactor_core.typed :: TypedAskTimeoutException.public init(message: String)
 cactor_core.typed :: TypedBehavior.func getDescription(): String

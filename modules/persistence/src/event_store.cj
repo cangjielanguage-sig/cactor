@@ -266,6 +266,9 @@ public class MemoryEventStore <: EventStore {
  * - 常驻追加句柄，超过 maxOpenFiles 个时关闭最近最少使用的（关闭前把未落盘的写入 fsync）
  * - 同一进程里可以对同一目录建多个存储实例（例如模拟重启）：每次操作前比较文件大小，被别的实例改过就重新扫描
  */
+// 进程内目录扫描次数：回归测试据此证明 persistenceIds() 不再是每次调用都扫目录
+let persistenceIdScanCounter = AtomicInt64(0)
+
 public class FileEventStore <: EventStore {
     private let basePath: String
     private let sync: Bool
@@ -400,6 +403,7 @@ public class FileEventStore <: EventStore {
     public func persistenceIds(): Array<String> {
         synchronized(idsLock) {
             if (!idsLoaded) {
+                persistenceIdScanCounter.fetchAdd(1)
                 for (info in Directory.readFrom(basePath)) {
                     let name = info.name
                     if (name.endsWith(".journal")) {

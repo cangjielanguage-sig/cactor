@@ -9,7 +9,7 @@ package cactor_tests.unit.platform.session
 import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
-import cactor_persistence.{BasicEvent, Event, MemoryEventStore}
+import cactor_persistence.{BasicEvent, Event, EventEnvelope, EventStore, MemoryEventStore}
 import cactor_platform.session.*
 
 func scopedEvent(id: String, actorId: String): Event {
@@ -20,6 +20,61 @@ func oneEvent(id: String, actorId: String): Array<Event> {
     let out = ArrayList<Event>()
     out.add(scopedEvent(id, actorId))
     out.toArray()
+}
+
+/** 可注入删除失败的包装：前 failures 次 deleteEvents 抛异常，其余委托底层 */
+class FailingDeleteEventStore <: EventStore {
+    private let inner: MemoryEventStore
+    private var failuresRemaining: Int64
+
+    init(inner: MemoryEventStore, failures: Int64) {
+        this.inner = inner
+        this.failuresRemaining = failures
+    }
+
+    public func saveEvent(event: Event): Unit {
+        inner.saveEvent(event)
+    }
+
+    public func getEvents(actorId: String): Array<Event> {
+        inner.getEvents(actorId)
+    }
+
+    public func getEventsAfter(actorId: String, timestamp: Int64): Array<Event> {
+        inner.getEventsAfter(actorId, timestamp)
+    }
+
+    public func deleteEvents(actorId: String): Unit {
+        if (failuresRemaining > 0) {
+            failuresRemaining--
+            throw Exception("injected delete failure")
+        }
+        inner.deleteEvents(actorId)
+    }
+
+    public func close(): Unit {
+        inner.close()
+    }
+
+    public func persistenceIds(): Array<String> {
+        inner.persistenceIds()
+    }
+
+    public func highestSequenceNr(persistenceId: String): Int64 {
+        inner.highestSequenceNr(persistenceId)
+    }
+
+    public func append(persistenceId: String, events: Array<Event>, expectedSeq: Int64): Int64 {
+        inner.append(persistenceId, events, expectedSeq)
+    }
+
+    public func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope> {
+        inner.replay(persistenceId, fromSeq, toSeq)
+    }
+
+    public func deleteTo(persistenceId: String, toSeq: Int64): Unit {
+        inner.deleteTo(persistenceId, toSeq)
+    }
 }
 
 @Test
@@ -109,5 +164,36 @@ public class ScopedEventStoreTest {
             emptyScope = true
         }
         @Expect(emptyScope, true)
+    }
+
+    /**
+     * deleteScope 非原子：中途失败不会"悄悄只删一半"——抛异常带回计数与剩余标识；
+     * 由于已删除的不再出现在 persistenceIds 里，直接重试即可最终删干净（可重入）。
+     */
+    @TestCase
+    public func deleteScopeIsResumableAfterPartialFailure(): Unit {
+        let inner = MemoryEventStore()
+        let store = FailingDeleteEventStore(inner, 1)
+        let scope = ScopedEventStore(store, "s")
+        scope.append("p1", oneEvent("e1", "p1"), 0)
+        scope.append("p2", oneEvent("e2", "p2"), 0)
+        @Expect(scope.scopedIds().size, 2)
+
+        var incomplete = false
+        try {
+            scope.deleteScope()
+        } catch (e: ScopeDeleteIncompleteException) {
+            incomplete = true
+            @Expect(e.total, 2)
+            @Expect(e.deleted, 1)
+            @Expect(e.failed.size, 1)
+        }
+        @Expect(incomplete, true)
+        // 部分删除，但情况明确可知（剩余 1 个）
+        @Expect(scope.scopedIds().size, 1)
+
+        // 重试：注入的失败已耗尽，删掉剩余
+        scope.deleteScope()
+        @Expect(scope.scopedIds().size, 0)
     }
 }

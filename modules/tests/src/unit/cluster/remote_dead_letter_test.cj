@@ -29,6 +29,16 @@ class NoCodecMessage <: Message {
     }
 }
 
+/** EventRecorder.contains 是精确匹配；死信路径带动态地址，这里按子串匹配 */
+func sawSubstring(rec: EventRecorder, part: String): Bool {
+    for (e in rec.snapshot()) {
+        if (e.contains(part)) {
+            return true
+        }
+    }
+    false
+}
+
 @Test
 public class RemoteDeadLetterTest {
     /** 发送未注册 codec 的可靠消息：返回 SerializationFailed，且死信订阅能收到（经 Cluster 默认接线） */
@@ -46,7 +56,7 @@ public class RemoteDeadLetterTest {
         }
         @Expect(failed, true)
         // 死信路径带上原目标（地址/actor 名）；Cluster 构造时已把 remote.onDropped 接到系统死信
-        @Expect(awaitCondition(Duration.second * 5, { => seen.contains("nowhere") }), true)
+        @Expect(awaitCondition(Duration.second * 5, { => sawSubstring(seen, "nowhere") }), true)
         closeAll(nodes)
     }
 
@@ -69,7 +79,7 @@ public class RemoteDeadLetterTest {
             case _ => false
         }
         @Expect(limited, true)
-        @Expect(awaitCondition(Duration.second * 5, { => seen.contains("/b") }), true)
+        @Expect(awaitCondition(Duration.second * 5, { => sawSubstring(seen, "/b") }), true)
         closeAll(nodes)
     }
 }

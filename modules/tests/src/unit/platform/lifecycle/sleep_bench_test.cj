@@ -142,10 +142,8 @@ public class SleepBenchTest {
                 let expected = n + i + 1
                 let t0 = MonoTime.now()
                 registry.handle("s-${i}", factory).tell(StringMessage("w"))
-                let deadline = t0 + Duration.second * 10
-                while (processed.load() < expected && MonoTime.now() < deadline) {
-                    sleep(Duration.microsecond * 100)
-                }
+                // 等该会话处理完成（条件等待，轮询 1ms 仍远低于 10ms 阈值）
+                awaitCondition(Duration.second * 10, { => processed.load() >= expected })
                 latencies[i] = Float64((MonoTime.now() - t0).toNanoseconds()) / 1000000.0
             }
             sortFloats(latencies)

@@ -119,7 +119,7 @@ public class McpServer {
      * @param maxBodyBytes 网络入口的请求体上限（字节），超限 413
      * @param rateLimiter 网络入口的可选限流器；None（默认）不启用
      */
-    public init(serverName!: String = "cactor-mcp", serverVersion!: String = "1.2.1",
+    public init(serverName!: String = "cactor-mcp", serverVersion!: String = "1.3.0",
         defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate> = None,
         maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter> = None) {
         if (maxBodyBytes <= 0) {

@@ -8,7 +8,7 @@
 
 ```toml
 [dependencies]
-cactor_cluster = "1.2.1"
+cactor_cluster = "1.3.0"
 ```
 
 （`stdx` 相关能力需自行声明 stdx 依赖，见根仓库说明。）

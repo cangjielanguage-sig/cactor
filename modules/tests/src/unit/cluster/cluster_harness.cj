@@ -36,16 +36,8 @@ public class ClusterBarrier {
                 released = true
             }
         }
-        let deadline = DateTime.now().toUnixTimeStamp().toMilliseconds() + timeout.toMilliseconds()
-        while (DateTime.now().toUnixTimeStamp().toMilliseconds() < deadline) {
-            synchronized(lock) {
-                if (released) {
-                    return true
-                }
-            }
-            sleep(Duration.millisecond * 10)
-        }
-        synchronized(lock) { released }
+        // 条件等待放行（轮询细节在 testkit.awaitCondition 内，不再内联 sleep）
+        awaitCondition(timeout, { => synchronized(lock) { released } })
     }
 
     /** 重置屏障（新一轮同步） */
@@ -59,8 +51,7 @@ public class ClusterBarrier {
 
 /** 等待所有节点的分片区域完成获取（托管总数 = 分片数、无正在获取） */
 public func awaitAllAcquired(regions: Array<ClusterSharding>, shards: Int64, timeout: Duration): Bool {
-    let deadline = DateTime.now().toUnixTimeStamp().toMilliseconds() + timeout.toMilliseconds()
-    while (DateTime.now().toUnixTimeStamp().toMilliseconds() < deadline) {
+    awaitCondition(timeout, { =>
         var hosted: Int64 = 0
         var acquiring: Int64 = 0
         for (r in regions) {
@@ -68,12 +59,8 @@ public func awaitAllAcquired(regions: Array<ClusterSharding>, shards: Int64, tim
             hosted += h
             acquiring += a
         }
-        if (acquiring == 0 && hosted == shards) {
-            return true
-        }
-        sleep(Duration.millisecond * 50)
-    }
-    false
+        acquiring == 0 && hosted == shards
+    })
 }
 
 /**
@@ -88,8 +75,7 @@ public func awaitGossipRounds(nodes: Array<Cluster>, rounds: Int64, timeout: Dur
     for (n in nodes) {
         base.add(n.gossipCount())
     }
-    let deadline = DateTime.now().toUnixTimeStamp().toMilliseconds() + timeout.toMilliseconds()
-    while (DateTime.now().toUnixTimeStamp().toMilliseconds() < deadline) {
+    awaitCondition(timeout, { =>
         var settled = true
         for (i in 0..nodes.size) {
             if (nodes[i].gossipCount() - base[i] < rounds) {
@@ -97,10 +83,6 @@ public func awaitGossipRounds(nodes: Array<Cluster>, rounds: Int64, timeout: Dur
                 break
             }
         }
-        if (settled) {
-            return true
-        }
-        sleep(Duration.millisecond * 10)
-    }
-    false
+        settled
+    })
 }

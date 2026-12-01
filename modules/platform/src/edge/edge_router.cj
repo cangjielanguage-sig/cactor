@@ -126,13 +126,11 @@ public enum EdgeConnectResult {
     | Unauthorized(Int64, String)
 }
 
-/** 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden，超限是 429 语义（都不是静默丢弃） */
+/** 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden（都不是静默丢弃） */
 public enum EdgeDeliverResult {
     | Delivered
     | NoRoute(String)
     | Forbidden(String)
-    /** 触发限流：携带建议等待毫秒数（入口转成 429 + Retry-After） */
-    | RateLimited(Int64)
 }
 
 /**
@@ -398,13 +396,6 @@ public class EdgeRouter {
     }
 
     func deliver(sessionId: String, payload: String, token: Option<ScopedToken>): EdgeDeliverResult {
-        let subject = match (token) {
-            case Some(t) => Some<String>(t.subject)
-            case None => None<String>
-        }
-        if (let Some(retry) <- admit(rateKeyFor(subject, "", sessionId))) {
-            return EdgeDeliverResult.RateLimited(retry)
-        }
         match (resolveActor(sessionId)) {
             case Some(ref) =>
                 // 授权按目标 Actor 的真实路径判断：会话迁移后旧前缀令牌不能顺手越权

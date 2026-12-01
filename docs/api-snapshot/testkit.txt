@@ -105,6 +105,8 @@ cactor_testkit :: ReceivedMessage.public let sender: Option<ActorRef>
 cactor_testkit :: TestActorContext.public func actorOf(factory: ()->Actor, name: String): ActorRef
 cactor_testkit :: TestActorContext.public func actorSelection(path: String): Option<ActorRef>
 cactor_testkit :: TestActorContext.public func become(behavior: Receive): Unit
+cactor_testkit :: TestActorContext.public func clearEffects(): Unit
+cactor_testkit :: TestActorContext.public func recordedEffects(): Array<Effect>
 cactor_testkit :: TestActorContext.public func reply(message: Message): Unit
 cactor_testkit :: TestActorContext.public func schedule(delay: Duration, message: Message, target: ActorRef): Unit
 cactor_testkit :: TestActorContext.public func scheduleOnce(delay: Duration, message: Message, target: ActorRef): Unit
@@ -119,6 +121,7 @@ cactor_testkit :: TestActorContext.public func watch(actor: ActorRef): Unit
 cactor_testkit :: TestActorContext.public init(system: CActorSystem)
 cactor_testkit :: TestActorContext.public prop self: ActorRef
 cactor_testkit :: TestActorRef.public func getActorRef(): ActorRef
+cactor_testkit :: TestActorRef.public func getLastContext(): Option<TestActorContext>
 cactor_testkit :: TestActorRef.public func getLastException(): Option<Exception>
 cactor_testkit :: TestActorRef.public func getLastResult(): MessageResult
 cactor_testkit :: TestActorRef.public func getUnderlyingActor(): Actor

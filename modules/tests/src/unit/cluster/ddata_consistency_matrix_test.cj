@@ -19,6 +19,7 @@ package cactor_tests.unit.cluster
 import std.sync.*
 import std.time.*
 import std.collection.*
+import std.sort.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_foundation.network.{NetworkAddress, NetworkTransport, TcpTransport, TransportHandshake,
@@ -148,7 +149,7 @@ func counterOf(v: Option<ReplicatedValue>): Int64 {
 
 func sorted(xs: Array<String>): Array<String> {
     let l = ArrayList<String>(xs)
-    l.sort()
+    sort(l)
     l.toArray()
 }
 

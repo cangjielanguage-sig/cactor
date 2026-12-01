@@ -67,8 +67,8 @@ public class PartyInviteTest {
             @Expect(created.invite.isSome(), true)
             let inviteId = created.invite.getOrThrow().id
 
-            sleep(Duration.millisecond * 160)
-            @Expect(party.partyOfInvite(inviteId).isNone(), true)
+            // 60ms 后过期：轮询到过期即可，不固定睡 160ms
+            @Expect(awaitCondition(Duration.second * 5, { => party.partyOfInvite(inviteId).isNone() }), true)
             let expired = party.joinByInvite(inviteId, PartyMember.create("g", "member", guestRef))
             @Expect(expired.accepted, false)
             @Expect(expired.reason.contains("expired"), true)

@@ -2,7 +2,7 @@
 
 ## 📋 部署概览
 
-CActor v1.2.0 支持多种部署方式，从单机开发环境到大规模生产集群，提供灵活的部署选项和配置策略。
+CActor v1.3.0 支持多种部署方式，从单机开发环境到大规模生产集群，提供灵活的部署选项和配置策略。
 
 ## 🏗️ 部署架构
 
@@ -115,12 +115,12 @@ cjpm build --release
 
 ```bash
 # 创建分发包
-mkdir -p dist/cactor-v1.2.0
-cp -r target/release/* dist/cactor-v1.2.0/
-cp README.md LICENSE dist/cactor-v1.2.0/
+mkdir -p dist/cactor-v1.3.0
+cp -r target/release/* dist/cactor-v1.3.0/
+cp README.md LICENSE dist/cactor-v1.3.0/
 
 # 创建压缩包
-tar -czf cactor-v1.2.0.tar.gz -C dist cactor-v1.2.0
+tar -czf cactor-v1.3.0.tar.gz -C dist cactor-v1.3.0
 ```
 
 ## 🚀 单机部署
@@ -129,8 +129,8 @@ tar -czf cactor-v1.2.0.tar.gz -C dist cactor-v1.2.0
 
 ```bash
 # 1. 解压分发包
-tar -xzf cactor-v1.2.0.tar.gz
-cd cactor-v1.2.0
+tar -xzf cactor-v1.3.0.tar.gz
+cd cactor-v1.3.0
 
 # 2. 配置环境变量
 export CACTOR_HOME=$(pwd)
@@ -376,7 +376,7 @@ spec:
     spec:
       containers:
       - name: cactor
-        image: cactor:v1.2.0
+        image: cactor:v1.3.0
         ports:
         - containerPort: 2551
         - containerPort: 8080
@@ -494,6 +494,60 @@ cactor {
 }
 ```
 
+## 生产部署清单
+
+本节只列库里真实存在的配置项，类名与参数名可在源码中核对。
+
+### 1. 脑裂处理（downing）
+
+- 默认策略是 `DowningStrategy.KeepMajority(7s)`：可达性视图稳定 `cluster.stable-after`（默认 7 秒，常量 `DEFAULT_SBR_STABLE_AFTER`）后，少数派一侧的不可达成员被 down，集群收敛。
+- 选择建议：多数派可判定的常规集群保持默认 `KeepMajority`；希望按节点顺序保留老节点用 `KeepOldest`；固定规模、需要明确法定人数用 `StaticQuorum`（`cluster.quorum-size`）。
+- 配置方式：配置式用 `ClusterSettings.fromConfig(cfg)`，读取 `cluster.downing = keep-majority | keep-oldest | static-quorum`（也接受 `none` / `auto-down`），未配置时取 `keep-majority`；代码式用 `ClusterSettings.withKeepMajority(Duration)` 或 `ClusterSettings.withDowningProvider(provider)`。
+- 显式 `DowningStrategy.NoDowning`：不可达成员保持「不可达但 Up」，分片获取/移交与 Singleton 交接会一直等待。以 NoDowning 启动会记一条 WARN，`Cluster.noDowningWarningEmitted()` 可查询该提醒是否发出。除不会分区的静态环境外不要使用。
+
+### 2. 远程鉴权
+
+- 两层，可叠加，默认都不开启：
+  - 共享密钥 HMAC 握手：`RemotingSettings.defaults().withSecureCookie(secret)`。
+  - TLS 1.3 双向认证：`RemoteTls`（基于 stdx），`RemotingSettings.defaults().withTls(tls)`，在 `start` 之前 `remote.configure(...)`。
+- 跨主机部署至少启用其一；两者都关闭时只能依赖网络层隔离。CI 用 `tools/cluster_demo.sh --tls` 验证 TLS。
+
+### 3. MCP / Edge 入口的鉴权与限流
+
+- MCP 鉴权：`McpServer(authGate: Some(gate))` 后，HTTP 入口要求 `Authorization: Bearer <token>`，无票、坏票、过期返回 401，路径或 scope 不符返回 403。请求体上限 `maxBodyBytes`（默认常量 `MCP_DEFAULT_MAX_BODY_BYTES`，4MB），超限 413。未配置 authGate 时 `start` 拒绝绑定非回环地址，除非显式 `allowUnauthenticatedNonLoopback: true`。进程内 `handle(path, body)` 不经过鉴权。
+- 限流（可选）：`RateLimiter(RateLimitPolicy(limit, windowMillis))`，可加 `maxKeys` 限制被跟踪的调用方数；传给 `McpServer(rateLimiter: Some(...))` 或 `EdgeRouter(rateLimiter: Some(...))` 后生效，超限返回 429 并带 `Retry-After`（秒）。MCP 已鉴权时按令牌 subject 计数，否则按对端地址。
+- Edge：`EdgeRouter(..., auth: Some(gate), rateLimiter: ..., tokenClockSkewToleranceMillis: ...)`；时钟容差默认 0。
+
+### 4. 有界邮箱与全局 Actor 预算
+
+- 全局 Actor 数上限：`ActorSystemSettings.default(name).withMaxActors(n)`（0 = 不限，负值按 0 处理），达到上限时创建抛 `ActorBudgetExceededException`；Prometheus 指标 `cactor_actor_budget_limit` 暴露配置值。
+- 内存预算：`ActorSystemSettings.withActorMemoryBudget(bytes)`（0 = 不限）。
+- 有界邮箱：`Props.withBoundedMailbox(capacity)`（满时按 `MailboxOverflow.DropNew` 丢弃并计为死信），或 `Props.withBoundedMailbox(capacity, overflow)` 指定 `MailboxOverflow`（如背压阻塞）。类型化用 `TypedProps.withBoundedMailbox(capacity[, overflow])`。
+- 默认邮箱类型：`ActorSystemSettings.withDefaultMailbox("unbounded" | "bounded" | "priority")`，Actor 的 Props 未显式指定时使用。
+
+### 5. ThreadPerActor 线程上限
+
+- `DispatcherMode.ThreadPerActor` / `IsolationLevel.ThreadPerTask` 使用专属线程，相关环境变量：
+  - `CACTOR_THREAD_PER_ACTOR_MAX`（默认 1024）：专属线程总数上限，超限回退共享池并计数、限速 WARN。
+  - `CACTOR_THREAD_PER_ACTOR_IDLE_MS`（默认 10000，0 = 不回收）：槽线程空闲回收阈值；Actor 终止时立即归还槽位，不等该值。
+  - `CACTOR_THREAD_PER_ACTOR_FALLBACK_WARN_MS`（默认 5000）：回退告警的限速间隔。
+  - `CACTOR_THREAD_PER_ACTOR_THROUGHPUT`（默认 64）：每批处理的消息数。
+- 观测：`DispatcherDiagnostics.threadPerActorReleased()` / `threadPerActorFallbacks()`，Prometheus `cactor_thread_per_actor_threads_released_total` / `cactor_thread_per_actor_fallbacks_total`。
+
+### 6. 持久化目录与崩溃恢复
+
+- 事件日志：`FileEventStore(basePath[, fsync!: Bool, maxOpenFiles!: Int64])`，每个持久化标识对应 `<basePath>/<hex(id)>.journal`。`fsync` 默认 true（返回即落盘，断电不丢）；false 只保证进程崩溃不丢。删除的水位写在旁路文件 `<hex>.journal.del`，旧版本忽略它。
+- 快照：`FileSnapshotStore(basePath)`。
+- 持久化状态：`FileDurableStateStore(basePath, crossProcessLock!: Bool = true)`，`.state` 文件加瞬时 `.state.lock`；跨进程条件写默认开启（锁 ttl 5 秒），多进程共享目录时保持默认。将状态迁移到新节点的接管场景仍建议配合 `FencedDurableStateStore` 与租约（`FileFencingTokenStore`）拦住迟到写入。
+- `persistenceIds()` 改为进程内缓存（首次扫目录）；其他进程新增的标识需用新实例才能看到。
+- 崩溃恢复：日志从 `deleteTo` 水位之后按序号连续重放；经典 `EventSourcedActor` 与类型化引擎都校验序号缺口，跳号抛 `PersistenceException`。
+
+### 7. 发布前门禁
+
+- 在 workspace 根目录 `source tools/env.sh` 后运行 `tools/ci.sh`（构建、模块分层检查与全部测试）和 `python3 tools/check_module_deps.py`。
+- 基准必须在空闲机器上运行：`tools/ci.sh --bench` 或 `tools/bench_gate.sh`；高负载机器的结果不能作为达标依据。
+- 修改公开签名后运行 `python3 tools/api_snapshot.py --check` 核对公开面。
+
 ## 🚨 故障恢复
 
 ### 自动重启策略
@@ -526,6 +580,6 @@ cp -r /opt/cactor/logs $BACKUP_DIR/
 
 ---
 
-**CActor v1.2.0 - 企业级部署，生产就绪！** 🚀
+**CActor v1.3.0** 🚀
 
 *最后更新: 2025年7月3日*

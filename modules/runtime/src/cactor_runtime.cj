@@ -12,12 +12,13 @@ import cactor_core.actor.{Actor, ActorRef, Props, ActorSystemView, PoisonPill, i
 import cactor_core.message.{Message}
 import cactor_core.system.{ActorSystem, ActorSystemSettings}
 import cactor_runtime.guardian.{RuntimeSystemGuardian, RuntimeUserGuardian, SimpleUserActorRef, isActorThread}
-import cactor_runtime.system.{HighPerformanceActorSystemConfig, SystemStats}
+import cactor_runtime.system.{HighPerformanceActorSystemConfig, SystemStats, MonitorStats, DispatcherStats}
+import cactor_runtime.context.{PoolStats}
 // 高级邮箱/调度器工厂链（dispatcher.factory / mailbox.factory 及其下游）已删除：
 // 它们只被 CActorRuntime 存成字段 + 两个零调用方的 getter，从未参与调度。
 // 真实的邮箱与调度由 core 的 ActorCellDispatcher + runtime 的 mailbox_factory 承担。
-import cactor_runtime.mailbox.{MailboxFactory as RuntimeMailboxFactory}
-import cactor_runtime.mailbox.{MailboxFactory, MailboxConfig as RuntimeMailboxConfig}
+// G2-2：CActorRuntime 不再构造/启动 HighPerformanceActorSystem 与 runtime MailboxFactory
+// （它们不承载用户 Actor，启动它们只是空转）；对应的类型与包已标记 @Deprecated。
 import cactor_core.guardian.{GuardianStats}
 import cactor_core.config.{MailboxConfig, DispatcherConfig}
 import cactor_runtime.lifecycle.{ActorLifecycleManager, CoordinatedShutdown}
@@ -51,9 +52,8 @@ public class CActorRuntime {
     private let systemGuardian: RuntimeSystemGuardian
     private let userGuardian: RuntimeUserGuardian
 
-    // 运行时组件
-    private let runtimeMailboxFactory: RuntimeMailboxFactory
-    private let highPerformanceSystem: HighPerformanceActorSystem
+    // 运行时组件（G2-2：不再持有 HighPerformanceActorSystem / runtime MailboxFactory，
+    // 二者不承载用户 Actor，构造并启动只是空转；统计改由 getRuntimeStats 用真实数据组装）
 
     // plan10.md新增的企业级组件
     private let lifecycleManager: ActorLifecycleManager
@@ -99,9 +99,7 @@ public class CActorRuntime {
         this.systemGuardian = RuntimeSystemGuardian(actorSystem)
         this.userGuardian = RuntimeUserGuardian(actorSystem, config.scheduler, config.effectiveActorLimit())
 
-        // 创建运行时组件
-        this.runtimeMailboxFactory = RuntimeMailboxFactory(RuntimeMailboxConfig.createUnbounded())
-        this.highPerformanceSystem = HighPerformanceActorSystem(config.highPerformanceConfig)
+        // G2-2：不再创建 runtime MailboxFactory / HighPerformanceActorSystem（不承载用户 Actor）
 
         // 初始化状态
         this.isRunning = AtomicBool(false)
@@ -122,18 +120,11 @@ public class CActorRuntime {
             userGuardian.setSystemView(RuntimeSystemView(this))
             startTime.store(getCurrentTimeNanos())
 
-            // 启动高性能系统
-            highPerformanceSystem.start()
-
             // Actor 由 ActorCellDispatcher 调度。这里曾经还会启动一个 DispatcherPool（4 个旧调度器），
             // 它从不接收任务，却有多个线程以 10µs–100µs 的间隔轮询：空闲时占约 10% CPU，
-            // 并不断唤醒仓颉调度器，与 Actor 工作线程争抢处理器，所以已移除
-            // MailboxFactory 在首次使用前也可启动，这里提前启动
-            // 若后续改为惰性启动，可移除
-            // try 启动 mailboxFactory（DefaultAdvancedMailboxFactory 并无 start，但 runtime.MailboxFactory 有）
-            // 启动运行时MailboxFactory
-            runtimeMailboxFactory.start()
-
+            // 并不断唤醒仓颉调度器，与 Actor 工作线程争抢处理器，所以已移除。
+            // G2-2：HighPerformanceActorSystem 与 runtime MailboxFactory 同样不承载用户 Actor，
+            // 不再构造也不再启动（此前每次启动都只是空转）。
 
             // 创建用户Guardian
             systemGuardian.createUserGuardian()
@@ -355,30 +346,38 @@ public class CActorRuntime {
     }
 
     /**
-     * 获取高性能系统（门面收敛后降为模块内可见，不再属于公开 API）
-     */
-    internal func getHighPerformanceSystem(): HighPerformanceActorSystem {
-        highPerformanceSystem
-    }
-
-    /**
      * 获取运行时统计
+     *
+     * G2-2：highPerformanceStats 不再取自未被使用的 HighPerformanceActorSystem，而是用本运行时的
+     * 真实数据组装：actorCount / isRunning / uptime 为实际值；对象池、消息数、监控计数在此前也一直是 0
+     * （高性能子系统从未承载用户 Actor），保持 0。字段类型 SystemStats 属公开 API，签名不变。
      */
     public func getRuntimeStats(): CActorRuntimeStats {
-        let uptime = if (startTime.load() > 0) {
-            getCurrentTimeNanos() - startTime.load()
+        let startedAt = startTime.load()
+        let uptime = if (startedAt > 0) {
+            getCurrentTimeNanos() - startedAt
         } else {
             0
         }
+        let live = actorCount.load()
+        let running = isRunning.load()
+        let stats = SystemStats(
+            live,
+            0,
+            running,
+            PoolStats(0, 0, 0, 0, 0),
+            DispatcherStats(0, 0.0),
+            MonitorStats(live, 0, 0, 0, uptime)
+        )
 
         CActorRuntimeStats(
             systemName,
-            isRunning.load(),
-            actorCount.load(),
+            running,
+            live,
             uptime,
             systemGuardian.getStats(),
             userGuardian.getStats(),
-            highPerformanceSystem.getSystemStats()
+            stats
         )
     }
 
@@ -473,14 +472,9 @@ public class CActorRuntime {
         cs.registerTask(CoordinatedShutdown.PhaseActorSystemTerminate, "terminate-user-actors", { =>
             userGuardian.terminateAll(Duration.second * 10)
         })
-        // 最后释放运行时资源：此时已没有存活的用户 Actor
+        // 最后释放运行时资源：此时已没有存活的用户 Actor。
+        // G2-2：HighPerformanceActorSystem / runtime MailboxFactory 不再构造，无需关闭。
         cs.registerTask(CoordinatedShutdown.PhaseSystemTerminate, "runtime-resources", { =>
-            highPerformanceSystem.shutdown()
-            try {
-                runtimeMailboxFactory.shutdown()
-            } catch (e: Exception) {
-                runtimeLog.warn("runtimeMailboxFactory.shutdown 失败: ${e.message}")
-            }
             runtimeLog.info("CActorRuntime 已停止: ${systemName}")
         })
     }

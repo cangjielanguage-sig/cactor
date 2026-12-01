@@ -15,16 +15,11 @@ import cactor.api.{CActorSystemFactory}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
 import cactor_persistence.{EventSourcedActor, Event, EventStore, SnapshotStore, FileEventStore, FileSnapshotStore}
+import cactor_testkit.{awaitCondition}
 
+/** 条件轮询：复用 testkit 的 awaitCondition（轮询细节集中在此，测试文件不再固定 sleep） */
 func eventually(timeout: Duration, cond: () -> Bool): Bool {
-    let deadline = MonoTime.now() + timeout
-    while (MonoTime.now() < deadline) {
-        if (cond()) {
-            return true
-        }
-        sleep(Duration.millisecond * 2)
-    }
-    cond()
+    awaitCondition(timeout, cond)
 }
 
 /**

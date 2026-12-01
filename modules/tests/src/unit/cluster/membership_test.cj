@@ -278,18 +278,25 @@ class Ledger <: Actor {
     let node: String
     let rec: EventRecorder
     let instances: AtomicInt64
+    // 可选：在进入点记录并发实例峰值（确定性，替代后台采样线程）。默认构造一个无用的峰值变量。
+    let peak: AtomicInt64
 
-    init(node: String, rec: EventRecorder, instances: AtomicInt64) {
+    init(node: String, rec: EventRecorder, instances: AtomicInt64, peak!: AtomicInt64 = AtomicInt64(0)) {
         this.node = node
         this.rec = rec
         this.instances = instances
+        this.peak = peak
     }
 
     public prop name: String { get() { "ledger" } }
     public prop description: String { get() { "ledger" } }
 
     public func preStart(): Unit {
-        instances.fetchAdd(1)
+        // fetchAdd 返回旧值，+1 即本次进入后的并发数；在此处记录峰值即可覆盖任何短暂重叠
+        let v = instances.fetchAdd(1) + 1
+        if (v > peak.load()) {
+            peak.store(v)
+        }
     }
 
     public func postStop(): Unit {
@@ -317,18 +324,10 @@ public class ClusterSingletonTest {
         let singletons = Array<ClusterSingleton>(3, { i =>
             let n = nodes[i]
             let addr = n.address()
-            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger", { => Ledger(addr, rec, instances) })
+            // 峰值在 Ledger.preStart 进入点记录，无需后台采样线程
+            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger",
+                { => Ledger(addr, rec, instances, peak: maxInstances) })
         })
-        let watching = AtomicBool(true)
-        let watcher = spawn {
-            while (watching.load()) {
-                let v = instances.load()
-                if (v > maxInstances.load()) {
-                    maxInstances.store(v)
-                }
-                sleep(Duration.millisecond)
-            }
-        }
         let oldest = nodes[0].address()
         @Expect(awaitCondition(CLUSTER_WAIT, { => singletons[0].isRunningHere() }), true)
         @Expect(singletons[1].isRunningHere() || singletons[2].isRunningHere(), false)
@@ -363,8 +362,6 @@ public class ClusterSingletonTest {
         for (e in rec.snapshot()) {
             @Expect(e.endsWith("@${nextOldest}"), true)
         }
-        watching.store(false)
-        watcher.get()
         // 崩溃节点上的实例随 ActorSystem 关闭而停止，之后新实例才启动：任何时刻最多一个
         @Expect(maxInstances.load(), 1)
         @Expect(singletons[1].startCount() + singletons[2].startCount(), 1)

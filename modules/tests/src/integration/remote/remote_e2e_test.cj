@@ -16,16 +16,11 @@ import cactor_core.message.{Message, MessageResult, StringMessage, PingMessage}
 import cactor_core.context.{ActorContext}
 import cactor_foundation.network.{NetworkAddress, TransportProtocol}
 import cactor_remote.{SimpleRemoteManager, RemoteActorRef}
+import cactor_testkit.{awaitCondition}
 
+/** 条件轮询：复用 testkit 的 awaitCondition（轮询细节集中在此，测试文件不再固定 sleep） */
 func eventually(timeout: Duration, cond: () -> Bool): Bool {
-    let deadline = MonoTime.now() + timeout
-    while (MonoTime.now() < deadline) {
-        if (cond()) {
-            return true
-        }
-        sleep(Duration.millisecond * 2)
-    }
-    cond()
+    awaitCondition(timeout, cond)
 }
 
 /** 收到 "ping:<n>" 时通过远程引用回复 "pong:<n>" */

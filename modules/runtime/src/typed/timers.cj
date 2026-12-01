@@ -23,7 +23,14 @@ internal class AnyRefAdapter<X> <: TypedActorRef<Any> {
 }
 
 
-/** 简单一次性/周期性定时器实现（基于 TypedScheduler 包装） */
+/**
+ * 简单一次性/周期性定时器实现（基于 TypedScheduler 包装）。
+ *
+ * G2-2：这是 core 的弱化重复实现（与行为生命周期不绑定、无 Cancellable 统一管理）。
+ * 请改用 `cactor_core.typed.TypedTimerScheduler`（经 `TypedBehaviors.withTimers` 获取，
+ * Actor 停止/重启时自动取消）。本类仅保留以兼容 1.x，2.0.0 移除。
+ */
+@Deprecated["runtime TypedTimers 是 core TypedTimerScheduler 的弱化重复实现，请改用 cactor_core.typed.TypedTimerScheduler（TypedBehaviors.withTimers）；2.0.0 移除", since: "1.3.0"]
 public class TypedTimers<T> {
     private let scheduler: TypedScheduler
     private let owner: TypedActorRef<T>

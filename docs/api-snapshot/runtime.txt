@@ -4,16 +4,21 @@
 ? :: ActorCellDispatcher.public func executeAgain(cell: SimpleUserActorRef): Unit
 ? :: ActorCellDispatcher.public func mode(): String
 ? :: ActorCellDispatcher.public func nextAffinity(): Int64
+? :: ActorCellDispatcher.public func release(cell: SimpleUserActorRef): Unit
 ? :: ActorCellDispatcher.public func throughput(): Int64
 ? :: ActorCellDispatcher.public static func getBlockingWorkerCount(): Int64
 ? :: ActorCellDispatcher.public static func getExecutedCount(): Int64
 ? :: ActorCellDispatcher.public static func getQueuedCount(): Int64
 ? :: ActorCellDispatcher.public static func getThreadPerActorCreatedCount(): Int64
+? :: ActorCellDispatcher.public static func getThreadPerActorFallbackCount(): Int64
 ? :: ActorCellDispatcher.public static func getThreadPerActorReapedCount(): Int64
+? :: ActorCellDispatcher.public static func getThreadPerActorReleasedCount(): Int64
 ? :: ActorCellDispatcher.public static func getThreadPerActorThreadCount(): Int64
 ? :: ActorCellDispatcher.public static func getWorkerCount(): Int64
 ? :: ActorCellDispatcher.public static func lastStarvationPath(): Option<String>
+? :: ActorCellDispatcher.public static func setStopRaceHook(hook: Option<()->Unit>): Unit
 ? :: ActorCellDispatcher.public static func setThreadPerActorIdleMillis(ms: Int64): Unit
+? :: ActorCellDispatcher.public static func setThreadPerActorMax(n: Int64): Unit
 ? :: ActorCellDispatcher.public static func starvationWarningCount(): Int64
 ? :: ActorFailureMessage.public func getFailure(): ActorFailure
 ? :: ActorFailureMessage.public func getPayload(): String
@@ -390,10 +395,14 @@ cactor_runtime :: DispatcherDiagnostics.public static func resetBacklogWarnThres
 cactor_runtime :: DispatcherDiagnostics.public static func runCount(mode: String): Int64
 cactor_runtime :: DispatcherDiagnostics.public static func runDurationPrometheus(): String
 cactor_runtime :: DispatcherDiagnostics.public static func setBacklogWarnMillis(ms: Int64): Unit
+cactor_runtime :: DispatcherDiagnostics.public static func setStopRaceHook(hook: Option<()->Unit>): Unit
 cactor_runtime :: DispatcherDiagnostics.public static func setThreadPerActorIdleMillis(ms: Int64): Unit
+cactor_runtime :: DispatcherDiagnostics.public static func setThreadPerActorMax(n: Int64): Unit
 cactor_runtime :: DispatcherDiagnostics.public static func starvationWarnings(): Int64
 cactor_runtime :: DispatcherDiagnostics.public static func threadPerActorCreated(): Int64
+cactor_runtime :: DispatcherDiagnostics.public static func threadPerActorFallbacks(): Int64
 cactor_runtime :: DispatcherDiagnostics.public static func threadPerActorReaped(): Int64
+cactor_runtime :: DispatcherDiagnostics.public static func threadPerActorReleased(): Int64
 cactor_runtime :: DispatcherDiagnostics.public static func threadPerActorThreads(): Int64
 cactor_runtime :: RuntimeActorSystem.public func actorOf(props: Props<Actor>): ActorRef
 cactor_runtime :: RuntimeActorSystem.public func actorOf(props: Props<Actor>, name: String): ActorRef

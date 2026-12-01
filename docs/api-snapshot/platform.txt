@@ -8,24 +8,32 @@ cactor_platform.auth :: AuthDecision.| Rejected(Int64, String)
 cactor_platform.auth :: AuthGate.public func authenticate(tokenText: Option<String>): AuthDecision
 cactor_platform.auth :: AuthGate.public func authorizeToken(token: ScopedToken, targetPath: String, op: AccessOp): Bool
 cactor_platform.auth :: AuthGate.public func check(tokenText: Option<String>, targetPath: String, op: AccessOp): AuthDecision
-cactor_platform.auth :: AuthGate.public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer())
+cactor_platform.auth :: AuthGate.public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer(), revocation!: Option<TokenRevocation>= None, clockSkewToleranceMillis!: Int64 = 0)
+cactor_platform.auth :: InMemoryTokenRevocation.public func isRevoked(tokenId: String): Bool
+cactor_platform.auth :: InMemoryTokenRevocation.public func revoke(tokenId: String): Unit
+cactor_platform.auth :: InMemoryTokenRevocation.public func size(): Int64
+cactor_platform.auth :: InMemoryTokenRevocation.public init()
 cactor_platform.auth :: ScopedToken.public func allows(op: AccessOp): Bool
 cactor_platform.auth :: ScopedToken.public func covers(targetPath: String): Bool
-cactor_platform.auth :: ScopedToken.public func expired(nowMillis: Int64): Bool
-cactor_platform.auth :: ScopedToken.public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64)
+cactor_platform.auth :: ScopedToken.public func expired(nowMillis: Int64, toleranceMillis!: Int64 = 0): Bool
+cactor_platform.auth :: ScopedToken.public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64, tokenId!: String = "")
 cactor_platform.auth :: ScopedToken.public let actorPath: String
 cactor_platform.auth :: ScopedToken.public let expiresAtMillis: Int64
 cactor_platform.auth :: ScopedToken.public let scopes: Array<String>
 cactor_platform.auth :: ScopedToken.public let subject: String
+cactor_platform.auth :: ScopedToken.public let tokenId: String
 cactor_platform.auth :: ScopedTokenAuthorizer.public func authorize(token: ScopedToken, targetPath: String, op: AccessOp): Bool
 cactor_platform.auth :: ScopedTokenAuthorizer.public init()
 cactor_platform.auth :: ScopedTokenCodec.public static func issue(secret: String, subject: String, actorPath: String, scopes: Array<String>, ttlMillis!: Int64, nowMillis!: Int64): String
-cactor_platform.auth :: ScopedTokenCodec.public static func verify(secret: String, token: String, nowMillis!: Int64): ScopedTokenResult
+cactor_platform.auth :: ScopedTokenCodec.public static func verify(secret: String, token: String, nowMillis!: Int64, clockSkewToleranceMillis!: Int64 = 0): ScopedTokenResult
 cactor_platform.auth :: ScopedTokenResult.| Expired(ScopedToken)
 cactor_platform.auth :: ScopedTokenResult.| Invalid(String)
 cactor_platform.auth :: ScopedTokenResult.| Valid(ScopedToken)
 cactor_platform.auth :: TokenAuthorizer.func authorize(token: ScopedToken, targetPath: String, op: AccessOp): Bool
+cactor_platform.auth :: TokenRevocation.func isRevoked(tokenId: String): Bool
+cactor_platform.auth :: TokenRevocation.func revoke(tokenId: String): Unit
 cactor_platform.auth :: public class AuthGate
+cactor_platform.auth :: public class InMemoryTokenRevocation <: TokenRevocation
 cactor_platform.auth :: public class ScopedToken
 cactor_platform.auth :: public class ScopedTokenAuthorizer <: TokenAuthorizer
 cactor_platform.auth :: public enum AccessOp
@@ -33,6 +41,7 @@ cactor_platform.auth :: public enum AuthDecision
 cactor_platform.auth :: public enum ScopedTokenResult
 cactor_platform.auth :: public func accessOpName(op: AccessOp): String
 cactor_platform.auth :: public interface TokenAuthorizer
+cactor_platform.auth :: public interface TokenRevocation
 cactor_platform.auth :: public struct ScopedTokenCodec
 cactor_platform.chat :: ChatHistory.public func isEmpty(): Bool
 cactor_platform.chat :: ChatHistory.public init(threadId: String, messages: Array<ChatMessage>, nextOffset: Int64)
@@ -54,14 +63,18 @@ cactor_platform.chat :: ChatReadState.public let updatedAtMillis: Int64
 cactor_platform.chat :: ChatService.public func directThread(a: String, b: String, topic!: String = ""): ChatThreadInfo
 cactor_platform.chat :: ChatService.public func history(threadId: String, fromOffset!: Int64 = 0, maxRows!: Int64 = 50): ChatHistory
 cactor_platform.chat :: ChatService.public func markRead(threadId: String, playerId: String, offset!: Int64 = -1): ChatReadState
+cactor_platform.chat :: ChatService.public func pruneIdleThreads(): Int64
+cactor_platform.chat :: ChatService.public func readEntryCount(threadId: String): Int64
 cactor_platform.chat :: ChatService.public func readState(threadId: String, playerId: String): ChatReadState
 cactor_platform.chat :: ChatService.public func send(threadId: String, senderId: String, text: String): ChatMessage
 cactor_platform.chat :: ChatService.public func setTyping(threadId: String, playerId: String, typing!: Bool = true): ChatTypingState
+cactor_platform.chat :: ChatService.public func threadCount(): Int64
 cactor_platform.chat :: ChatService.public func threadInfo(threadId: String): Option<ChatThreadInfo>
 cactor_platform.chat :: ChatService.public func topic(threadId: String): String
+cactor_platform.chat :: ChatService.public func typingEntryCount(threadId: String): Int64
 cactor_platform.chat :: ChatService.public func typingStatus(threadId: String): Array<ChatTypingState>
 cactor_platform.chat :: ChatService.public func watch(threadId: String, fromOffset!: Int64 = 0, timeout!: Duration = Duration.second * 2, maxRows!: Int64 = 50): ChatHistory
-cactor_platform.chat :: ChatService.public static func create(store!: DurableStateStore = MemoryDurableStateStore(), typingTtl!: Duration = Duration.second * 10): ChatService
+cactor_platform.chat :: ChatService.public static func create(store!: DurableStateStore = MemoryDurableStateStore(), typingTtl!: Duration = Duration.second * 10, maxThreads!: Int64 = 10000, maxStatesPerThread!: Int64 = 4096, threadIdleTtl!: Duration = Duration.Zero, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()}): ChatService
 cactor_platform.chat :: ChatThreadInfo.public init(id: String, memberIds: Array<String>, topic: String, createdAtMillis: Int64)
 cactor_platform.chat :: ChatThreadInfo.public let createdAtMillis: Int64
 cactor_platform.chat :: ChatThreadInfo.public let id: String
@@ -164,19 +177,20 @@ cactor_platform.edge :: EdgeGateway.public func upgrade(request: EdgeRequest): E
 cactor_platform.edge :: EdgeGateway.public init(router: EdgeRouter, basePath!: String = "")
 cactor_platform.edge :: EdgeMessageFactory.func inbound(sessionId: String, payload: String): Message
 cactor_platform.edge :: EdgeRecoveryToken.public static func issue(secret: String, sessionId: String, lastAck: Int64, ttlMillis!: Int64, nowMillis!: Int64): String
-cactor_platform.edge :: EdgeRecoveryToken.public static func verify(secret: String, token: String, nowMillis!: Int64): EdgeTokenResult
+cactor_platform.edge :: EdgeRecoveryToken.public static func verify(secret: String, token: String, nowMillis!: Int64, clockSkewToleranceMillis!: Int64 = 0): EdgeTokenResult
 cactor_platform.edge :: EdgeReplyEncoder.func encode(message: Message): Option<String>
-cactor_platform.edge :: EdgeRequest.public init(method: String, path: String, headers!: HashMap<String, String>= HashMap<String, String>())
+cactor_platform.edge :: EdgeRequest.public init(method: String, path: String, headers!: HashMap<String, String>= HashMap<String, String>(), remoteAddr!: String = "")
 cactor_platform.edge :: EdgeRequest.public let headers: HashMap<String, String>
 cactor_platform.edge :: EdgeRequest.public let method: String
 cactor_platform.edge :: EdgeRequest.public let path: String
-cactor_platform.edge :: EdgeRouter.public func connect(sessionId: String, resumeToken!: Option<String>= None, accessToken!: Option<String>= None): EdgeConnectResult
+cactor_platform.edge :: EdgeRequest.public let remoteAddr: String
+cactor_platform.edge :: EdgeRouter.public func connect(sessionId: String, resumeToken!: Option<String>= None, accessToken!: Option<String>= None, callerId!: String = ""): EdgeConnectResult
 cactor_platform.edge :: EdgeRouter.public func hasStream(sessionId: String): Bool
 cactor_platform.edge :: EdgeRouter.public func issueRecoveryToken(sessionId: String, lastAck: Int64, ttl!: Duration = DEFAULT_EDGE_TOKEN_TTL): String
 cactor_platform.edge :: EdgeRouter.public func publish(sessionId: String, payload: String, producerId!: String = ""): Int64
 cactor_platform.edge :: EdgeRouter.public func resolveActor(sessionId: String): Option<ActorRef>
 cactor_platform.edge :: EdgeRouter.public func streamFor(sessionId: String): DurableStream
-cactor_platform.edge :: EdgeRouter.public init(system: CActorSystem, store: DurableStateStore, resolver: EdgeActorResolver, secret: String, messages!: EdgeMessageFactory = StringEdgeMessages(), replies!: EdgeReplyEncoder = StringEdgeReplies(), streamTtlSeconds!: Int64 = 0, auth!: Option<AuthGate>= None)
+cactor_platform.edge :: EdgeRouter.public init(system: CActorSystem, store: DurableStateStore, resolver: EdgeActorResolver, secret: String, messages!: EdgeMessageFactory = StringEdgeMessages(), replies!: EdgeReplyEncoder = StringEdgeReplies(), streamTtlSeconds!: Int64 = 0, auth!: Option<AuthGate>= None, rateLimiter!: Option<RateLimiter>= None, tokenClockSkewToleranceMillis!: Int64 = 0)
 cactor_platform.edge :: EdgeSse.public static func encode(records: Array<StreamRecord>): String
 cactor_platform.edge :: EdgeSse.public static func keepAlive(): String
 cactor_platform.edge :: EdgeSse.public static func shouldRecycle(connectedAt: MonoTime, now!: MonoTime = MonoTime.now()): Bool
@@ -329,6 +343,20 @@ cactor_platform.lifecycle :: public class ClusterSleepRegistry
 cactor_platform.lifecycle :: public class SleepRegistry
 cactor_platform.lifecycle :: public class SleepableHandle
 cactor_platform.lifecycle :: public enum SleepPolicy
+cactor_platform.limit :: RateLimitDecision.public init(allowed: Bool, retryAfterMillis: Int64)
+cactor_platform.limit :: RateLimitDecision.public let allowed: Bool
+cactor_platform.limit :: RateLimitDecision.public let retryAfterMillis: Int64
+cactor_platform.limit :: RateLimitPolicy.public init(limit: Int64, windowMillis: Int64, maxKeys!: Int64 = 10000)
+cactor_platform.limit :: RateLimitPolicy.public let limit: Int64
+cactor_platform.limit :: RateLimitPolicy.public let maxKeys: Int64
+cactor_platform.limit :: RateLimitPolicy.public let windowMillis: Int64
+cactor_platform.limit :: RateLimiter.public func policyValue(): RateLimitPolicy
+cactor_platform.limit :: RateLimiter.public func trackedKeys(): Int64
+cactor_platform.limit :: RateLimiter.public func tryAcquire(key: String): RateLimitDecision
+cactor_platform.limit :: RateLimiter.public init(policy: RateLimitPolicy, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
+cactor_platform.limit :: public class RateLimiter
+cactor_platform.limit :: public struct RateLimitDecision
+cactor_platform.limit :: public struct RateLimitPolicy
 cactor_platform.matchmaker :: LobbyInfo.public func isFull(): Bool
 cactor_platform.matchmaker :: LobbyInfo.public func playerCount(): Int64
 cactor_platform.matchmaker :: LobbyInfo.public init(id: String, mode: String, attrs: HashMap<String, String>, capacity: Int64, players: Array<LobbyPlayer>, ready: Bool, closed: Bool, createdAtMillis: Int64)
@@ -386,15 +414,16 @@ cactor_platform.mcp :: McpCallContext.public func expired(): Bool
 cactor_platform.mcp :: McpCallContext.public func remaining(): Duration
 cactor_platform.mcp :: McpCallContext.public init(toolName: String, timeout: Duration)
 cactor_platform.mcp :: McpCallContext.public prop toolName: String
-cactor_platform.mcp :: McpHttpResponse.public init(status: UInt16, body: String)
+cactor_platform.mcp :: McpHttpResponse.public init(status: UInt16, body: String, retryAfterMillis!: Int64 = 0)
 cactor_platform.mcp :: McpHttpResponse.public let body: String
+cactor_platform.mcp :: McpHttpResponse.public let retryAfterMillis: Int64
 cactor_platform.mcp :: McpHttpResponse.public let status: UInt16
 cactor_platform.mcp :: McpServer.public func handle(path: String, body: String): McpHttpResponse
-cactor_platform.mcp :: McpServer.public func handleRequest(path: String, body: String, authorization!: Option<String>= None): McpHttpResponse
+cactor_platform.mcp :: McpServer.public func handleRequest(path: String, body: String, authorization!: Option<String>= None, callerId!: Option<String>= None): McpHttpResponse
 cactor_platform.mcp :: McpServer.public func mount(path: String, provider: McpToolProvider): McpServer
 cactor_platform.mcp :: McpServer.public func requiresAuth(): Bool
 cactor_platform.mcp :: McpServer.public func start(address!: String = "", port!: UInt16 = 0, allowUnauthenticatedNonLoopback!: Bool = false): RunningMcpServer
-cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate>= None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES)
+cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate>= None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter>= None)
 cactor_platform.mcp :: McpToolBusinessException.public init(detail: String)
 cactor_platform.mcp :: McpToolBusinessException.public let detail: String
 cactor_platform.mcp :: McpToolProvider.func call(name: String, argsJson: String, ctx: McpCallContext): TypedPromise<String>
@@ -423,8 +452,14 @@ cactor_platform.party :: PartyAdminOutcome.public init(ok: Bool, reason: String,
 cactor_platform.party :: PartyAdminOutcome.public let hostId: String
 cactor_platform.party :: PartyAdminOutcome.public let ok: Bool
 cactor_platform.party :: PartyAdminOutcome.public let reason: String
+cactor_platform.party :: PartyDisconnectedMember.public init(id: String, role: String, path: String, reason: String)
+cactor_platform.party :: PartyDisconnectedMember.public let id: String
+cactor_platform.party :: PartyDisconnectedMember.public let path: String
+cactor_platform.party :: PartyDisconnectedMember.public let reason: String
+cactor_platform.party :: PartyDisconnectedMember.public let role: String
 cactor_platform.party :: PartyHost.public func broadcast(text: String, exceptMemberId!: Option<String>= None): Int64
 cactor_platform.party :: PartyHost.public func createInvite(inviterId: String, subject: String, ttl: Duration): PartyInviteOutcome
+cactor_platform.party :: PartyHost.public func disconnectedMembers(): Array<PartyDisconnectedMember>
 cactor_platform.party :: PartyHost.public func hostId(): String
 cactor_platform.party :: PartyHost.public func isIdle(): Bool
 cactor_platform.party :: PartyHost.public func join(member: PartyMember): PartyJoinOutcome
@@ -441,9 +476,11 @@ cactor_platform.party :: PartyHost.public func selfProfile(memberId: String): Op
 cactor_platform.party :: PartyHost.public func selfSummary(memberId: String): PartySelfSummary
 cactor_platform.party :: PartyHost.public func setIdle(): PartyAdminOutcome
 cactor_platform.party :: PartyHost.public func setPublicity(value: Bool): Bool
+cactor_platform.party :: PartyHost.public func snapshot(): PartySnapshot
 cactor_platform.party :: PartyHost.public func stop(): Unit
 cactor_platform.party :: PartyHost.public func summary(): PartySummary
 cactor_platform.party :: PartyHost.public func transferOwnership(targetId: String): PartyAdminOutcome
+cactor_platform.party :: PartyHost.public static func resume(system: CActorSystem, name: String, snapshot: PartySnapshot, resolver: PartyMemberResolver, maxMembers!: Int64 = 16, secret!: String = "", timeout!: Duration = Duration.second * 5): PartyHost
 cactor_platform.party :: PartyHost.public static func start(system: CActorSystem, name: String, maxMembers!: Int64 = 16, secret!: String = "", timeout!: Duration = Duration.second * 5): PartyHost
 cactor_platform.party :: PartyInvite.public init(id: String, token: String, partyPath: String, expiresAtMillis: Int64)
 cactor_platform.party :: PartyInvite.public let expiresAtMillis: Int64
@@ -460,12 +497,19 @@ cactor_platform.party :: PartyJoinOutcome.public let reason: String
 cactor_platform.party :: PartyMatchmaker.public static func findLobbyForParty(mm: Matchmaker, party: PartyHost, ticket: MatchTicket, ttl!: Duration = Duration.second * 5): TypedPromise<MatchResult>
 cactor_platform.party :: PartyMatchmaker.public static func joinLobbyForParty(registry: LobbyRegistry, party: PartyHost, lobbyId: String): LobbyOutcome
 cactor_platform.party :: PartyMatchmaker.public static func requestPlayer(mm: Matchmaker, party: PartyHost, ticket: MatchTicket, ttl!: Duration = Duration.second * 5): TypedPromise<MatchResult>
+cactor_platform.party :: PartyMember.public func pathString(): String
 cactor_platform.party :: PartyMember.public init(id: String, role: String, ref: ActorRef, joinedAtMillis: Int64)
 cactor_platform.party :: PartyMember.public let id: String
 cactor_platform.party :: PartyMember.public let joinedAtMillis: Int64
 cactor_platform.party :: PartyMember.public let ref: ActorRef
 cactor_platform.party :: PartyMember.public let role: String
 cactor_platform.party :: PartyMember.public static func create(id: String, role: String, ref: ActorRef): PartyMember
+cactor_platform.party :: PartyMemberResolver.func resolve(path: String): Option<ActorRef>
+cactor_platform.party :: PartyMemberSnapshot.public init(id: String, role: String, path: String, joinedAtMillis: Int64)
+cactor_platform.party :: PartyMemberSnapshot.public let id: String
+cactor_platform.party :: PartyMemberSnapshot.public let joinedAtMillis: Int64
+cactor_platform.party :: PartyMemberSnapshot.public let path: String
+cactor_platform.party :: PartyMemberSnapshot.public let role: String
 cactor_platform.party :: PartyProfile.public init(path: String, hostId: String, isPublic: Bool, memberCount: Int64, idle: Bool, createdAtMillis: Int64)
 cactor_platform.party :: PartyProfile.public let createdAtMillis: Int64
 cactor_platform.party :: PartyProfile.public let hostId: String
@@ -481,6 +525,15 @@ cactor_platform.party :: PartySelfProfile.public let role: String
 cactor_platform.party :: PartySelfSummary.public init(summary: PartySummary, self: Option<PartySelfProfile>)
 cactor_platform.party :: PartySelfSummary.public let self: Option<PartySelfProfile>
 cactor_platform.party :: PartySelfSummary.public let summary: PartySummary
+cactor_platform.party :: PartySnapshot.public func toJson(): String
+cactor_platform.party :: PartySnapshot.public init(members: Array<PartyMemberSnapshot>, hostId: String, isPublic: Bool, idle: Bool, idleSinceMillis: Int64, createdAtMillis: Int64)
+cactor_platform.party :: PartySnapshot.public let createdAtMillis: Int64
+cactor_platform.party :: PartySnapshot.public let hostId: String
+cactor_platform.party :: PartySnapshot.public let idle: Bool
+cactor_platform.party :: PartySnapshot.public let idleSinceMillis: Int64
+cactor_platform.party :: PartySnapshot.public let isPublic: Bool
+cactor_platform.party :: PartySnapshot.public let members: Array<PartyMemberSnapshot>
+cactor_platform.party :: PartySnapshot.public static func fromJson(text: String): Option<PartySnapshot>
 cactor_platform.party :: PartySummary.public func memberCount(): Int64
 cactor_platform.party :: PartySummary.public init(memberIds: Array<String>, hostId: String, isPublic: Bool, inviteCount: Int64, idle!: Bool = false, idleSinceMillis!: Int64 = 0)
 cactor_platform.party :: PartySummary.public let hostId: String
@@ -489,14 +542,18 @@ cactor_platform.party :: PartySummary.public let idleSinceMillis: Int64
 cactor_platform.party :: PartySummary.public let inviteCount: Int64
 cactor_platform.party :: PartySummary.public let isPublic: Bool
 cactor_platform.party :: PartySummary.public let memberIds: Array<String>
+cactor_platform.party :: public class PartyDisconnectedMember
 cactor_platform.party :: public class PartyHost
 cactor_platform.party :: public class PartyInvite
 cactor_platform.party :: public class PartyMatchmaker
 cactor_platform.party :: public class PartyMember
+cactor_platform.party :: public class PartyMemberSnapshot
 cactor_platform.party :: public class PartyProfile
 cactor_platform.party :: public class PartySelfProfile
 cactor_platform.party :: public class PartySelfSummary
+cactor_platform.party :: public class PartySnapshot
 cactor_platform.party :: public class PartySummary
+cactor_platform.party :: public interface PartyMemberResolver
 cactor_platform.party :: public struct PartyAdminOutcome
 cactor_platform.party :: public struct PartyInviteOutcome
 cactor_platform.party :: public struct PartyJoinOutcome
@@ -513,6 +570,10 @@ cactor_platform.protocol :: ProtocolCapabilities.public let protocolVersion: Int
 cactor_platform.protocol :: ProtocolCapabilities.public let rawCapabilities: UInt64
 cactor_platform.protocol :: ProtocolCapabilities.public let shortTypeIds: Bool
 cactor_platform.protocol :: public struct ProtocolCapabilities <: ToString
+cactor_platform.session :: ScopeDeleteIncompleteException.public init(total: Int64, deleted: Int64, failed: Array<String>)
+cactor_platform.session :: ScopeDeleteIncompleteException.public let deleted: Int64
+cactor_platform.session :: ScopeDeleteIncompleteException.public let failed: Array<String>
+cactor_platform.session :: ScopeDeleteIncompleteException.public let total: Int64
 cactor_platform.session :: ScopedEventStore.public func append(persistenceId: String, events: Array<Event>, expectedSeq: Int64): Int64
 cactor_platform.session :: ScopedEventStore.public func close(): Unit
 cactor_platform.session :: ScopedEventStore.public func deleteEvents(actorId: String): Unit
@@ -540,5 +601,6 @@ cactor_platform.session :: SessionRegistry.public func typeName(): String
 cactor_platform.session :: SessionRegistry.public init(sharding: ClusterSharding)
 cactor_platform.session :: SessionRegistry.public init(sharding: ClusterSharding, sleeper: ClusterSleepRegistry)
 cactor_platform.session :: SessionRegistry.public init(sleeper: ClusterSleepRegistry, typeName!: String = "")
+cactor_platform.session :: public class ScopeDeleteIncompleteException <: Exception
 cactor_platform.session :: public class ScopedEventStore <: EventStore
 cactor_platform.session :: public class SessionRegistry

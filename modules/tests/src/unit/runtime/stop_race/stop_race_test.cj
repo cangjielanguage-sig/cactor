@@ -16,8 +16,9 @@ import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import cactor.api.{CActorSystem, CActorSystemFactory}
-import cactor_core.actor.{Actor, ActorContext, ActorRef}
+import cactor_core.actor.{Actor, ActorContext, ActorRef, PropsFactory}
 import cactor_core.message.{Message, MessageResult, StringMessage}
+import cactor_runtime.DispatcherDiagnostics
 import cactor_testkit.{awaitCondition}
 
 class Counter <: Actor {
@@ -198,5 +199,154 @@ public class StopRaceTestSuite {
         @Assert(waitUntil({ => processed.load() >= total }, Duration.second * 10), true)
         @Assert(processed.load(), total)
         system.terminate()
+    }
+
+    /**
+     * G2-7：注入抢占点后**确定性**暴露停止排空竞态（G0-4 的回归锚点）。
+     *
+     * 注入点：mboxAdd 持邮箱锁、读到 TERM_BIT=0 之后（DispatcherDiagnostics.setStopRaceHook）。
+     * 编排：
+     *   1) 让 Cell 线程忙在 receive 里，使先投递的 SysTerminate 排在它后面、TERM 尚未置位；
+     *   2) 发送方进入 mboxAdd、读到 TERM=0 后在钩子里暂停（仍持锁）；
+     *   3) 放行 receive → Cell 处理 SysTerminate → finishTerminate：postStop → 置 TERM →
+     *      mboxClose（修复后加锁作屏障，会被发送方持锁挡住）→ 排空；
+     *   4) 钩子看到 postStop 已执行后再多停 30ms，保证"mboxClose 为空"的旧实现已把邮箱排空，然后放行。
+     * 修复后：mboxClose 屏障使排空发生在发送方入队之后 → 消息计死信；旧实现（mboxClose 空函数）：
+     * 排空先于入队 → 消息既非处理也非死信。临时把 mboxClose() 改回空函数，本用例必须变红。
+     */
+    @TestCase
+    public func testStopDrainInjectionDeterministic(): Unit {
+        let system = CActorSystemFactory.create("stop-race-inject")
+        let busy = AtomicBool(false)
+        let releaseBusy = AtomicBool(false)
+        let stopped = AtomicBool(false)
+        let processed = AtomicInt64(0)
+        let ref = system.actorOf({ => GateActor(busy, releaseBusy, stopped, processed) }, "gate")
+        // 1) 占住 Cell 线程：停止请求的 SysTerminate 会排在 receive 之后
+        ref.tell(StringMessage("hold"))
+        @Expect(awaitCondition(Duration.second * 5, { => busy.load() }), true)
+        // 2) 先把停止请求投递到系统队列（Cell 忙于 receive，暂不处理，TERM 尚未置位）
+        let stopper = spawn { system.stop(ref) }
+        stopper.get()
+        let pBefore = processed.load()
+        let dlBefore = system.deadLetterCount()
+        // 3) 发送方在 mboxAdd 持锁、读到 TERM=0 后由钩子暂停
+        let armed = AtomicBool(true)
+        let entered = AtomicBool(false)
+        DispatcherDiagnostics.setStopRaceHook(Some({ =>
+            if (busy.load() && armed.compareAndSwap(true, false)) {
+                entered.store(true)
+                // 等停止方跑到 finishTerminate 的 postStop（stopped 置位 → 即将置 TERM / 排空），
+                // 再多停 30ms 保证"mboxClose 为空"的旧实现已把邮箱排空
+                let _ = awaitCondition(Duration.second * 2, { => stopped.load() })
+                sleep(Duration.millisecond * 30)
+            }
+        }))
+        let sender = spawn { ref.tell(StringMessage("during-stop")) }
+        @Expect(awaitCondition(Duration.second * 5, { => entered.load() }), true)
+        // 4) 放行 receive → Cell 处理排队的 SysTerminate
+        releaseBusy.store(true)
+        sender.get()
+        @Expect(awaitCondition(Duration.second * 5, { => stopped.load() }), true)
+        // 5) 不变量：这条消息要么被处理、要么计死信，绝不能丢
+        @Expect(awaitCondition(Duration.second * 5,
+            { => processed.load() - pBefore + system.deadLetterCount() - dlBefore >= 1 }), true)
+        @Assert(processed.load() - pBefore + system.deadLetterCount() - dlBefore, 1)
+        DispatcherDiagnostics.setStopRaceHook(None)
+        system.terminate()
+    }
+
+    /**
+     * G2-7 附带：优先级邮箱的 close 与并发 add 加压。
+     * 与默认邮箱同一不变量：并发发送 + 停止后，处理数 + 死信数 == 发送数，不能有滞留。
+     */
+    @TestCase
+    public func testPriorityMailboxCloseAddStress(): Unit {
+        let system = CActorSystemFactory.create("priority-close-add")
+        let rounds: Int64 = 60
+        let senderCount: Int64 = 4
+        let perSender: Int64 = 200
+        var badRounds: Int64 = 0
+        var lostTotal: Int64 = 0
+        for (round in 0..rounds) {
+            let processed = AtomicInt64(0)
+            let stopped = AtomicBool(false)
+            let dlBefore = system.deadLetterCount()
+            let props = PropsFactory.create<Actor>({ => Counter(processed, stopped) })
+                .withMailbox("priority")
+            let ref = system.actorOf(props, "p${round}")
+            let go = AtomicBool(false)
+            let senders = ArrayList<Future<Unit>>()
+            for (_ in 0..senderCount) {
+                senders.add(spawn {
+                    while (!go.load()) {}
+                    for (i in 0..perSender) {
+                        ref.tell(StringMessage("x"))
+                        if (i % 4 == 0) {
+                            sleep(Duration.Zero)
+                        }
+                    }
+                })
+            }
+            let stopper = spawn {
+                while (!go.load()) {}
+                sleep(Duration.Zero)
+                system.stop(ref)
+            }
+            go.store(true)
+            for (f in senders) {
+                f.get()
+            }
+            stopper.get()
+            let sent = senderCount * perSender
+            waitUntil({ => stopped.load() }, Duration.second * 5)
+            waitUntil({ => processed.load() + system.deadLetterCount() - dlBefore >= sent }, Duration.millisecond * 500)
+            let got = processed.load() + system.deadLetterCount() - dlBefore
+            if (got != sent) {
+                badRounds++
+                lostTotal += sent - got
+            }
+        }
+        if (badRounds > 0) {
+            println("[priority-close-add] 失配轮数 ${badRounds}/${rounds}，丢失消息 ${lostTotal}")
+        }
+        @Assert(badRounds, 0)
+        system.terminate()
+    }
+}
+
+/**
+ * 占住自己调度线程的 Actor：收到消息后置 busy，直到 releaseBusy 才返回；
+ * postStop 置 stopped，供注入用例编排"postStop 已执行、TERM/排空即将发生"。
+ */
+class GateActor <: Actor {
+    let busy: AtomicBool
+    let releaseBusy: AtomicBool
+    let stopped: AtomicBool
+    let processed: AtomicInt64
+
+    init(busy: AtomicBool, releaseBusy: AtomicBool, stopped: AtomicBool, processed: AtomicInt64) {
+        this.busy = busy
+        this.releaseBusy = releaseBusy
+        this.stopped = stopped
+        this.processed = processed
+    }
+
+    public prop name: String { get() { "gate" } }
+    public prop description: String { get() { "holds its scheduler thread" } }
+
+    public func receive(message: Message, context: ActorContext): MessageResult {
+        match (message) {
+            case _: StringMessage =>
+                processed.fetchAdd(1)
+                busy.store(true)
+                let _ = awaitCondition(Duration.second * 10, { => releaseBusy.load() })
+                MessageResult.Handled
+            case _ => MessageResult.Handled
+        }
+    }
+
+    public func postStop(): Unit {
+        stopped.store(true)
     }
 }

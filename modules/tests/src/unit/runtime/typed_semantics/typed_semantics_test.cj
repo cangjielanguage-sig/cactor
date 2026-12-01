@@ -648,8 +648,9 @@ public class TypedSemanticsTest {
         let dropped = kit.system.deadLetterCount()
         gate.store(true)
         @Expect(dropped >= 40, true)
-        // 有界邮箱容量 5 + 1 条在途：最多处理 6 条（条件等待处理完，再确认没有第 7 条）
-        @Expect(awaitCondition(Duration.second * 5, { => col.size() >= 6 }), true)
+        // 被接纳数 = 已发送 50 - 已丢弃；等这些消息全部处理完，再断言不超过 6（容量 5 + 1 条在途）
+        let accepted = 50 - dropped
+        @Expect(awaitCondition(Duration.second * 5, { => col.size() >= accepted }), true)
         @Expect(col.size() <= 6, true)
         kit.shutdown()
     }

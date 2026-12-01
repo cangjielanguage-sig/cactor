@@ -11,6 +11,7 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_persistence.{MemoryDurableStateStore}
 import cactor_platform.durable.*
+import cactor_testkit.{awaitCondition}
 
 @Test
 public class DurableStreamProducerTest {
@@ -41,8 +42,8 @@ public class DurableStreamProducerTest {
         s.append("x", producerId: "p1")
         @Expect(s.producers().size, 1)
 
-        sleep(Duration.millisecond * 400)
-        @Expect(s.producers().size, 0)
+        // 300ms TTL：轮询到 producer 状态被清理即可，不固定睡 400ms
+        @Expect(awaitCondition(Duration.second * 5, { => s.producers().size == 0 }), true)
         @Expect(s.producerState("p1").isNone(), true)
 
         // 再次写入即重新登记，offset 继续单调

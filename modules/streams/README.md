@@ -9,7 +9,7 @@
 
 ```toml
 [dependencies]
-cactor_streams = "1.2.1"
+cactor_streams = "1.3.0"
 ```
 
 ## 包

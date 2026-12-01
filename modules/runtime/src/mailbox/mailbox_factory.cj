@@ -19,6 +19,8 @@ let log_mailbox_factory: Logger = Logging.logger("cactor_runtime.mailbox.mailbox
  * 邮箱接口
  * 负责存储和管理Actor的消息队列
  */
+// 注：Mailbox 接口仍被 runtime 内部的第二套实现（simple_actor_system / high_performance_actor）
+// 作为类型使用，故此处不标注 @Deprecated（否则库内会产生弃用警告）；其余邮箱实现类型已标记弃用。
 public interface Mailbox {
     /**
      * 将消息入队
@@ -54,6 +56,7 @@ public interface Mailbox {
 /**
  * 邮箱类型枚举
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public enum MailboxType {
     Unbounded       // 无界邮箱
     | Bounded       // 有界邮箱
@@ -68,6 +71,7 @@ public enum MailboxType {
 /**
  * 邮箱配置
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public struct MailboxConfig {
     public let mailboxType: MailboxType
     public let capacity: Int32
@@ -123,6 +127,7 @@ public struct MailboxConfig {
 /**
  * 邮箱工厂统计信息
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public struct MailboxFactoryStats {
     public let totalMailboxes: Int64
     public let activeMailboxes: Int64
@@ -144,6 +149,7 @@ public struct MailboxFactoryStats {
  * 3. 提供邮箱统计和监控
  * 4. 支持动态邮箱类型选择
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，真实邮箱由 core 的 ActorCellDispatcher 承担；2.0.0 移除", since: "1.3.0"]
 public class MailboxFactory {
     private let defaultConfig: MailboxConfig
     private let createdMailboxes: AtomicInt64
@@ -359,6 +365,7 @@ public class MailboxFactory {
 /**
  * 简单的邮箱实现
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public class SimpleMailbox <: Mailbox {
     private let messages: ArrayList<Envelope>
     private let capacity: Int64

@@ -102,6 +102,7 @@ cactor_foundation.config :: ConfigValue.public let lastModified: Int64
 cactor_foundation.config :: ConfigValue.public let stringValue: String
 cactor_foundation.config :: ConfigValue.public let valueType: ConfigValueType
 cactor_foundation.config :: ConfigValue.public static func createBool(value: Bool): ConfigValue
+cactor_foundation.config :: ConfigValue.public static func createDouble(value: Float64): ConfigValue
 cactor_foundation.config :: ConfigValue.public static func createInt(value: Int32): ConfigValue
 cactor_foundation.config :: ConfigValue.public static func createString(value: String): ConfigValue
 cactor_foundation.config :: ConfigValueType.| ArrayType
@@ -413,101 +414,10 @@ cactor_foundation.logging :: public class StderrSink <: LogSink
 cactor_foundation.logging :: public enum LogLevel
 cactor_foundation.logging :: public interface LogSink
 cactor_foundation.logging :: public struct LogRecord
-cactor_foundation.memory :: ByteArrayPool.public func acquire(): Array<UInt8>
-cactor_foundation.memory :: ByteArrayPool.public func clear(): Unit
-cactor_foundation.memory :: ByteArrayPool.public func getStatistics(): PoolStatistics
-cactor_foundation.memory :: ByteArrayPool.public func release(obj: Array<UInt8>): Unit
-cactor_foundation.memory :: ByteArrayPool.public func size(): Int64
-cactor_foundation.memory :: ByteArrayPool.public init(maxSize: Int64)
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public func acquire(): T
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public func clear(): Unit
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public func getStatistics(): PoolStatistics
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public func release(obj: T): Unit
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public func size(): Int64
-cactor_foundation.memory :: CangjieFriendlyObjectPool.public init(factory: ()->T, resetFunction: (T)->Unit, maxSize: Int64)
-cactor_foundation.memory :: GcStats.public func getAvgGcTime(): Float64
-cactor_foundation.memory :: GcStats.public func getCollectionRate(): Float64
-cactor_foundation.memory :: GcStats.public init(collectedThisCycle: Int64, scannedThisCycle: Int64, gcTimeThisCycle: Int64, totalCollected: Int64, totalScanned: Int64, totalGcCycles: Int64)
-cactor_foundation.memory :: GcStats.public let collectedThisCycle: Int64
-cactor_foundation.memory :: GcStats.public let gcTimeThisCycle: Int64
-cactor_foundation.memory :: GcStats.public let scannedThisCycle: Int64
-cactor_foundation.memory :: GcStats.public let totalCollected: Int64
-cactor_foundation.memory :: GcStats.public let totalGcCycles: Int64
-cactor_foundation.memory :: GcStats.public let totalScanned: Int64
-cactor_foundation.memory :: GlobalMemoryPool.public func allocate(size: UInt64): Option<MemoryBlock>
-cactor_foundation.memory :: GlobalMemoryPool.public func deallocate(block: MemoryBlock): Unit
-cactor_foundation.memory :: GlobalMemoryPool.public func getStats(): MemoryPoolStats
-cactor_foundation.memory :: GlobalMemoryPool.public func getTotalAllocated(): UInt64
-cactor_foundation.memory :: GlobalMemoryPool.public func getTotalUsed(): UInt64
-cactor_foundation.memory :: GlobalMemoryPool.public func getUtilization(): Float64
-cactor_foundation.memory :: GlobalMemoryPool.public func reset(): Unit
-cactor_foundation.memory :: GlobalMemoryPool.public init()
-cactor_foundation.memory :: GlobalSmartGC.public static func getInstance(): SmartGarbageCollector
-cactor_foundation.memory :: GlobalSmartGC.public static func shutdown(): Unit
-cactor_foundation.memory :: LocalMemoryPool.public func deallocate(block: MemoryBlock): Unit
-cactor_foundation.memory :: LocalMemoryPool.public func getTotalAllocated(): UInt64
-cactor_foundation.memory :: LocalMemoryPool.public func getTotalUsed(): UInt64
-cactor_foundation.memory :: LocalMemoryPool.public func reset(): Unit
-cactor_foundation.memory :: LocalMemoryPool.public func tryAllocate(size: UInt64): Option<MemoryBlock>
-cactor_foundation.memory :: LocalMemoryPool.public init(numaNode: Int32)
-cactor_foundation.memory :: LocalMemoryPool.public init(numaNode: Int32, chunkSize: UInt64)
-cactor_foundation.memory :: MemoryBlock.public init(size: UInt64, numaNode: Int32)
-cactor_foundation.memory :: MemoryBlock.public let allocatedTime: Int64
-cactor_foundation.memory :: MemoryBlock.public let numaNode: Int32
-cactor_foundation.memory :: MemoryBlock.public let size: UInt64
-cactor_foundation.memory :: MemoryPool.func allocate(size: UInt64): Option<MemoryBlock>
-cactor_foundation.memory :: MemoryPool.func deallocate(block: MemoryBlock): Unit
-cactor_foundation.memory :: MemoryPool.func getStats(): MemoryPoolStats
-cactor_foundation.memory :: MemoryPool.func getTotalAllocated(): UInt64
-cactor_foundation.memory :: MemoryPool.func getTotalUsed(): UInt64
-cactor_foundation.memory :: MemoryPool.func getUtilization(): Float64
-cactor_foundation.memory :: MemoryPool.func reset(): Unit
-cactor_foundation.memory :: MemoryPoolFactory.public static func createHighThroughputPool(): MemoryPool
-cactor_foundation.memory :: MemoryPoolFactory.public static func createLowLatencyPool(): MemoryPool
-cactor_foundation.memory :: MemoryPoolFactory.public static func createPool(maxSize: UInt64): MemoryPool
-cactor_foundation.memory :: MemoryPoolStats.public func getDeallocations(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getGlobalAllocations(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getGlobalBytes(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getLocalAllocations(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getLocalBytes(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getNumaEfficiency(): Float64
-cactor_foundation.memory :: MemoryPoolStats.public func getRemoteAllocations(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getRemoteBytes(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func getTotalAllocations(): Int64
-cactor_foundation.memory :: MemoryPoolStats.public func recordDeallocation(size: UInt64): Unit
-cactor_foundation.memory :: MemoryPoolStats.public func recordGlobalAllocation(size: UInt64): Unit
-cactor_foundation.memory :: MemoryPoolStats.public func recordLocalAllocation(size: UInt64): Unit
-cactor_foundation.memory :: MemoryPoolStats.public func recordRemoteAllocation(size: UInt64): Unit
-cactor_foundation.memory :: MemoryPoolStats.public func reset(): Unit
-cactor_foundation.memory :: MemoryPoolStats.public init()
-cactor_foundation.memory :: NumaAwareMemoryPool.public func allocate(size: UInt64): Option<MemoryBlock>
-cactor_foundation.memory :: NumaAwareMemoryPool.public func deallocate(block: MemoryBlock): Unit
-cactor_foundation.memory :: NumaAwareMemoryPool.public func getStats(): MemoryPoolStats
-cactor_foundation.memory :: NumaAwareMemoryPool.public func getTotalAllocated(): UInt64
-cactor_foundation.memory :: NumaAwareMemoryPool.public func getTotalUsed(): UInt64
-cactor_foundation.memory :: NumaAwareMemoryPool.public func getUtilization(): Float64
-cactor_foundation.memory :: NumaAwareMemoryPool.public func reset(): Unit
-cactor_foundation.memory :: NumaAwareMemoryPool.public init()
-cactor_foundation.memory :: NumaAwareMemoryPool.public init(nodeCount: Int32, poolSize: UInt64)
-cactor_foundation.memory :: NumaAwareMemoryPool.public init(poolSize: UInt64)
 cactor_foundation.memory :: ObjectPool.func acquire(): T
 cactor_foundation.memory :: ObjectPool.func clear(): Unit
 cactor_foundation.memory :: ObjectPool.func release(obj: T): Unit
 cactor_foundation.memory :: ObjectPool.func size(): Int64
-cactor_foundation.memory :: PoolManager.public func getAllStatistics(): Array<PoolStatistics>
-cactor_foundation.memory :: PoolManager.public func getPool<T>(name: String): Option<ObjectPool<T>>
-cactor_foundation.memory :: PoolManager.public func registerPool<T>(name: String, pool: ObjectPool<T>): Unit
-cactor_foundation.memory :: PoolManager.public init()
-cactor_foundation.memory :: PoolStatistics.public func getUtilization(): Float64
-cactor_foundation.memory :: PoolStatistics.public init(currentSize: Int64, maxSize: Int64, totalAcquired: Int64, totalReleased: Int64, hitRate: Float64)
-cactor_foundation.memory :: PoolStatistics.public let currentSize: Int64
-cactor_foundation.memory :: PoolStatistics.public let hitRate: Float64
-cactor_foundation.memory :: PoolStatistics.public let maxSize: Int64
-cactor_foundation.memory :: PoolStatistics.public let totalAcquired: Int64
-cactor_foundation.memory :: PoolStatistics.public let totalReleased: Int64
-cactor_foundation.memory :: PoolTier.| Large
-cactor_foundation.memory :: PoolTier.| Medium
-cactor_foundation.memory :: PoolTier.| Small
 cactor_foundation.memory :: SharedMemoryBuffer.public func clear(): Unit
 cactor_foundation.memory :: SharedMemoryBuffer.public func copyFrom(source: Array<UInt8>, offset: UInt64): Bool
 cactor_foundation.memory :: SharedMemoryBuffer.public func copyTo(dest: Array<UInt8>, offset: UInt64, length: UInt64): Bool
@@ -520,60 +430,8 @@ cactor_foundation.memory :: SharedMemoryBuffer.public func retain(): Unit
 cactor_foundation.memory :: SharedMemoryBuffer.public func slice(offset: UInt64, length: UInt64): Array<UInt8>
 cactor_foundation.memory :: SharedMemoryBuffer.public init(data: Array<UInt8>)
 cactor_foundation.memory :: SharedMemoryBuffer.public init(size: UInt64)
-cactor_foundation.memory :: SmartGarbageCollector.public func collectGarbage(): GcStats
-cactor_foundation.memory :: SmartGarbageCollector.public func getStats(): GcStats
-cactor_foundation.memory :: SmartGarbageCollector.public func registerForCollection(obj: SmartObject): Unit
-cactor_foundation.memory :: SmartGarbageCollector.public func start(): Unit
-cactor_foundation.memory :: SmartGarbageCollector.public func stop(): Unit
-cactor_foundation.memory :: SmartGarbageCollector.public init(gcInterval: Int64)
-cactor_foundation.memory :: SmartObject.func addRef(): Unit
-cactor_foundation.memory :: SmartObject.func cleanup(): Unit
-cactor_foundation.memory :: SmartObject.func getRefCount(): Int32
-cactor_foundation.memory :: SmartObject.func release(): Unit
-cactor_foundation.memory :: SmartPtr.public func get(): Option<T>
-cactor_foundation.memory :: SmartPtr.public func getRefCount(): Int32
-cactor_foundation.memory :: SmartPtr.public func isValid(): Bool
-cactor_foundation.memory :: SmartPtr.public func release(): Unit
-cactor_foundation.memory :: SmartPtr.public init(obj: T, gc: SmartGarbageCollector)
-cactor_foundation.memory :: SmartPtr.public init(other: SmartPtr<T>)
-cactor_foundation.memory :: SmartRefCount.public func addRef(): Unit
-cactor_foundation.memory :: SmartRefCount.public func getRefCount(): Int32
-cactor_foundation.memory :: SmartRefCount.public func isAlive(): Bool
-cactor_foundation.memory :: SmartRefCount.public func release(): Bool
-cactor_foundation.memory :: SmartRefCount.public init()
-cactor_foundation.memory :: StringPool.public func acquire(): String
-cactor_foundation.memory :: StringPool.public func clear(): Unit
-cactor_foundation.memory :: StringPool.public func getStatistics(): PoolStatistics
-cactor_foundation.memory :: StringPool.public func release(obj: String): Unit
-cactor_foundation.memory :: StringPool.public func size(): Int64
-cactor_foundation.memory :: StringPool.public init(maxSize: Int64)
-cactor_foundation.memory :: TieredObjectPool.public func acquire(): T
-cactor_foundation.memory :: TieredObjectPool.public func clear(): Unit
-cactor_foundation.memory :: TieredObjectPool.public func release(obj: T): Unit
-cactor_foundation.memory :: TieredObjectPool.public func size(): Int64
-cactor_foundation.memory :: TieredObjectPool.public init(smallPoolSize: Int64, mediumPoolSize: Int64, largePoolSize: Int64, factory: ()->T, resetFunction: (T)->Unit, sizeClassifier: (T)->PoolTier)
-cactor_foundation.memory :: public class ByteArrayPool <: ObjectPool<Array<UInt8>>
-cactor_foundation.memory :: public class CangjieFriendlyObjectPool<T> <: ObjectPool<T>
-cactor_foundation.memory :: public class GlobalMemoryPool <: MemoryPool
-cactor_foundation.memory :: public class GlobalSmartGC
-cactor_foundation.memory :: public class LocalMemoryPool
-cactor_foundation.memory :: public class MemoryPoolStats
-cactor_foundation.memory :: public class NumaAwareMemoryPool <: MemoryPool
-cactor_foundation.memory :: public class PoolManager
 cactor_foundation.memory :: public class SharedMemoryBuffer
-cactor_foundation.memory :: public class SmartGarbageCollector
-cactor_foundation.memory :: public class SmartPtr<T>
-cactor_foundation.memory :: public class SmartRefCount
-cactor_foundation.memory :: public class StringPool <: ObjectPool<String>
-cactor_foundation.memory :: public class TieredObjectPool<T> <: ObjectPool<T>
-cactor_foundation.memory :: public enum PoolTier
-cactor_foundation.memory :: public interface MemoryPool
 cactor_foundation.memory :: public interface ObjectPool<T>
-cactor_foundation.memory :: public interface SmartObject
-cactor_foundation.memory :: public struct GcStats
-cactor_foundation.memory :: public struct MemoryBlock
-cactor_foundation.memory :: public struct MemoryPoolFactory
-cactor_foundation.memory :: public struct PoolStatistics
 cactor_foundation.monitoring :: AlertCondition.| Equal
 cactor_foundation.monitoring :: AlertCondition.| GreaterThan
 cactor_foundation.monitoring :: AlertCondition.| LessThan

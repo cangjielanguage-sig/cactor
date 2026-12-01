@@ -15,6 +15,8 @@ import cactor_core.message.{Envelope}
  * 基于Foundation Queue的Actor邮箱
  * 使用Foundation层的高性能队列作为底层存储
  */
+// 注：FoundationMailbox 仍被 runtime 内部的第二套实现（simple_actor_system / high_performance_actor）
+// 实例化使用，故不标注 @Deprecated（否则库内会产生弃用警告）。
 public class FoundationMailbox <: Mailbox {
     private let queue: CActorQueue<Envelope>  // 使用别名
     private let mailboxCapacity: Int64
@@ -177,6 +179,7 @@ public class FoundationMailbox <: Mailbox {
 /**
  * 邮箱统计信息
  */
+// 注：Mailbox.getStats 的返回类型，被未弃用的 Mailbox/FoundationMailbox 引用，故不标注弃用。
 public class MailboxStats {
     private var enqueued: Int64
     private var dequeued: Int64
@@ -249,6 +252,7 @@ public class MailboxStats {
 /**
  * 邮箱性能指标
  */
+// 注：Mailbox.getPerformanceMetrics 的返回类型，被未弃用的 Mailbox/FoundationMailbox 引用，故不标注弃用。
 public struct MailboxPerformanceMetrics {
     public let mailboxStats: MailboxStats
     public let queueStats: Option<QueueStats>
@@ -296,6 +300,7 @@ public struct MailboxPerformanceMetrics {
  * Foundation邮箱工厂
  * 创建不同配置的Foundation邮箱
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public class FoundationMailboxFactory {
     /**
      * 创建高性能邮箱（使用LockFreeQueue）

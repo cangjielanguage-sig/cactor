@@ -112,13 +112,15 @@ public class DurableStreamTest {
         let s = reg.stream("ttl/room", ttlSeconds: 1)
         s.append("x")
         @Expect(s.read().records.size, 1)
-        sleep(Duration.millisecond * 1100)
-        var expired = false
-        try {
-            let _ = s.read()
-        } catch (e: DurableStreamExpiredException) {
-            expired = true
-        }
+        // TTL 1s：轮询到 read 抛过期异常即可，不固定睡 1100ms
+        let expired = awaitCondition(Duration.second * 10, { =>
+            try {
+                let _ = s.read()
+                false
+            } catch (_: DurableStreamExpiredException) {
+                true
+            }
+        })
         @Expect(expired, true)
         var writeExpired = false
         try {

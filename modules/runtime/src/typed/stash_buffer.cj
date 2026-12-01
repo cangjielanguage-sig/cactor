@@ -10,7 +10,12 @@ import cactor_core.typed.{TypedActorRef}
  * 简单的类型安全暂存缓冲区
  * - 按插入顺序保序
  * - 容量限制，溢出返回 false
+ *
+ * G2-2：这是 core 的弱化重复实现（不随行为切换、不支持 unstashAll 的完整语义）。
+ * 请改用 `cactor_core.typed.TypedStashBuffer`（经 `TypedBehaviors.withStash` 获取）。
+ * 本类仅保留以兼容 1.x，2.0.0 移除。
  */
+@Deprecated["runtime StashBuffer 是 core TypedStashBuffer 的弱化重复实现，请改用 cactor_core.typed.TypedStashBuffer（TypedBehaviors.withStash）；2.0.0 移除", since: "1.3.0"]
 public class StashBuffer<T> {
     private let capacity: Int32
     private let buffer: ArrayList<T>

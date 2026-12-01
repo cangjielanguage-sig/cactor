@@ -9,7 +9,7 @@
 
 ```toml
 [dependencies]
-cactor_foundation = "1.2.1"
+cactor_foundation = "1.3.0"
 ```
 
 ## 包

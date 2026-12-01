@@ -206,7 +206,7 @@ cactor_persistence :: FileDurableStateStore.public func get(persistenceId: Strin
 cactor_persistence :: FileDurableStateStore.public func persistenceIds(): Array<String>
 cactor_persistence :: FileDurableStateStore.public func revisionOf(persistenceId: String): Int64
 cactor_persistence :: FileDurableStateStore.public func upsert(persistenceId: String, revision: Int64, state: String): Unit
-cactor_persistence :: FileDurableStateStore.public init(basePath: String)
+cactor_persistence :: FileDurableStateStore.public init(basePath: String, crossProcessLock!: Bool = true)
 cactor_persistence :: FileEventStore.public func append(persistenceId: String, events: Array<Event>, expectedSeq: Int64): Int64
 cactor_persistence :: FileEventStore.public func close(): Unit
 cactor_persistence :: FileEventStore.public func countEvents(actorId: String): Int64

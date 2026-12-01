@@ -49,4 +49,17 @@ public class KvStoreTest {
         @Expect(kv.get("counter") ?? "", (workers * perWorker).toString())
         @Expect(kv.incr("counter", -5), Int64(workers * perWorker - 5))
     }
+
+    /** incr 返回本次写入后的值；单节点 getMajority 等同 get（单节点即多数派） */
+    @TestCase
+    public func incrReturnsPostWriteValueAndMajorityEqualsGet(): Unit {
+        let kv = MemoryKvStore()
+        @Expect(kv.incr("n", 5), 5)
+        @Expect(kv.get("n") ?? "", "5")
+        @Expect(kv.incr("n", -2), 3)
+        @Expect(kv.get("n") ?? "", "3")
+        // 单节点即多数派
+        @Expect(kv.getMajority("n", timeout: Duration.second) ?? "", "3")
+        @Expect(kv.getMajority("missing", timeout: Duration.second).isNone(), true)
+    }
 }

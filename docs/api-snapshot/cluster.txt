@@ -212,7 +212,7 @@ cactor_cluster.membership :: Cluster.public func dataCenter(): String
 cactor_cluster.membership :: Cluster.public func down(address: String): Unit
 cactor_cluster.membership :: Cluster.public func downingStrategy(): DowningStrategy
 cactor_cluster.membership :: Cluster.public func gossipCount(): Int64
-cactor_cluster.membership :: Cluster.public func installCoordinatedShutdown(waitForLeave!: Duration = Duration.second * 2, shardings!: Array<ClusterSharding>= Array<ClusterSharding>()): Unit
+cactor_cluster.membership :: Cluster.public func installCoordinatedShutdown(waitForLeave!: Duration = Duration.second * 2, shardings!: Array<ClusterSharding>= Array<ClusterSharding>(), singletons!: Array<ClusterSingleton>= Array<ClusterSingleton>()): Unit
 cactor_cluster.membership :: Cluster.public func isDownedBySbr(): Bool
 cactor_cluster.membership :: Cluster.public func isTerminated(): Bool
 cactor_cluster.membership :: Cluster.public func isUp(): Bool
@@ -221,6 +221,7 @@ cactor_cluster.membership :: Cluster.public func leader(): Option<String>
 cactor_cluster.membership :: Cluster.public func leave(): Unit
 cactor_cluster.membership :: Cluster.public func members(): Array<Member>
 cactor_cluster.membership :: Cluster.public func membershipStats(): (Int64, Int64, Int64)
+cactor_cluster.membership :: Cluster.public func noDowningWarningEmitted(): Bool
 cactor_cluster.membership :: Cluster.public func oldest(): Option<Member>
 cactor_cluster.membership :: Cluster.public func roles(): Array<String>
 cactor_cluster.membership :: Cluster.public func selfMember(): Option<Member>

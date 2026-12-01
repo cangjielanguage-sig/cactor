@@ -8,7 +8,7 @@
 
 ```toml
 [dependencies]
-cactor_testkit = "1.2.1"
+cactor_testkit = "1.3.0"
 ```
 
 ## 构建与测试

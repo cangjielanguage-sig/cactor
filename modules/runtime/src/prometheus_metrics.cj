@@ -99,6 +99,13 @@ extend CActorRuntime {
             ActorCellDispatcher.getThreadPerActorCreatedCount())
         w.metric("cactor_thread_per_actor_threads_reaped_total", "counter", "Idle dedicated threads reaped by the thread-per-actor dispatcher",
             ActorCellDispatcher.getThreadPerActorReapedCount())
+        w.metric("cactor_thread_per_actor_threads_released_total", "counter",
+            "Dedicated thread slots released immediately when an actor terminates",
+            ActorCellDispatcher.getThreadPerActorReleasedCount())
+        // G1-10：线程槽用尽、回退共享亲和池的次数（此前是静默降级）
+        w.metric("cactor_thread_per_actor_fallbacks_total", "counter",
+            "Times the thread-per-actor dispatcher fell back to the shared pool after hitting the thread limit",
+            ActorCellDispatcher.getThreadPerActorFallbackCount())
         // A1b：按调度模式的运行时长直方图（未产生运行的 mode 不输出）
         w.sb.append(RunDurationMetrics.prometheusText())
         if (perActor) {

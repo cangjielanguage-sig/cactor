@@ -14,6 +14,11 @@ cactor_remote :: ChunkedPayload.public let index: Int64
 cactor_remote :: ChunkedPayload.public let payload: Array<UInt8>
 cactor_remote :: ChunkedPayload.public let target: String
 cactor_remote :: ChunkedPayload.public let total: Int64
+cactor_remote :: DroppedMessageEvent.public func toString(): String
+cactor_remote :: DroppedMessageEvent.public init(message: Message, target: String, reason: String)
+cactor_remote :: DroppedMessageEvent.public let message: Message
+cactor_remote :: DroppedMessageEvent.public let reason: String
+cactor_remote :: DroppedMessageEvent.public let target: String
 cactor_remote :: FrameTooLargeException.public init(size: Int64, maxFrameBytes: Int64)
 cactor_remote :: FrameTooLargeException.public let maxFrameBytes: Int64
 cactor_remote :: FrameTooLargeException.public let size: Int64
@@ -214,6 +219,7 @@ cactor_remote :: extend SimpleRemoteManager.public func isQuarantined(address: N
 cactor_remote :: extend SimpleRemoteManager.public func lastGoAway(): Option<GoAwayInfo>
 cactor_remote :: extend SimpleRemoteManager.public func liftedQuarantineCount(): Int64
 cactor_remote :: extend SimpleRemoteManager.public func localMaxFrameBytes(): Int64
+cactor_remote :: extend SimpleRemoteManager.public func onDropped(listener: (DroppedMessageEvent)->Unit): Unit
 cactor_remote :: extend SimpleRemoteManager.public func onWireIncompatible(listener: (WireIncompatibleEvent)->Unit): Unit
 cactor_remote :: extend SimpleRemoteManager.public func oversizeFrameCount(): Int64
 cactor_remote :: extend SimpleRemoteManager.public func peerMaxFrameBytes(address: NetworkAddress): Int64
@@ -266,6 +272,7 @@ cactor_remote :: public func selectionGlobMatch(pattern: String, text: String): 
 cactor_remote :: public let COMPRESSION_THRESHOLD: Int64
 cactor_remote :: public let MAX_DECOMPRESSED_FRAME: Int64
 cactor_remote :: public let REPLY_ENTRY_IDLE_TTL_MS: Int64
+cactor_remote :: public struct DroppedMessageEvent <: ToString
 cactor_remote :: public struct GoAwayInfo <: ToString
 cactor_remote :: public struct PeerWireProfile <: ToString
 cactor_remote :: public struct ReliableBudgetUsage

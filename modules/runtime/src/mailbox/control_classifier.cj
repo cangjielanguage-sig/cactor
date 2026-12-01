@@ -6,6 +6,7 @@ package cactor_runtime.mailbox
 
 import cactor_core.message.{Message}
 
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现；控制消息由 core 的 inbox 直接按类型匹配；2.0.0 移除", since: "1.3.0"]
 public struct ControlClassifier {
   /**
    * 判断消息是否为控制/系统优先消息

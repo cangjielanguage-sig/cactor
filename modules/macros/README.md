@@ -8,7 +8,7 @@
 
 ```toml
 [dependencies]
-cactor_macros = "1.2.1"
+cactor_macros = "1.3.0"
 ```
 
 ## 包

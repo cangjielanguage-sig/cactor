@@ -8,7 +8,7 @@
 
 ```toml
 [dependencies]
-cactor = "1.2.1"
+cactor = "1.3.0"
 ```
 
 ## 包

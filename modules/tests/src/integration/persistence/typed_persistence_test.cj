@@ -194,9 +194,8 @@ class GatedEventStore <: EventStore {
 
     private func waitReplay(): Unit {
         replayCalls.fetchAdd(1)
-        while (!replayOpen.load()) {
-            sleep(Duration.millisecond)
-        }
+        // 等到闸门放行：条件等待（轮询在 eventually/awaitCondition 中）
+        eventually(Duration.second * 30, { => replayOpen.load() })
     }
 
     public func saveEvent(event: Event): Unit {
@@ -242,9 +241,8 @@ class GatedSnapshotStore <: SnapshotStore {
 
     public func saveSnapshot(snapshot: Snapshot): Unit {
         saveCalls.fetchAdd(1)
-        while (!saveOpen.load()) {
-            sleep(Duration.millisecond)
-        }
+        // 等到闸门放行：条件等待（轮询在 eventually/awaitCondition 中）
+        eventually(Duration.second * 30, { => saveOpen.load() })
         inner.saveSnapshot(snapshot)
         saved.fetchAdd(1)
     }

@@ -185,7 +185,7 @@ func acquireDurableLock(lockPath: String): String {
                 if (now >= expiresAt) {
                     // 认领前再读一次：确认移走的仍是刚才那个过期记录，而不是别人刚接手的新锁（缩小 ABA 窗口）
                     match (readDurableLock(lockPath)) {
-                        case Some((owner2, expires2)) where owner2 == observedOwner && expires2 == expiresAt => {
+                        case Some((owner2, expires2)) where owner2 == observedOwner && expires2 == expiresAt =>
                             // 原子认领旧锁：rename 只有一个赢家；赢家删掉认领文件后重试创建
                             let claim = "${lockPath}.stale.${tempWriteNonce}.${durableLockSeq.fetchAdd(1)}"
                             try {
@@ -196,7 +196,6 @@ func acquireDurableLock(lockPath: String): String {
                             try {
                                 remove(claim)
                             } catch (_: Exception) {}
-                        }
                         case _ => ()
                     }
                 }

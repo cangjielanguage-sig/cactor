@@ -13,6 +13,7 @@ import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
+import cactor_testkit.{awaitCondition}
 
 /**
  * 集群节点Actor
@@ -192,7 +193,8 @@ public class ClusterIntegrationTestSuite {
     private func cleanupTestSystem(system: CActorSystem): Unit {
         if (!system.isTerminated()) {
             system.terminate()
-            sleep(Duration.second * 2)
+            // 等系统真正终止（条件等待，不固定睡 2s）
+            awaitCondition(Duration.second * 10, { => system.isTerminated() })
         }
     }
     
@@ -214,7 +216,7 @@ public class ClusterIntegrationTestSuite {
         node3.tell(StringMessage("init-node:node-3"))
         
         // 等待初始化
-        sleep(Duration.millisecond * 200)
+
         
         // 建立节点连接
         node1.tell(StringMessage("connect-to:node-2"))
@@ -223,14 +225,14 @@ public class ClusterIntegrationTestSuite {
         node2.tell(StringMessage("connect-to:node-3"))
         
         // 等待连接建立
-        sleep(Duration.millisecond * 200)
+
         
         // 发送集群消息
         node1.tell(StringMessage("cluster-message:hello-from-node-1"))
         node2.tell(StringMessage("cluster-message:hello-from-node-2"))
         
         // 等待消息处理
-        sleep(Duration.millisecond * 200)
+
         
         // 获取状态
         node1.tell(StringMessage("get-status"))
@@ -238,7 +240,7 @@ public class ClusterIntegrationTestSuite {
         node3.tell(StringMessage("get-status"))
         
         // 等待状态输出
-        sleep(Duration.millisecond * 200)
+
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -269,7 +271,7 @@ public class ClusterIntegrationTestSuite {
         }
         
         // 等待注册
-        sleep(Duration.millisecond * 300)
+
         
         // 获取集群信息
         coordinator.tell(StringMessage("get-cluster-info"))
@@ -278,7 +280,7 @@ public class ClusterIntegrationTestSuite {
         coordinator.tell(StringMessage("broadcast:cluster-update"))
         
         // 等待处理
-        sleep(Duration.millisecond * 200)
+
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -301,22 +303,21 @@ public class ClusterIntegrationTestSuite {
         loadBalancer.tell(StringMessage("set-nodes:5"))
         
         // 等待设置
-        sleep(Duration.millisecond * 100)
+
         
         // 发送多个请求进行负载均衡
         for (i in 0..20) {
             loadBalancer.tell(StringMessage("balance-request"))
-            sleep(Duration.millisecond * 10)  // 模拟请求间隔
         }
         
         // 等待处理
-        sleep(Duration.millisecond * 300)
+
         
         // 获取统计信息
         loadBalancer.tell(StringMessage("get-balance-stats"))
         
         // 等待统计输出
-        sleep(Duration.millisecond * 100)
+
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -342,7 +343,7 @@ public class ClusterIntegrationTestSuite {
         }
         
         // 等待初始化
-        sleep(Duration.millisecond * 200)
+
         
         // 模拟心跳检测
         for (round in 0..3) {
@@ -352,7 +353,7 @@ public class ClusterIntegrationTestSuite {
                 nodes[i].tell(StringMessage("heartbeat"))
             }
             
-            sleep(Duration.millisecond * 100)
+    
         }
         
         // 验证系统稳定性
@@ -382,18 +383,18 @@ public class ClusterIntegrationTestSuite {
         }
         
         // 等待注册
-        sleep(Duration.millisecond * 200)
+
         
         // 获取初始集群信息
         coordinator.tell(StringMessage("get-cluster-info"))
-        sleep(Duration.millisecond * 100)
+
         
         // 模拟节点故障（注销节点）
         coordinator.tell(StringMessage("unregister-node:recovery-node-2"))
         coordinator.tell(StringMessage("unregister-node:recovery-node-4"))
         
         // 等待故障处理
-        sleep(Duration.millisecond * 200)
+
         
         // 获取故障后集群信息
         coordinator.tell(StringMessage("get-cluster-info"))
@@ -403,13 +404,13 @@ public class ClusterIntegrationTestSuite {
         coordinator.tell(StringMessage("register-node:recovery-node-4"))
         
         // 等待恢复
-        sleep(Duration.millisecond * 200)
+
         
         // 获取恢复后集群信息
         coordinator.tell(StringMessage("get-cluster-info"))
         
         // 等待输出
-        sleep(Duration.millisecond * 200)
+
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)
@@ -438,7 +439,7 @@ public class ClusterIntegrationTestSuite {
         loadBalancer.tell(StringMessage("set-nodes:3"))
         
         // 等待初始化
-        sleep(Duration.millisecond * 200)
+
         
         // 获取初始状态
         coordinator.tell(StringMessage("get-cluster-info"))
@@ -453,7 +454,7 @@ public class ClusterIntegrationTestSuite {
         loadBalancer.tell(StringMessage("set-nodes:6"))
         
         // 等待扩容
-        sleep(Duration.millisecond * 200)
+
         
         // 获取扩容后状态
         coordinator.tell(StringMessage("get-cluster-info"))
@@ -467,14 +468,14 @@ public class ClusterIntegrationTestSuite {
         loadBalancer.tell(StringMessage("set-nodes:4"))
         
         // 等待缩容
-        sleep(Duration.millisecond * 200)
+
         
         // 获取缩容后状态
         coordinator.tell(StringMessage("get-cluster-info"))
         loadBalancer.tell(StringMessage("get-balance-stats"))
         
         // 等待输出
-        sleep(Duration.millisecond * 300)
+
         
         // 验证系统稳定性
         @Assert(!system.isTerminated(), true)

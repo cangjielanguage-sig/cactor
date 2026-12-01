@@ -12,6 +12,23 @@ import std.unittest.testmacro.*
 import cactor_persistence.{MemoryDurableStateStore}
 import cactor_platform.chat.*
 
+/** 可手动推进的毫秒时钟（测试注入，避免 sleep） */
+class ChatManualClock {
+    var now: Int64
+
+    init(start: Int64) {
+        this.now = start
+    }
+
+    func read(): Int64 {
+        now
+    }
+
+    func advance(ms: Int64): Unit {
+        now += ms
+    }
+}
+
 @Test
 public class ChatServiceTest {
     @TestCase
@@ -59,7 +76,9 @@ public class ChatServiceTest {
 
     @TestCase
     public func typingStatusRespectsTtlAndClear(): Unit {
-        let chat = ChatService.create(typingTtl: Duration.millisecond * 200)
+        // 注入虚拟时钟：TTL 过期靠推进时钟验证，不依赖真实 sleep
+        let clock = ChatManualClock(1_000)
+        let chat = ChatService.create(typingTtl: Duration.millisecond * 200, clock: { => clock.read() })
         let t = chat.directThread("a", "b")
 
         chat.setTyping(t.id, "a")
@@ -76,9 +95,9 @@ public class ChatServiceTest {
         chat.setTyping(t.id, "a", typing: false)
         @Expect(chat.typingStatus(t.id).size, 0)
 
-        // TTL 过期后不再出现
+        // TTL 过期后不再出现：推进虚拟时钟越过 200ms TTL
         chat.setTyping(t.id, "b")
-        sleep(Duration.millisecond * 300)
+        clock.advance(300)
         @Expect(chat.typingStatus(t.id).size, 0)
     }
 
@@ -160,5 +179,65 @@ public class ChatServiceTest {
         let history = second.history(rebuilt.id)
         @Expect(history.messages.size, 1)
         @Expect(history.messages[0].text, "persisted")
+    }
+
+    /** 输入中：停止输入即移除；过期条目在读取时被清理（不是只过滤、永不回收） */
+    @TestCase
+    public func typingEntriesArePrunedAndStoppedRemoved(): Unit {
+        let clock = ChatManualClock(1_000)
+        let chat = ChatService.create(typingTtl: Duration.millisecond * 100, clock: { => clock.read() })
+        let t = chat.directThread("a", "b")
+        chat.setTyping(t.id, "a")
+        chat.setTyping(t.id, "b")
+        @Expect(chat.typingEntryCount(t.id), 2)
+
+        chat.setTyping(t.id, "b", typing: false)
+        @Expect(chat.typingEntryCount(t.id), 1)
+
+        clock.advance(200)
+        @Expect(chat.typingStatus(t.id).size, 0)
+        // 过期条目被真正移除，而不是留在表里靠过滤
+        @Expect(chat.typingEntryCount(t.id), 0)
+    }
+
+    /** 线程数与每线程状态都有上限：超出后淘汰最旧，不会无界增长 */
+    @TestCase
+    public func threadTableAndPerThreadStateAreBounded(): Unit {
+        let clock = ChatManualClock(0)
+        let chat = ChatService.create(maxThreads: 2, maxStatesPerThread: 1, clock: { => clock.read() })
+        let t1 = chat.directThread("a", "b")
+        clock.advance(10)
+        let _t2 = chat.directThread("c", "d")
+        clock.advance(10)
+        let t3 = chat.directThread("e", "f")
+
+        @Expect(chat.threadCount(), 2)
+        // 最久未活动的 t1 被淘汰；历史仍在流里
+        @Expect(chat.threadInfo(t1.id).isNone(), true)
+        @Expect(chat.threadInfo(t3.id).isSome(), true)
+
+        // 每线程状态上限：输入中/已读各自最多 1 条
+        chat.setTyping(t3.id, "e")
+        chat.setTyping(t3.id, "f")
+        @Expect(chat.typingEntryCount(t3.id), 1)
+        chat.markRead(t3.id, "e")
+        chat.markRead(t3.id, "f")
+        @Expect(chat.readEntryCount(t3.id), 1)
+    }
+
+    /** 空闲线程可被清理，但历史仍在流里，重建线程后仍能读到 */
+    @TestCase
+    public func idleThreadsArePrunedButHistorySurvives(): Unit {
+        let clock = ChatManualClock(0)
+        let chat = ChatService.create(threadIdleTtl: Duration.millisecond * 100, clock: { => clock.read() })
+        let t = chat.directThread("a", "b")
+        chat.send(t.id, "a", "persisted")
+        clock.advance(200)
+
+        @Expect(chat.pruneIdleThreads(), 1)
+        @Expect(chat.threadCount(), 0)
+
+        let rebuilt = chat.directThread("a", "b")
+        @Expect(chat.history(rebuilt.id).messages.size, 1)
     }
 }

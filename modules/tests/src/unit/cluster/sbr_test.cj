@@ -423,18 +423,10 @@ public class SplitBrainResolverTest {
         let singletons = Array<ClusterSingleton>(5, { i =>
             let n = nodes[i]
             let addr = n.address()
-            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger", { => Ledger(addr, rec, instances) })
+            // 峰值在 Ledger.preStart 进入点记录，无需后台采样线程
+            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger",
+                { => Ledger(addr, rec, instances, peak: maxInstances) })
         })
-        let watching = AtomicBool(true)
-        let watcher = spawn {
-            while (watching.load()) {
-                let v = instances.load()
-                if (v > maxInstances.load()) {
-                    maxInstances.store(v)
-                }
-                sleep(Duration.microsecond * 200)
-            }
-        }
         @Expect(awaitCondition(CLUSTER_WAIT, { => singletons[0].isRunningHere() }), true)
         // 最老节点（单例所在）落在少数派：它必须先停掉实例，多数派再启动新实例
         let minor = [nodes[0], nodes[1]]
@@ -462,8 +454,6 @@ public class SplitBrainResolverTest {
         for (e in rec.snapshot()) {
             @Expect(e.endsWith("@${target}"), true)
         }
-        watching.store(false)
-        watcher.get()
         @Expect(maxInstances.load(), 1)
         @Expect(instances.load(), 1)
         for (s in singletons) {

@@ -39,9 +39,32 @@ public struct DispatcherDiagnostics {
         ActorCellDispatcher.getThreadPerActorReapedCount()
     }
 
+    /** Cell 终止时立即归还的专属线程槽次数（G1-10） */
+    public static func threadPerActorReleased(): Int64 {
+        ActorCellDispatcher.getThreadPerActorReleasedCount()
+    }
+
+    /** ThreadPerActor 达到线程上限、回退到共享亲和池的次数（G1-10） */
+    public static func threadPerActorFallbacks(): Int64 {
+        ActorCellDispatcher.getThreadPerActorFallbackCount()
+    }
+
     /** 调整 ThreadPerActor 的空闲回收阈值（毫秒，0 = 不回收）；测试与调优用 */
     public static func setThreadPerActorIdleMillis(ms: Int64): Unit {
         ActorCellDispatcher.setThreadPerActorIdleMillis(ms)
+    }
+
+    /** 调整 ThreadPerActor 的线程总数上限；测试与调优用（默认取 CACTOR_THREAD_PER_ACTOR_MAX） */
+    public static func setThreadPerActorMax(n: Int64): Unit {
+        ActorCellDispatcher.setThreadPerActorMax(n)
+    }
+
+    /**
+     * 安装/清除停止排空竞态注入钩子（G2-7，仅测试使用）。
+     * 钩子在无界邮箱入队持锁、读完 TERM_BIT=0 之后调用一次；None 关闭（生产默认）。
+     */
+    public static func setStopRaceHook(hook: Option<() -> Unit>): Unit {
+        ActorCellDispatcher.setStopRaceHook(hook)
     }
 
     /** 指定调度模式的累计 Actor 运行次数（A1b 直方图） */

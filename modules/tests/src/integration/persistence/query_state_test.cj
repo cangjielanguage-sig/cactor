@@ -275,9 +275,8 @@ public class DurableStateTest {
                 workers.add(spawn {
                     // 全部线程就绪后同时开始，并在读与写之间稍作停顿，保证读-改-写确实交错（否则线程可能恰好串行执行）
                     ready.fetchAdd(1)
-                    while (ready.load() < 4) {
-                        sleep(Duration.microsecond * 50)
-                    }
+                    // 全部线程就绪后再同时开始（条件等待，代替忙等睡 50µs）
+                    eventually(Duration.second * 10, { => ready.load() >= 4 })
                     for (_ in 0..50) {
                         while (true) {
                             let (rev, v) = match (store.get("hot")) {

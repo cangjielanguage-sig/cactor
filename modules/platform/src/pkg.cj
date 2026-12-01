@@ -19,4 +19,4 @@
  */
 package cactor_platform
 
-let platformVersion = "1.2.1"
+let platformVersion = "1.3.0"

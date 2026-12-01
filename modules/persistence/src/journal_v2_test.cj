@@ -324,6 +324,12 @@ public class JournalV2Test {
         @Expect(FileEventStore(dir).persistenceIds().contains("c"), true)
         store.deleteEvents("a")
         @Expect(store.persistenceIds().contains("a"), false)
+        // 缓存生效：反复调用不再扫目录（首次加载已经发生；这里的 delta 必须是 0）
+        let before = persistenceIdScanCounter.load()
+        for (_ in 0..100) {
+            store.persistenceIds()
+        }
+        @Expect(persistenceIdScanCounter.load() - before, 0)
         remove(dir, recursive: true)
     }
 }

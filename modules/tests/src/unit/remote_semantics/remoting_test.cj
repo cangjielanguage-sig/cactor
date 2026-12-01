@@ -393,7 +393,7 @@ public class RemotingTest {
         let probe = kit.createTestProbe()
         let remote = a.remoteActorOf(b.getLocalAddress(), "target")
         a.watchRemote(remote, probe.ref)
-        sleep(Duration.millisecond * 100)
+        // expectNoMsg 本身就是一段有界窗口；无需再固定睡 100ms
         probe.expectNoMsg(Duration.millisecond * 100)
         kit.system.stop(target)
         let t = probe.expectMsgType<Terminated>(T5S)

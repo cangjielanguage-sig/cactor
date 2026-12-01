@@ -1,6 +1,6 @@
 [package]
 name = "cactor_testkit"
-version = "1.2.1"
+version = "1.3.0"
 description = "测试工具：TestProbe、ActorTestKit、EventRecorder、awaitCondition"
 cjc-version = "1.2.0"
 license = ["MIT"]

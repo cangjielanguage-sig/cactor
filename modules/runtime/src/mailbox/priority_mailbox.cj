@@ -17,6 +17,7 @@ import std.collection.concurrent.*
  */
 // 兼容代理：统一指向 queue.PriorityQueueMailbox 实现，避免重复代码
 // 注意：为避免跨包循环依赖，这里不直接import queue包；而是内联一个轻量实现，语义保持一致
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox(\"priority\")）；2.0.0 移除", since: "1.3.0"]
 public class PriorityMailbox <: Mailbox {
   private let highQ: SimpleMailbox
   private let normQ: SimpleMailbox
@@ -53,6 +54,7 @@ public class PriorityMailbox <: Mailbox {
  * 优先级邮箱工厂
  * 用于创建基于队列的优先级邮箱，避免循环依赖
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox(\"priority\")）；2.0.0 移除", since: "1.3.0"]
 public class PriorityMailboxFactory {
     /**
      * 创建基于队列的优先级邮箱
@@ -67,6 +69,7 @@ public class PriorityMailboxFactory {
  * 基于队列的优先级邮箱实现
  * 与queue/PriorityQueueMailbox逻辑完全一致，避免循环依赖
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox(\"priority\")）；2.0.0 移除", since: "1.3.0"]
 public class QueueBasedPriorityMailbox <: Mailbox {
     private let highPriorityQueue: QueueMailbox
     private let normalPriorityQueue: QueueMailbox
@@ -142,6 +145,7 @@ public class QueueBasedPriorityMailbox <: Mailbox {
  * 基于仓颉NonBlockingQueue的邮箱
  * 内联实现，避免循环依赖
  */
+@Deprecated["runtime mailbox 子包是未接入主路径的第二套邮箱实现，请用 core 邮箱（Props.withMailbox）；2.0.0 移除", since: "1.3.0"]
 public class QueueMailbox <: Mailbox {
     private let queue: ConcurrentLinkedQueue<Envelope>
     private let closed: AtomicBool

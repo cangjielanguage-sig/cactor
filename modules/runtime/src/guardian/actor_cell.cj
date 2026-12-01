@@ -28,6 +28,33 @@ import cactor_foundation.monitoring.{TraceContext, continueTrace, withTraceMdc}
 
 let cellLog = Logging.logger("cactor.cell")
 
+/**
+ * G2-7：停止排空竞态的测试专用抢占注入点。
+ *
+ * 在 mboxAdd 持邮箱锁、读完 TERM_BIT=0 之后调用一次（见 mboxAdd 内的注释），
+ * 让测试确定性地复现"发送方持锁被抢占 + 停止方排空"的窗口：临时把 mboxClose() 改回空函数时，
+ * 注入后用例必须变红。默认 None：生产路径只多一次原子 load + Option 判空，不调用、不分配。
+ *
+ * 用 AtomicOptionReference 而不是普通全局 var，保证测试线程写入后发送方线程一定看得到。
+ */
+class StopRaceHookHolder {
+    let invoke: () -> Unit
+    init(invoke: () -> Unit) {
+        this.invoke = invoke
+    }
+}
+
+let stopRaceHook: AtomicOptionReference<StopRaceHookHolder> =
+    AtomicOptionReference<StopRaceHookHolder>(None<StopRaceHookHolder>)
+
+/** 安装/清除停止竞态注入钩子（仅测试使用；见 StopRaceHookHolder） */
+func setStopRaceHookInternal(hook: Option<() -> Unit>): Unit {
+    match (hook) {
+        case Some(f) => stopRaceHook.store(Some(StopRaceHookHolder(f)))
+        case None => stopRaceHook.store(None<StopRaceHookHolder>)
+    }
+}
+
 // ======================= 系统消息 =======================
 
 abstract class SysMsg {}
@@ -562,9 +589,12 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
     // 消费方"清 SCHED → 读提示"，两读在同一原子字的总序上，任一交错不会双丢。
     private let schedState: AtomicInt64
     // 已处理消息数（R19）：64 位，不再在 65535 饱和。死信 / 重启 / 未处理是异常计数，按需分配在邮箱里。
-    // 只有 Cell 线程写；Prometheus 从其他线程读。64 位对齐的普通读在支持的平台上不会撕裂，
-    // 指标允许短暂看到稍旧的值，因此不再为每个 Actor 付一个 AtomicInt64 对象（约 38 B）。
+    // 只有 Cell 线程写。G2-5：processed() 从监控线程并发读取，改为由持有者线程在每批末尾
+    // 发布到原子快照（下面 processedSnapshot），读者只读原子量——避免 32 位平台上读 64 位普通字段撕裂；
+    // 逐条处理的 processedCountValue 仍是普通自增，热路径没有新增原子写。
     private var processedCountValue: Int64 = 0
+    // G2-5：processedCountValue 的原子快照（持有者线程每批末尾发布一次）。读者见 processed()。
+    private let processedSnapshot: AtomicInt64 = AtomicInt64(0)
 
     // ---- 只在 Cell 线程内访问 ----
     private var state: Int64 = STATE_RUNNING
@@ -1103,9 +1133,9 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
 
     // ---------------- 诊断 ----------------
 
-    /** 已处理的消息数（64 位单调计数） */
+    /** 已处理的消息数（64 位单调计数）。读持有者线程每批发布一次的原子快照（G2-5） */
     public func processed(): Int64 {
-        processedCountValue
+        processedSnapshot.load()
     }
 
     /** 被丢弃的消息数（停止后收到、有界邮箱已满等） */
@@ -1356,6 +1386,10 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         // 随父暂停时不算"可运行"：否则邮箱有积压就会反复自我调度、空转
         let running = state == STATE_RUNNING && !pausedByParent()
         let ownedWork = running && (hasUnstashed() || ownedMailboxBacklog())
+        // G2-5：在释放调度权之前把本批的观测值发布到原子快照（每批一次，不在每条消息上）。
+        // 之后 drCount/drIndex/processedCountValue 可能被下一个持有者改写，所以必须先发布再释放。
+        ownerBacklogSnapshot.store(if (drCount > drIndex) { drCount - drIndex } else { 0 })
+        processedSnapshot.store(processedCountValue)
         // 释放调度权（清位0）后再检查一次，防止与并发 tell 之间丢失唤醒：
         // 清位与随后的提示位检查在同一原子字上顺序一致，发送方"入队置提示后置位"不会落空。释放后只读原子量
         schedState.fetchAnd(SCHED_CLEAR_MASK)
@@ -2061,6 +2095,10 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
                 deadLetter(m)
             }
         }
+        // G1-10：Cell 已完全终止（消息已排空计死信），立即通知调度器归还为它保留的资源
+        // （ThreadPerActor 的专属线程槽）。不再等空闲超时（默认 10s）——否则"创建—停止"循环
+        // 会耗尽线程槽而静默回退共享池。释放后 live 计数立刻可用，新 Actor 能马上拿到专属线程。
+        executor.release(this)
     }
 
     // ---------------- 接收超时 ----------------
@@ -2183,6 +2221,11 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         private var drSenderRefs: Array<Option<ActorRef>> = EMPTY_SENDER_REFS
         private var drCount: Int64 = 0
         private var drIndex: Int64 = 0
+        // G2-5：drCount/drIndex 只属于持有调度权的线程，mboxCount() 会在任意线程读它们。
+        // 改为持有者在换批（refill）与每次 run 末尾（释放调度权前）发布剩余量到这个原子快照，
+        // mboxCount 只读快照 + 锁内 inCount。mboxCount 本就是"近似计数（仅诊断）"，
+        // 批内最多多报一批（≤throughput 条），对监控足够；入队/出队逐条热路径不新增原子写。
+        private let ownerBacklogSnapshot: AtomicInt64 = AtomicInt64(0)
         // 系统消息栈（P1-17）：首次收到系统消息时在锁内分配，SYS_BIT 置位后发布。
         // 从未收到系统消息的 Actor（常见叶 Actor）不占这个原子对象（约 55 B）。
         private var sysHeadValue: Option<AtomicOptionReference<SysNode>> = None<AtomicOptionReference<SysNode>>
@@ -2249,6 +2292,10 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
                 // 停止流程先置 TERM_BIT 再排空邮箱：锁内看到该位就拒绝新消息
                 if ((schedState.load() & TERM_BIT) != 0) {
                     return false
+                }
+                // G2-7 测试注入点：持锁、读到 TERM_BIT=0 之后被抢占。默认 None，仅一次原子 load + 判空。
+                if (let Some(h) <- stopRaceHook.load()) {
+                    h.invoke()
                 }
                 // C2-a：从空变为非空时记下最老消息的入队时刻（dr 里还有消息时 oldest 已非 0，不覆盖）
                 if (inCount == 0 && oldestNanosValue == 0) {
@@ -2451,6 +2498,7 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         private func refill(): Bool {
             drIndex = 0
             drCount = 0
+            ownerBacklogSnapshot.store(0)
             // 锁外快速路径：提示位未置说明上一批之后没有新消息（位与 SCHED_BIT 同字，全序可靠）
             if ((schedState.load() & INCOMING_BIT) == 0) {
                 return false
@@ -2471,6 +2519,8 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
                 drSenders = inSenders
                 drSenderRefs = inSenderRefs
                 drCount = inCount
+                // G2-5：换批后发布本批剩余量，批内 mboxCount 能看到积压（近似）
+                ownerBacklogSnapshot.store(drCount)
                 if (messages.size > MAILBOX_RETAIN_CAPACITY) {
                     // 突发留下的大缓冲区不再复用，下次入队时再按初始容量分配
                     inMessages = EMPTY_MESSAGES
@@ -2494,8 +2544,9 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
             drIndex < drCount || (schedState.load() & INCOMING_BIT) != 0
         }
 
-        /** 近似计数（仅用于诊断，可从任意线程调用） */
-        func mboxCount(): Int64 {        let local = drCount - drIndex
+        /** 近似计数（仅用于诊断，可从任意线程调用）。本地批剩余读持有者发布的原子快照（G2-5） */
+        func mboxCount(): Int64 {
+            let local = ownerBacklogSnapshot.load()
             var incoming: Int64 = 0
             lockBox()
             try {
@@ -3147,6 +3198,11 @@ interface CellExecutor {
     func throughput(): Int64
     /** 调度模式名（Prometheus 直方图的 mode 标签）：default / blocking / thread-per-actor */
     func mode(): String
+    /**
+     * Cell 已终止：调度器立即释放为它保留的资源（G1-10：ThreadPerActor 的专属线程槽）。
+     * 默认/阻塞调度器不按 Cell 预留资源，实现为空操作。
+     */
+    func release(cell: SimpleUserActorRef): Unit
 }
 
 /**
@@ -3662,6 +3718,9 @@ public class ActorCellDispatcher <: CellExecutor {
         submitToAffinity(cell)
     }
 
+    /** 默认调度器不按 Cell 预留资源，终止时无需回收 */
+    public func release(cell: SimpleUserActorRef): Unit {}
+
     /**
      * 当前线程是本调度器的哪个工作线程（不是工作线程时为 None）。
      * 不用 ThreadLocal：仓颉的 ThreadLocal.get 实测单线程约 130–330ns，多线程并发时会互相阻塞（每次数微秒），
@@ -3910,9 +3969,29 @@ public class ActorCellDispatcher <: CellExecutor {
         threadPerActorInstance.reapedCount()
     }
 
+    /** Cell 终止时立即归还的专属线程槽次数（G1-10） */
+    public static func getThreadPerActorReleasedCount(): Int64 {
+        threadPerActorInstance.releasedCount()
+    }
+
+    /** 达到线程上限、回退到共享亲和池的次数（G1-10） */
+    public static func getThreadPerActorFallbackCount(): Int64 {
+        threadPerActorInstance.fallbackCount()
+    }
+
     /** 运行期调整 ThreadPerActor 的空闲回收阈值（毫秒，0 = 不回收）；测试与调优用 */
     public static func setThreadPerActorIdleMillis(ms: Int64): Unit {
         threadPerActorInstance.setIdleMillis(ms)
+    }
+
+    /** 运行期调整 ThreadPerActor 线程总数上限；测试与调优用 */
+    public static func setThreadPerActorMax(n: Int64): Unit {
+        threadPerActorInstance.setMaxThreads(n)
+    }
+
+    /** 安装/清除停止竞态注入钩子（G2-7，仅测试使用） */
+    public static func setStopRaceHook(hook: Option<() -> Unit>): Unit {
+        setStopRaceHookInternal(hook)
     }
 }
 
@@ -3979,6 +4058,9 @@ class BlockingCellExecutor <: CellExecutor {
     public func executeAgain(cell: SimpleUserActorRef): Unit {
         execute(cell)
     }
+
+    /** 阻塞调度器不按 Cell 预留线程，终止时无需回收 */
+    public func release(cell: SimpleUserActorRef): Unit {}
 
     private func ensureStarted(): Unit {
         if (started.compareAndSwap(false, true)) {
@@ -4062,11 +4144,20 @@ class ThreadPerActorExecutor <: CellExecutor {
     private var slots: Array<Option<ThreadPerActorSlot>> = Array<Option<ThreadPerActorSlot>>(64, repeat: None<ThreadPerActorSlot>)
     private var used: Int64 = 0
     private let idleMillisValue: AtomicInt64 = AtomicInt64(envInt("CACTOR_THREAD_PER_ACTOR_IDLE_MS", 10000, 0))
-    private let maxThreads: Int64 = envInt("CACTOR_THREAD_PER_ACTOR_MAX", 1024, 1)
+    // G1-10：上限可在运行期调小以便测试回退计数（默认 CACTOR_THREAD_PER_ACTOR_MAX）。
+    // 只在 slotFor / setMaxThreads 持锁时读写。
+    private var maxThreads: Int64 = envInt("CACTOR_THREAD_PER_ACTOR_MAX", 1024, 1)
     private let throughputValue: Int64 = envInt("CACTOR_THREAD_PER_ACTOR_THROUGHPUT", 64, 1)
     private let live = AtomicInt64(0)
     private let created = AtomicInt64(0)
     private let reaped = AtomicInt64(0)
+    // G1-10：Cell 终止时立即归还槽位的次数（与空闲回收分开计数）
+    private let released = AtomicInt64(0)
+    // G1-10：达到线程上限、回退到共享亲和池的次数；此前是静默降级
+    private let fallbacks = AtomicInt64(0)
+    private let lastFallbackWarnNanos = AtomicInt64(0)
+    private let fallbackWarnIntervalNanos: Int64 =
+        envInt("CACTOR_THREAD_PER_ACTOR_FALLBACK_WARN_MS", 5000, 0) * 1000000
 
     public func nextAffinity(): Int64 {
         0
@@ -4091,16 +4182,50 @@ class ThreadPerActorExecutor <: CellExecutor {
                         return
                     }
                 case None =>
-                    // 达到线程上限：回退到默认亲和池，任务仍然会被执行
-                    ActorCellDispatcher.defaultInstance.execute(cell)
+                    // 达到线程上限：回退到默认亲和池，任务仍然会被执行（计数并限速告警，不再静默）
+                    fallbackToSharedPool(cell)
                     return
             }
         }
-        ActorCellDispatcher.defaultInstance.execute(cell)
+        fallbackToSharedPool(cell)
     }
 
     public func executeAgain(cell: SimpleUserActorRef): Unit {
         execute(cell)
+    }
+
+    /**
+     * G1-10：Cell 已终止，立即归还专属线程槽（不等空闲超时）。
+     * 计数立刻可用；被归还的槽线程在下一次循环顶部看到 stopped 即退出。
+     */
+    public func release(cell: SimpleUserActorRef): Unit {
+        synchronized(lock) {
+            if (let Some(s) <- lookupLocked(cell)) {
+                s.release()
+                removeLocked(cell)
+                live.fetchAdd(-1)
+                released.fetchAdd(1)
+            }
+        }
+    }
+
+    /** 回退到共享亲和池：计数 + 限速 WARN（每 CACTOR_THREAD_PER_ACTOR_FALLBACK_WARN_MS 最多一次） */
+    private func fallbackToSharedPool(cell: SimpleUserActorRef): Unit {
+        let total = fallbacks.fetchAdd(1) + 1
+        warnFallback(total)
+        ActorCellDispatcher.defaultInstance.execute(cell)
+    }
+
+    private func warnFallback(total: Int64): Unit {
+        let now = monoNanos()
+        let prev = lastFallbackWarnNanos.load()
+        if (prev != 0 && now - prev < fallbackWarnIntervalNanos) {
+            return
+        }
+        if (lastFallbackWarnNanos.compareAndSwap(prev, now)) {
+            cellLog.warn("ThreadPerActor 专属线程槽已达上限 ${maxThreads}，回退到共享亲和池执行（累计回退 ${total} 次）。" +
+                "持续负载下隔离会退化：调大 CACTOR_THREAD_PER_ACTOR_MAX，或检查是否存在大量长时间阻塞的 Actor")
+        }
     }
 
     func idleMillis(): Int64 {
@@ -4110,6 +4235,13 @@ class ThreadPerActorExecutor <: CellExecutor {
     /** 运行期调整空闲回收阈值（0 = 不回收）；用于调优与测试，默认取 CACTOR_THREAD_PER_ACTOR_IDLE_MS */
     func setIdleMillis(ms: Int64): Unit {
         idleMillisValue.store(if (ms < 0) { 0 } else { ms })
+    }
+
+    /** 运行期调整线程总数上限；用于调优与测试，默认取 CACTOR_THREAD_PER_ACTOR_MAX */
+    func setMaxThreads(n: Int64): Unit {
+        synchronized(lock) {
+            maxThreads = if (n < 1) { 1 } else { n }
+        }
     }
 
     func liveCount(): Int64 {
@@ -4122,6 +4254,16 @@ class ThreadPerActorExecutor <: CellExecutor {
 
     func reapedCount(): Int64 {
         reaped.load()
+    }
+
+    /** Cell 终止时立即归还的槽位次数（G1-10） */
+    func releasedCount(): Int64 {
+        released.load()
+    }
+
+    /** 达到线程上限、回退到共享亲和池的次数（G1-10） */
+    func fallbackCount(): Int64 {
+        fallbacks.load()
     }
 
     /** 当前 Cell 的专属线程槽；没有则创建线程并登记。达到上限时返回 None */
@@ -4267,12 +4409,24 @@ class ThreadPerActorSlot {
     }
 
     /**
-     * 空闲到期时的退出检查：有待处理工作（pending）就拒绝退出。
+     * Cell 终止时由 owner 调用（G1-10）：立即把槽标记为停止并唤醒等待中的线程，
+     * 线程随后在 loop 顶部看到 stopped 退出。可重复调用。
+     */
+    func release(): Unit {
+        synchronized(lock) {
+            stopped = true
+            cond.notify()
+        }
+    }
+
+    /**
+     * 空闲到期时的退出检查：有待处理工作（pending）或已被 release（stopped）就拒绝退出。
      * 与 signal 共用锁，保证"检查 pending + 置 stopped"是原子的。
+     * 已 stopped 时返回 false，避免与 release() 竞争时 owner 重复扣减 live 计数。
      */
     func tryStop(): Bool {
         synchronized(lock) {
-            if (pending) {
+            if (stopped || pending) {
                 return false
             }
             stopped = true
@@ -4284,11 +4438,16 @@ class ThreadPerActorSlot {
         while (true) {
             var run = false
             synchronized(lock) {
+                // G1-10：被 release（Cell 已终止）后直接退出，不再等空闲超时
+                if (stopped) {
+                    return
+                }
                 if (!pending) {
                     let idleMs = owner.idleMillis()
                     if (idleMs > 0) {
                         let deadline = MonoTime.now() + Duration.millisecond * idleMs
-                        while (!pending) {
+                        // 同时等待 pending 与 stopped：release 唤醒后立即退出
+                        while (!pending && !stopped) {
                             let now = MonoTime.now()
                             if (now >= deadline) {
                                 break
@@ -4296,10 +4455,13 @@ class ThreadPerActorSlot {
                             cond.wait(timeout: deadline - now)
                         }
                     } else {
-                        while (!pending) {
+                        while (!pending && !stopped) {
                             cond.wait()
                         }
                     }
+                }
+                if (stopped) {
+                    return
                 }
                 if (pending) {
                     pending = false

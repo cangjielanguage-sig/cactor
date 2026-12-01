@@ -21,37 +21,19 @@ import cactor_foundation.coordination.*
 import cactor_cluster.membership.*
 import cactor_testkit.*
 
-/** 实例数峰值监视：后台线程每毫秒采样一次 */
+/** 实例数峰值跟踪：peak 由 Ledger.preStart 在进入点更新（确定性，无后台采样线程） */
 class InstanceWatcher {
     let instances = AtomicInt64(0)
     let peak = AtomicInt64(0)
-    let running = AtomicBool(true)
-    var future: Option<Future<Unit>> = None
 
     init() {}
 
     func start(): InstanceWatcher {
-        let inst = instances
-        let pk = peak
-        let run = running
-        future = Some(spawn {
-            while (run.load()) {
-                let v = inst.load()
-                if (v > pk.load()) {
-                    pk.store(v)
-                }
-                sleep(Duration.millisecond)
-            }
-        })
         this
     }
 
     func stop(): Int64 {
-        running.store(false)
-        if (let Some(f) <- future) {
-            f.get()
-        }
-        // 采样线程退出前可能还没采到最后一次变化：收尾时再取一次当前值
+        // peak 在每次进入点更新，收尾时只需比较当前值兜底
         max(peak.load(), instances.load())
     }
 }
@@ -95,8 +77,8 @@ public class SingletonLeaseTest {
         @Expect(awaitCondition(CLUSTER_WAIT, { => allUp2([a, b], 2) }), true)
         let rec = EventRecorder()
         let w = InstanceWatcher().start()
-        let sa = ClusterSingleton(a.cluster, a.kit.system, a.remote, "ledger", { => Ledger(a.address(), rec, w.instances) })
-        let sb = ClusterSingleton(b.cluster, b.kit.system, b.remote, "ledger", { => Ledger(b.address(), rec, w.instances) })
+        let sa = ClusterSingleton(a.cluster, a.kit.system, a.remote, "ledger", { => Ledger(a.address(), rec, w.instances, peak: w.peak) })
+        let sb = ClusterSingleton(b.cluster, b.kit.system, b.remote, "ledger", { => Ledger(b.address(), rec, w.instances, peak: w.peak) })
         @Expect(awaitCondition(CLUSTER_WAIT, { => sa.isRunningHere() }), true)
         @Expect(partitionAndDownFromB(a, b, ta, tb), true)
         @Expect(awaitCondition(CLUSTER_WAIT, { => sb.isRunningHere() }), true)
@@ -123,9 +105,9 @@ public class SingletonLeaseTest {
         let rec = EventRecorder()
         let w = InstanceWatcher().start()
         let sa = ClusterSingleton(a.cluster, a.kit.system, a.remote, "ledger",
-            { => Ledger(a.address(), rec, w.instances) }, base.withLease(leaseA))
+            { => Ledger(a.address(), rec, w.instances, peak: w.peak) }, base.withLease(leaseA))
         let sb = ClusterSingleton(b.cluster, b.kit.system, b.remote, "ledger",
-            { => Ledger(b.address(), rec, w.instances) }, base.withLease(leaseB))
+            { => Ledger(b.address(), rec, w.instances, peak: w.peak) }, base.withLease(leaseB))
         @Expect(awaitCondition(CLUSTER_WAIT, { => sa.isRunningHere() && sa.isLeaseHeld() }), true)
         @Expect(store.owner("singleton-ledger"), Some("A"))
         @Expect(leaseA.fencingToken(), Some(1))
@@ -173,7 +155,7 @@ public class SingletonLeaseTest {
             let n = nodes[i]
             let addr = n.address()
             let lease = InMemoryLease(store, singletonLeaseSettings(addr, ttl, margin))
-            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger", { => Ledger(addr, rec, w.instances) },
+            ClusterSingleton(n.cluster, n.kit.system, n.remote, "ledger", { => Ledger(addr, rec, w.instances, peak: w.peak) },
                 ClusterSingletonSettings().withLease(lease).withLeaseRetry(Duration.millisecond * 50,
                     Duration.millisecond * 200))
         })

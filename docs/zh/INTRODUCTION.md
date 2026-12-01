@@ -204,14 +204,14 @@ cactor → streams / xstate / testkit
 
 ```toml
 [dependencies]
-cactor          = "1.2.1"   # 门面，通常只需要它（仓颉中心仓）
-cactor_core     = "1.2.1"   # 想直接用核心类型时
-cactor_patterns = "1.2.1"   # 需要 Ask / Router / 背压时
-cactor_testkit  = "1.2.1"   # 写测试时
+cactor          = "1.3.0"   # 门面，通常只需要它（仓颉中心仓）
+cactor_core     = "1.3.0"   # 想直接用核心类型时
+cactor_patterns = "1.3.0"   # 需要 Ask / Router / 背压时
+cactor_testkit  = "1.3.0"   # 写测试时
 ```
 
 开发本仓库时也可以改成本地路径（`cactor = { path = ".../modules/cactor" }`）；发布用的版本是中心仓
-`1.2.1`，12 个库模块版本一致，`tools/publish.sh` 负责按依赖顺序发布。
+`1.3.0`，12 个库模块版本一致，`tools/publish.sh` 负责按依赖顺序发布。
 
 只写单机 Actor 就只依赖 `cactor`（和按需的 `patterns`）；不用流处理就不会把 Streams 拉进构建。
 

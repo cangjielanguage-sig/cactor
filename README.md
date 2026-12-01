@@ -11,14 +11,14 @@ DSL 化：枚举即协议，`@actorReceive` 编译期分派，`100.millis` 与 `
 Agent 只写“做什么”，调度、隔离与容错交给 CActor。
 
 [![仓颉](https://img.shields.io/badge/仓颉-1.2.0-blue.svg)](https://cangjie-lang.cn/)
-[![版本](https://img.shields.io/badge/版本-1.2.1-orange.svg)](CHANGELOG.md)
+[![版本](https://img.shields.io/badge/版本-1.3.0-orange.svg)](CHANGELOG.md)
 [![许可证](https://img.shields.io/badge/许可证-MIT-green.svg)](LICENSE)
 
 [English](README_EN.md) | 中文
 
 </div>
 
-> **项目状态：早期开发阶段（1.2.1）。** API 仍可能调整。已知问题见 [当前限制](#当前限制)，后续计划见 [路线图](#路线图)。
+> **项目状态：开发阶段（1.3.0）。** API 仍可能调整。已知问题见 [当前限制](#当前限制)，后续计划见 [路线图](#路线图)。
 
 ---
 
@@ -160,13 +160,13 @@ cjpm build
 
 ### 从仓颉中心仓安装（推荐）
 
-CActor 的 12 个库模块已发布到 [仓颉中心仓](https://pkg.cangjie-lang.cn)，版本统一为 `1.2.1`：
+CActor 的 12 个库模块已发布到 [仓颉中心仓](https://pkg.cangjie-lang.cn)，版本统一为 `1.3.0`：
 
 ```toml
 [dependencies]
-cactor          = "1.2.1"   # 门面 API（cactor / cactor.api / cactor.config）
-cactor_core     = "1.2.1"   # Actor、Message 等核心类型
-cactor_patterns = "1.2.1"   # Ask 等模式（按需）
+cactor          = "1.3.0"   # 门面 API（cactor / cactor.api / cactor.config）
+cactor_core     = "1.3.0"   # Actor、Message 等核心类型
+cactor_patterns = "1.3.0"   # Ask 等模式（按需）
 ```
 
 可用的模块：`cactor_foundation`、`cactor_core`、`cactor_runtime`、`cactor`、`cactor_patterns`、
@@ -540,15 +540,15 @@ workspace 目前共有 366 个测试用例（`tools/ci.sh`），在仓颉 1.2.0 
 
 以下问题已经确认，正在按 [开发计划](docs/plan/20261028.md) 和 [生产加固计划](docs/plan/20261130.md) 逐步处理：
 
-- **平台 MCP / HTTP 入口**：`McpServer(authGate: Some(gate))` 接入 `cactor_platform.auth.AuthGate` 后，HTTP 请求必须带 `Authorization: Bearer <token>`，无票、坏票、过期返回 401，路径或 scope 不符返回 403。请求体上限默认 4MB（`maxBodyBytes`，常量 `MCP_DEFAULT_MAX_BODY_BYTES`），超限返回 413。没有配置 authGate 时，`start` 拒绝绑定非回环地址，除非显式传 `allowUnauthenticatedNonLoopback: true`。进程内的 `handle(path, body)` 不经过鉴权，只适合嵌入已鉴权的宿主。目前还没有限流，对公网暴露时建议放在网关后面。
+- **平台 MCP / HTTP 入口**：`McpServer(authGate: Some(gate))` 接入 `cactor_platform.auth.AuthGate` 后，HTTP 请求必须带 `Authorization: Bearer <token>`，无票、坏票、过期返回 401，路径或 scope 不符返回 403。请求体上限默认 4MB（`maxBodyBytes`，常量 `MCP_DEFAULT_MAX_BODY_BYTES`），超限返回 413。没有配置 authGate 时，`start` 拒绝绑定非回环地址，除非显式传 `allowUnauthenticatedNonLoopback: true`。进程内的 `handle(path, body)` 不经过鉴权，只适合嵌入已鉴权的宿主。限流现在是可选项：构造时传入 `cactor_platform.limit.RateLimiter(RateLimitPolicy(limit, windowMillis))`（即 `McpServer(rateLimiter: Some(...))`），按调用方标识做固定窗口计数，超限返回 429 并带 `Retry-After`（秒）；默认 `None` 不启用，`RateLimitPolicy` 还可用 `maxKeys` 限制被跟踪的调用方数量。限流只做入口保护，公网部署仍建议放在网关后面。
 - **调度**：在默认调度器的 `receive` 中阻塞会占住工作线程，同一线程上的其他 Actor 也会被拖慢。与 Akka 的扇出差距以历史报告为限，当前实现需要同机复测。
-- **专属线程调度**：使用 `DispatcherMode.ThreadPerActor` 或 `IsolationLevel.ThreadPerTask`（底层同为专属线程）时，Actor 停止后它的线程要空闲约 10 秒才回收（`CACTOR_THREAD_PER_ACTOR_IDLE_MS`）；专属线程总数上限 1024（`CACTOR_THREAD_PER_ACTOR_MAX`），超过后新 Actor 会静默回退到共享池，失去阻塞隔离。
+- **专属线程调度**：使用 `DispatcherMode.ThreadPerActor` 或 `IsolationLevel.ThreadPerTask`（底层同为专属线程）时，Actor 终止会立即归还它的专属线程槽，不再等空闲超时；槽线程本身空闲超过 `CACTOR_THREAD_PER_ACTOR_IDLE_MS`（默认 10 秒，0 = 不回收）后才退出。专属线程总数上限 `CACTOR_THREAD_PER_ACTOR_MAX`（默认 1024），达到上限后新 Actor 回退到共享池、失去阻塞隔离——回退现在会计数并可通过 `DispatcherDiagnostics.threadPerActorFallbacks()` 与 Prometheus 指标 `cactor_thread_per_actor_fallbacks_total` 观测，同时按 `CACTOR_THREAD_PER_ACTOR_FALLBACK_WARN_MS`（默认 5000 毫秒）限速记 WARN，不再是静默降级；终止即归还的次数见 `threadPerActorReleased()` 与 `cactor_thread_per_actor_threads_released_total`。
 - **远程通信**：基于 `std.net` 的 TCP 传输。普通 `tell` 是至多一次；需要可靠性时用 `tellReliable`（序号、确认、重发、去重）。支持远程 ask、跨节点回复和远程 watch。消息编解码器带版本号，可以滚动升级（新字段由新代码按旧版本解析，旧节点明确拒绝更新的版本）。节点间鉴权有两层，可叠加：共享密钥 HMAC 握手（`RemotingSettings.withSecureCookie`）和 TLS 1.3 双向认证（`cactor_remote.RemoteTls`，基于 stdx，经 `RemotingSettings.withTls` 配置；CI 用 `tools/cluster_demo.sh --tls` 验证）。两者默认都不开启，跨主机部署时应自行配置。
-- **集群**：`cactor_cluster.membership` 提供 gossip 成员协议、脑裂处理（KeepMajority / KeepOldest / StaticQuorum）、Cluster Singleton、分布式发布订阅和集群分片（空闲钝化、remember-entities，可与事件溯源结合在移交和宕机后恢复状态），`cactor_cluster.ddata` 提供 CRDT 与 Replicator，均有多节点测试与多进程验证（`tools/cluster_demo.sh`、`tools/cluster_crash_demo.sh`）。脑裂处理使用随 gossip 传播的可达性表，非对称分区中的间接连接成员会被 down；虚拟 Actor（`Grains`，对标 Orleans）支持按需激活、单一激活、空闲停用与宕机后重新激活；Replicator 的更新以增量推送（按来源序号、断档向来源补齐），摘要式反熵只传不同的键，支持 Majority / All 读写，节点移除后由 Leader 两阶段 pruning 把它的数据并入存活节点。`cactor_cluster` 根包中的旧原型类（`SimpleClusterManager`、`ShardRegion` 等）已在 2026-11 删除，分片/路由请直接用 `membership` 下的 API。默认脑裂策略是 `DowningStrategy.NoDowning`：成员不可达但仍为 Up 时，分片的获取与移交、Singleton 的交接会一直等待（加固计划 P1-2）。生产环境请在 `ClusterSettings` 中配置 `KeepMajority` / `KeepOldest` / `StaticQuorum` 等脑裂策略。
+- **集群**：`cactor_cluster.membership` 提供 gossip 成员协议、脑裂处理（KeepMajority / KeepOldest / StaticQuorum）、Cluster Singleton、分布式发布订阅和集群分片（空闲钝化、remember-entities，可与事件溯源结合在移交和宕机后恢复状态），`cactor_cluster.ddata` 提供 CRDT 与 Replicator，均有多节点测试与多进程验证（`tools/cluster_demo.sh`、`tools/cluster_crash_demo.sh`）。脑裂处理使用随 gossip 传播的可达性表，非对称分区中的间接连接成员会被 down；虚拟 Actor（`Grains`，对标 Orleans）支持按需激活、单一激活、空闲停用与宕机后重新激活；Replicator 的更新以增量推送（按来源序号、断档向来源补齐），摘要式反熵只传不同的键，支持 Majority / All 读写，节点移除后由 Leader 两阶段 pruning 把它的数据并入存活节点。`cactor_cluster` 根包中的旧原型类（`SimpleClusterManager`、`ShardRegion` 等）已在 2026-11 删除，分片/路由请直接用 `membership` 下的 API。默认脑裂策略已改为 `DowningStrategy.KeepMajority`（可达性视图稳定 7 秒后判定，稳定窗口 `cluster.stable-after`，常量 `DEFAULT_SBR_STABLE_AFTER`）：网络分区持续约 7 秒后，少数派一侧的不可达成员会被 down，分片与 Singleton 得以继续。也可按环境选 `KeepOldest` / `StaticQuorum`（`ClusterSettings.fromConfig` 的 `cluster.downing` 取 `keep-majority` / `keep-oldest` / `static-quorum`）。显式配置 `DowningStrategy.NoDowning` 时行为仍是旧语义：不可达成员保持「不可达但 Up」，分片的获取与移交、Singleton 的交接会一直等它恢复或被手动 down；以 NoDowning 启动会记一条 WARN，`Cluster.noDowningWarningEmitted()` 可查询该提醒是否已发出。
 - **宏**：`@actor`（协议清单编译期核对）、`@Message`（消息类型名 + 编解码器 + registerCodec）、
   `@StateMachine`（状态机骨架 + 编译期检查）已可用；`@actorReceive` 为 `@actor` 的兼容别名。
   详见 [docs/dsl.md](docs/dsl.md)。
-- **日志**：库内日志走分级日志（默认 WARN，输出到 stderr，用环境变量 `CACTOR_LOG_LEVEL` 调整），但仓库中还有三套日志实现，计划在 1.3.0 合并。
+- **日志**：库内日志走分级日志（默认 WARN，输出到 stderr，用环境变量 `CACTOR_LOG_LEVEL` 调整），但仓库中还有多套日志实现，尚未合并，计划在后续版本统一。
 - **基准口径**：早期部分 benchmark 测的是同步函数调用开销，不能当作消息传递吞吐。使用任何基准数字前须核对计时区间、消息是否实际处理完、编译选项、线程数及机器负载；微基准、存活堆和端到端消息基准分别报告。
 
 ---
@@ -576,7 +576,7 @@ tools/publish.sh core runtime    # 只发布指定模块
    `[replace] x = { path = "/绝对/路径" }`，别的机器上就会报
    `the path '/...' does not exist which is listed in 'replace' field`。因此暂存目录的依赖一律从中心仓解析。
 2. **索引是异步生成的**。发布成功后约 1–3 分钟索引里才会出现新版本，期间消费方解析报
-   `no available version for module 'x' by require '1.2.1'`；`cjpm` 还会把旧索引缓存在
+   `no available version for module 'x' by require '1.3.0'`；`cjpm` 还会把旧索引缓存在
    `~/.cjpm/repository/index/<org>/<2>/<2>/<name>` 且不再回源。脚本会轮询索引并清理本机缓存。
 3. **`cjpm publish` 的 lint 门禁**。它的 bundle 用本机 cjlint 默认规则集，`G.FUN.02`（未使用参数）
    会把大量接口实现桩判成 MANDATORY 违规。脚本默认 `--skip-lint`（`LINT=1` 可开启严格模式），
@@ -594,7 +594,7 @@ tools/publish.sh core runtime    # 只发布指定模块
 - [x] **1.2.0**：升级到仓颉 1.2.0；拆分为多模块 workspace；核心运行时、经典与类型化 API 语义（监督树、watch、become、定时器、Stash 等）；基于 std.net 的远程与文件持久化；可复现的基准测试
 - [x] **1.2.1**：12 个库模块发布到仓颉中心仓（`cactor_*` 1.2.1），修复发布产物携带 `[replace]` 绝对路径的问题
 
-- [ ] **1.3.0 收敛**：删除死代码与重复实现；统一日志、配置、ask 与 Scheduler；真实 JSON；API 快照；测试去掉 `sleep`；空闲机器上复测基准
+- [x] **1.3.0 收敛**：删除死代码与重复实现；配置（LayeredConfig）、ask（TypedAsk / AskInbox）与类型化定时器收敛；真实 JSON；API 快照；测试大幅去 `sleep`（详见 `docs/plan/20261130.md`；空闲机器上基准复测仍待做，日志/配置的全面统一见后续批次）
 - [ ] **1.4.0 新 API 与 HTTP**：`actorSystem {}` / `spawn` / `ask` 新入口，`@Actor` / `@Message` 宏，Ktor 风格 HTTP 服务端与 Actor 融合
 - [x] **已提前完成（原 1.5.0 规划）**：远程 ask / watch、可靠投递（`tellReliable`）、TLS 1.3 双向认证（`RemoteTls`）
 - [ ] **1.5.0 性能**：Native HTTP 引擎、扇出优化

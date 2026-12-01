@@ -179,8 +179,9 @@ public class ReplicatorTest {
             }
         })
         a.rep.setRegister("leader", "node-a")
+        // b 已收到 node-a（seen.await），其本地时间戳已对齐；LWWRegister.set() 会强制更大时间戳，
+        // 因此无需再睡 5ms 保证 b 的写入更“新”
         @Expect(seen.await("node-a", CONVERGE), true)
-        sleep(Duration.millisecond * 5)
         b.rep.setRegister("leader", "node-b")
         @Expect(awaitCondition(CONVERGE, { => a.rep.registerValue("leader") == Some("node-b") }), true)
         // 订阅只在值变化时触发：反熵重复送达同一个值不会重复通知

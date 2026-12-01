@@ -20,7 +20,7 @@
 
 ```toml
 [dependencies]
-cactor_xstate = "1.2.1"
+cactor_xstate = "1.3.0"
 ```
 
 ## 包
@@ -28,10 +28,11 @@ cactor_xstate = "1.2.1"
 | 包 | 内容 |
 | --- | --- |
 | `cactor_xstate.core` | 状态机定义、转换引擎、Actor 适配、工厂 |
-| `cactor_xstate.lang` | `@StateMachine` 风格的 DSL 宏（模块冻结，新代码直接用 `@StateMachine`） |
-| `cactor_xstate.features` | 分层 / 并行状态机（hierarchical、parallel） |
+| `cactor_xstate.lang` | `@StateMachine` 风格的 DSL 描述工具（模块冻结，新代码直接用 `@StateMachine`） |
+| `cactor_xstate.features.hierarchical` | 分层状态机 |
+| `cactor_xstate.features.parallel` | 并行状态机 |
 
-`features` / `enterprise` 下的占位实现与未接入真实集群的分布式同步已删除。
+`features` / `enterprise` 下的占位实现与未接入真实集群的分布式同步已删除（G1-9）。
 
 模块根包 `cactor_xstate` 提供对外门面。
 
