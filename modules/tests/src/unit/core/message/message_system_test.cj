@@ -211,16 +211,12 @@ public class MessageSystemTestSuite {
     @TestCase
     public func testMessageTimestamp(): Unit {
         let beforeTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
-        sleep(Duration.millisecond * 1)  // 确保时间差异
-        
         let message = TestMessage("Timestamp Test")
-        
-        sleep(Duration.millisecond * 1)
         let afterTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
-        
-        // 验证时间戳在合理范围内
-        @Assert(message.getCreationTime() > beforeTime, true)
-        @Assert(message.getCreationTime() < afterTime, true)
+
+        // 三次取样可能落在同一个时钟刻度。
+        @Assert(message.getCreationTime() >= beforeTime, true)
+        @Assert(message.getCreationTime() <= afterTime, true)
     }
     
     /**

@@ -101,11 +101,7 @@ public class AskTimeoutTest {
             ()
         })
         @Expect(awaitCondition(Duration.second * 3, { => successes.load() == 1 }), true)
-        // 超时时刻过去后也不会再以失败结束一次。
-        // AskPatternManager 使用真实定时器、无法注入虚拟时钟（见 P2-6），
-        // 要确认"超时没有第二次触发"必须真实越过原时限，这里保留一段真实等待
-        sleep(Duration.millisecond * 300)
-        @Expect(failures.load(), 0)
-        @Expect(successes.load(), 1)
+        // 跨过真实定时器的原截止时间，观察回调是否被错误地再次调用。
+        @Expect(awaitCondition(Duration.millisecond * 300, { => failures.load() != 0 || successes.load() != 1 }), false)
     }
 }

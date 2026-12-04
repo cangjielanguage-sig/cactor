@@ -184,8 +184,8 @@ public class ReplicatorTest {
         @Expect(seen.await("node-a", CONVERGE), true)
         b.rep.setRegister("leader", "node-b")
         @Expect(awaitCondition(CONVERGE, { => a.rep.registerValue("leader") == Some("node-b") }), true)
-        // 订阅只在值变化时触发：反熵重复送达同一个值不会重复通知
-        sleep(GOSSIP * 6)
+        // 反熵仍在运行。观察期间发现重复通知就立即失败。
+        @Expect(awaitCondition(GOSSIP * 6, { => seen.count("node-a") > 1 || seen.count("node-b") > 1 }), false)
         @Expect(seen.count("node-a"), 1)
         @Expect(seen.count("node-b"), 1)
         shutdownAll(nodes)

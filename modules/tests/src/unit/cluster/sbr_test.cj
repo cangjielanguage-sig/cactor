@@ -496,12 +496,10 @@ public class DelayedJoinTest {
         a.join([seed.addr()], settings)
         b.join([seed.addr()], settings)
         @Expect(awaitCondition(CLUSTER_WAIT, { => seed.cluster.isUp() }), true)
-        // 等待 20 个 gossip 周期：加入者保持 Joining，也不能互相接纳。
-        // 这里三方互相隔离，没有任何会推进的可观察量（gossipCount 不动），只能按 gossip 间隔等够轮数。
-        sleep(Duration.millisecond * 50 * 20)
-        @Expect(a.cluster.isUp() || b.cluster.isUp(), false)
-        @Expect(a.cluster.state().members.size, 1)
-        @Expect(b.cluster.state().members.size, 1)
+        // 分区期间 gossipCount 不增长。在原观察窗口内持续检查加入者没有自行组群。
+        @Expect(awaitCondition(Duration.second, { =>
+            a.cluster.isUp() || b.cluster.isUp() || a.cluster.state().members.size != 1 || b.cluster.state().members.size != 1
+        }), false)
         p.heal()
         let nodes = [seed, a, b]
         @Expect(awaitCondition(CLUSTER_WAIT, { => allUp(nodes, 3) }), true)

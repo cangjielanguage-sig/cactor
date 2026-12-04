@@ -332,4 +332,35 @@ public class JournalV2Test {
         @Expect(persistenceIdScanCounter.load() - before, 0)
         remove(dir, recursive: true)
     }
+
+    @TestCase
+    func persistenceIdIndexHandlesManyEntities(): Unit {
+        let dir = freshDir("manyids")
+        let entityCount = 1000
+        let writer = FileEventStore(dir, fsync: false, maxOpenFiles: 16)
+        try {
+            for (i in 0..entityCount) {
+                let id = "entity-${i}"
+                writer.append(id, [ev(id, 1)], 0)
+            }
+            writer.close()
+            let reopened = FileEventStore(dir)
+            try {
+                @Expect(reopened.persistenceIds().size, entityCount)
+                let scans = persistenceIdScanCounter.load()
+                reopened.append("new-id", [ev("new-id", 1)], 0)
+                reopened.deleteEvents("entity-0")
+                let ids = reopened.persistenceIds()
+                @Expect(ids.size, entityCount)
+                @Expect(ids.contains("new-id"), true)
+                @Expect(ids.contains("entity-0"), false)
+                @Expect(persistenceIdScanCounter.load(), scans)
+            } finally {
+                reopened.close()
+            }
+        } finally {
+            writer.close()
+            remove(dir, recursive: true)
+        }
+    }
 }

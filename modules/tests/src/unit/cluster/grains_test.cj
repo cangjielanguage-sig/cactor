@@ -366,16 +366,13 @@ public class GrainsTest {
             Duration.second * 5).withReminders(store, pollInterval: Duration.millisecond * 50)
         @Expect(awaitCondition(CLUSTER_WAIT, { => grains.ownerCount() == 1 }), true)
         @Expect(grains.registerReminder("r1", "tick", Duration.millisecond * 150, payload: "p1"), 1)
-        @Expect(awaitCondition(Duration.second * 10, { => probe.fired.load() == 1 }), true)
-        @Expect(probe.key(), "tick:p1")
-        // 一次性提醒确认后不再触发
-        sleep(Duration.millisecond * 500)
-        @Expect(probe.fired.load(), 1)
-        // 取消未到期的提醒
+        @Expect(awaitCondition(Duration.second * 10, { => probe.key() == "tick:p1" }), true)
+        // 一次性提醒确认后不再触发。
+        @Expect(awaitCondition(Duration.millisecond * 500, { => probe.fired.load() != 1 }), false)
+        // 观察窗口跨过已取消提醒的原到期时间。
         @Expect(grains.registerReminder("r1", "cancel-me", Duration.millisecond * 300), 2)
         @Expect(grains.cancelReminder("r1", "cancel-me"), true)
-        sleep(Duration.millisecond * 600)
-        @Expect(probe.fired.load(), 1)
+        @Expect(awaitCondition(Duration.millisecond * 600, { => probe.fired.load() != 1 }), false)
         grains.stop()
         closeAll(nodes)
 
@@ -386,8 +383,8 @@ public class GrainsTest {
         let probe2 = ReminderProbe()
         let reopened = Grains(n2.cluster, n2.kit.system, n2.remote, "reminder", { _ => ReminderGrain(probe2) },
             Duration.second * 5).withReminders(store, pollInterval: Duration.millisecond * 50)
-        sleep(Duration.millisecond * 500)
-        @Expect(probe2.fired.load(), 0)
+        @Expect(awaitCondition(CLUSTER_WAIT, { => reopened.ownerCount() == 1 }), true)
+        @Expect(awaitCondition(Duration.millisecond * 500, { => probe2.fired.load() != 0 }), false)
         reopened.stop()
         closeAll(nodes2)
     }

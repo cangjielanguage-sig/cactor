@@ -49,6 +49,9 @@ class CountSession <: SleepableActor {
 
     public func onMessage(message: Message, context: ActorContext): MessageResult {
         match (message) {
+            case m: StringMessage where m.getContent() == "read-count" =>
+                context.reply(StringMessage("${count}"))
+                MessageResult.Handled
             case _: StringMessage =>
                 count++
                 observed.store(count)
@@ -169,10 +172,11 @@ public class SleepableTest {
             for (i in 0..n) {
                 handle.tell(StringMessage("m${i}"))
             }
-            @Expect(awaitCondition(Duration.second * 10, { => observed.load() == 1 + n }), true)
-            // 稳定后再等一会，确认没有重复处理
-            sleep(Duration.millisecond * 200)
-            @Expect(observed.load(), 1 + n)
+            // 查询与前面的消息经过同一会话句柄，计数在会话处理完这一批后读取。
+            let probe = TestProbe(system, "wakeup-count")
+            handle.tell(StringMessage("read-count"), probe.ref)
+            @Expect(probe.expectMsgType<StringMessage>(Duration.second * 10).getContent(), "${1 + n}")
+            @Expect(awaitCondition(Duration.millisecond * 200, { => observed.load() != 1 + n }), false)
         } finally {
             registry.stop()
             system.terminate()

@@ -311,8 +311,15 @@ public class FailureSemanticsTest {
             }
             all
         }), true)
-        // 等并发失败触发的系统消息排空，再断言"恰好一次"（确认没有第二次重启需要一小段真实观察窗口）
-        sleep(Duration.millisecond * 200)
+        // 重复重启一旦可见就立即失败，观察窗口内继续检查所有子 Actor。
+        @Expect(awaitCondition(Duration.millisecond * 200, { =>
+            for (i in 0..n) {
+                if (rec.count("c${i}:preRestart") > 1) {
+                    return true
+                }
+            }
+            false
+        }), false)
         for (i in 0..n) {
             @Expect(rec.count("c${i}:preRestart"), 1)
         }

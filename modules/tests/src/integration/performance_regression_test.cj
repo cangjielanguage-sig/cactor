@@ -13,6 +13,7 @@ import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
+import cactor_core.dsl.AskInbox
 
 /**
  * 性能测试Actor
@@ -47,6 +48,7 @@ class PerformanceTestActor <: Actor {
                     println("处理消息数: ${processedMessages}")
                     println("耗时: ${duration}纳秒")
                     println("吞吐量: ${throughput} msg/s")
+                    context.reply(StringMessage("${processedMessages}"))
                 } else if (content.startsWith("perf-")) {
                     // 处理性能测试消息
                     processedMessages += 1
@@ -104,6 +106,7 @@ class BatchProcessorActor <: Actor {
                     }
                 } else if (content == "get-batch-stats") {
                     println("批处理统计: ${batchCount}批, 总处理: ${totalProcessed}")
+                    context.reply(StringMessage("${batchCount}"))
                 }
                 
                 MessageResult.Handled
@@ -164,13 +167,8 @@ public class PerformanceRegressionTestSuite {
             actor.tell(StringMessage("perf-message-${i}"))
         }
         
-        // 等待处理完成：吞吐量用例的计时窗口包含这段真实处理时间，属于被测量本身，不能虚拟化
-        sleep(Duration.millisecond * 500)
-        
-        // 结束基准测试
-        actor.tell(StringMessage("end-benchmark"))
-        
-        // 统计输出不影响本轮断言，去掉固定等待
+        let reply = AskInbox.ask(actor, StringMessage("end-benchmark")).get(Duration.second * 5)
+        @Assert((reply as StringMessage).getOrThrow().getContent(), "${messageCount}")
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let totalDuration = endTime - startTime
@@ -202,8 +200,9 @@ public class PerformanceRegressionTestSuite {
         
         let messagePerActor = 1000
         let startTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
-        
-        // 并发发送消息到所有Actor
+        let replies = ArrayList<AskInbox>()
+
+        // 向各 Actor 发送消息，再等待各自的处理确认。
         for (i in 0..Int64(actors.size)) {
             actors[i].tell(StringMessage("start-benchmark"))
             
@@ -211,11 +210,12 @@ public class PerformanceRegressionTestSuite {
                 actors[i].tell(StringMessage("perf-message-${j}"))
             }
             
-            actors[i].tell(StringMessage("end-benchmark"))
+            replies.add(AskInbox.ask(actors[i], StringMessage("end-benchmark")))
         }
-        
-        // 等待所有处理完成：并发吞吐量的计时窗口包含真实处理时间，属于被测量本身
-        sleep(Duration.millisecond * 1000)
+        for (inbox in replies) {
+            let reply = inbox.get(Duration.second * 5)
+            @Assert((reply as StringMessage).getOrThrow().getContent(), "${messagePerActor}")
+        }
         
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let totalDuration = endTime - startTime
@@ -248,15 +248,11 @@ public class PerformanceRegressionTestSuite {
             actor.tell(StringMessage("process-batch"))
         }
         
-        // 等待批处理完成：批处理吞吐量的计时窗口包含真实处理时间，属于被测量本身
-        sleep(Duration.millisecond * 1000)
-        
+        let reply = AskInbox.ask(actor, StringMessage("get-batch-stats")).get(Duration.second * 5)
         let endTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
+        @Assert((reply as StringMessage).getOrThrow().getContent(), "${batchCount}")
         let duration = endTime - startTime
         let batchThroughput = if (duration > 0) { Int64(batchCount) * 1000000000 / duration } else { 0 }
-        
-        // 获取统计信息
-        actor.tell(StringMessage("get-batch-stats"))
         
         println("批处理性能测试完成: ${batchThroughput} batch/s")
         
@@ -354,11 +350,8 @@ public class PerformanceRegressionTestSuite {
         
         let shutdownStartTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         
-        // 关闭系统
+        // 测试线程上的 terminate 会等待协调关闭完成。
         system.terminate()
-        
-        // 等待关闭完成：关闭耗时就是本用例的被测量，必须用真实时间观察
-        sleep(Duration.second * 2)
         
         let shutdownEndTime = DateTime.now().toUnixTimeStamp().toNanoseconds()
         let shutdownDuration = shutdownEndTime - shutdownStartTime

@@ -94,12 +94,13 @@ public class ReadJournalTest {
         let lock = Mutex()
         let got = ArrayList<Int64>()
         let sub = rj.eventsByPersistenceId("live", 2, { e => synchronized(lock) { got.add(e.sequenceNr) } })
-        // 订阅期间另一个线程持续追加
+        // 先确认历史事件已被消费，再逐批追加并等待订阅追上。
+        @Assert(eventually(Duration.second * 5, { => sub.lastSequenceNr() == 3 }), true)
         let writer = spawn {
             for (n in 4..=50) {
                 store.saveEvent(ev("live", n, "T", n))
-                if (n % 10 == 0) {
-                    sleep(Duration.millisecond * 5)
+                if (n % 10 == 0 && !eventually(Duration.second * 5, { => sub.lastSequenceNr() == n })) {
+                    throw IllegalStateException("订阅未处理到序号 ${n}")
                 }
             }
         }
@@ -111,18 +112,17 @@ public class ReadJournalTest {
         for (i in 0..snapshot.size) {
             @Expect(snapshot[i], i + 2)
         }
-        // 取消后不再交付；从保存的偏移量继续只拿到新事件
-        sleep(Duration.millisecond * 50)
+        // 新订阅从保存的偏移量开始；等它确认新事件可见，再核对旧订阅未推进。
         for (n in 51..=55) {
             store.saveEvent(ev("live", n, "T", n))
         }
-        sleep(Duration.millisecond * 50)
-        @Expect(synchronized(lock) { got.size }, 49)
         let resumed = ArrayList<Int64>()
         let sub2 = rj.eventsByPersistenceId("live", sub.lastSequenceNr() + 1, { e => synchronized(lock) { resumed.add(e.sequenceNr) } })
         @Expect(eventually(Duration.second * 5, { => sub2.delivered() == 5 }), true)
         sub2.cancel()
         @Expect(synchronized(lock) { resumed.toArray() }, [51, 52, 53, 54, 55])
+        @Expect(eventually(Duration.millisecond * 50, { => synchronized(lock) { got.size != 49 } }), false)
+        @Expect(sub.lastSequenceNr(), 50)
     }
 
     @TestCase
@@ -269,21 +269,25 @@ public class DurableStateTest {
         let stores: Array<DurableStateStore> = [MemoryDurableStateStore(), FileDurableStateStore(freshDir("race"))]
         for (store in stores) {
             let conflicts = AtomicInt64(0)
-            let ready = AtomicInt64(0)
+            let firstReads = AtomicInt64(0)
             let workers = ArrayList<Future<Unit>>()
             for (_ in 0..4) {
                 workers.add(spawn {
-                    // 全部线程就绪后同时开始，并在读与写之间稍作停顿，保证读-改-写确实交错（否则线程可能恰好串行执行）
-                    ready.fetchAdd(1)
-                    // 全部线程就绪后再同时开始（条件等待，代替忙等睡 50µs）
-                    eventually(Duration.second * 10, { => ready.load() >= 4 })
-                    for (_ in 0..50) {
+                    for (attempt in 0..50) {
+                        var firstRead = attempt == 0
                         while (true) {
                             let (rev, v) = match (store.get("hot")) {
                                 case Some(r) => (r.revision, Int64.parse(r.state))
                                 case None => (0, 0)
                             }
-                            sleep(Duration.microsecond * 100)
+                            // 四个写者先读同一修订号，第一轮必然发生 CAS 冲突。
+                            if (firstRead) {
+                                firstRead = false
+                                firstReads.fetchAdd(1)
+                                if (!eventually(Duration.second * 10, { => firstReads.load() == 4 })) {
+                                    throw IllegalStateException("写者未全部完成首次读取")
+                                }
+                            }
                             try {
                                 store.upsert("hot", rev + 1, "${v + 1}")
                                 break

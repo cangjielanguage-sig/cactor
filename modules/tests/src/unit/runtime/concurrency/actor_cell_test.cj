@@ -99,22 +99,20 @@ class SelfSendActor <: Actor {
     }
 }
 
-/** 处理很慢的 Actor，用于验证 tell 不阻塞调用方 */
-class SlowActor <: Actor {
-    let handled = AtomicInt64(0)
+/** 处理期间保持关闭的门闩，让测试直接观察 tell 能否独立返回。 */
+class GatedReceiveActor <: Actor {
+    let entered = AtomicBool(false)
+    let release = AtomicBool(false)
+    let handled = AtomicBool(false)
 
-    public prop name: String {
-        get() { "SlowActor" }
-    }
-
-    public prop description: String {
-        get() { "慢处理" }
-    }
+    public prop name: String { get() { "GatedReceiveActor" } }
+    public prop description: String { get() { "等待测试放行" } }
 
     public func receive(message: Message, context: ActorContext): MessageResult {
-        // 模拟 200ms 慢处理：是"tell 不阻塞发送方"用例的被测前提，必须真实占用线程
-        sleep(Duration.millisecond * 200)
-        handled.fetchAdd(1)
+        if (message is StringMessage) {
+            entered.store(true)
+            handled.store(awaitCondition(Duration.second * 15, { => release.load() }))
+        }
         MessageResult.Handled
     }
 }
@@ -128,14 +126,23 @@ public class ActorCellConcurrencyTest {
     @TestCase
     func tellDoesNotBlockSender(): Unit {
         let system = newSystem("async")
-        let actor = SlowActor()
+        let actor = GatedReceiveActor()
         let ref = system.actorOf({ => actor }, "slow")
-        let start = MonoTime.now()
-        ref.tell(StringMessage("x"))
-        let elapsed = MonoTime.now() - start
-        @Expect(elapsed < Duration.millisecond * 100, true)
-        @Expect(awaitCondition(Duration.second * 5, { => actor.handled.load() == 1 }), true)
-        system.terminate()
+        let returned = AtomicBool(false)
+        let sender = spawn {
+            ref.tell(StringMessage("x"))
+            returned.store(true)
+        }
+        try {
+            @Expect(awaitCondition(Duration.second * 5, { => actor.entered.load() && returned.load() }), true)
+            @Expect(actor.handled.load(), false)
+        } finally {
+            actor.release.store(true)
+            sender.get()
+            let completed = awaitCondition(Duration.second * 5, { => actor.handled.load() })
+            system.terminate()
+            @Expect(completed, true)
+        }
     }
 
     @TestCase

@@ -444,8 +444,9 @@ public class RemotingTest {
         let probe = kit.createTestProbe()
         let remote = a.remoteActorOf(b.getLocalAddress(), "target")
         a.watchRemote(remote, probe.ref)
+        @Assert(awaitCondition(T5S, { => a.reliableDeliveryStats().unacked == 0 }), true)
         a.unwatchRemote(remote, probe.ref)
-        sleep(Duration.millisecond * 100)
+        @Assert(awaitCondition(T5S, { => a.reliableDeliveryStats().unacked == 0 }), true)
         kit.system.stop(target)
         probe.expectNoMsg(Duration.millisecond * 500)
         a.stop()
@@ -474,7 +475,10 @@ public class RemotingTest {
             a.tellReliable(sink, StringMessage("m${i}"))
         }
         @Expect(awaitCondition(Duration.second * 30, { => collector.snapshot().size >= n }), true)
-        sleep(Duration.millisecond * 200)
+        // 等全部可靠投递收到确认后再核对是否有重复。
+        @Expect(awaitCondition(Duration.second * 10, { => a.reliableStats()[2] == 0 }), true)
+        // ACK 可先于 Actor 处理完成，继续观察接收端是否出现重复投递。
+        @Expect(awaitCondition(Duration.millisecond * 200, { => collector.snapshot().size > n }), false)
         let got = collector.snapshot()
         // 恰好一次、按序
         @Expect(got.size, n)
@@ -488,8 +492,6 @@ public class RemotingTest {
         let (resent, dups, _) = a.reliableStats()
         @Expect(ta.dropped.load() > 0 && tb.dropped.load() > 0, true)
         @Expect(resent > 0, true)
-        // 确认最终全部到达，发送端不再积压
-        @Expect(awaitCondition(Duration.second * 10, { => a.reliableStats()[2] == 0 }), true)
         a.stop()
         b.stop()
         kit.shutdown()
