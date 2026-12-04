@@ -12,13 +12,55 @@
 [![开发版本 1.3.0](https://img.shields.io/badge/version-1.3.0-orange)](CHANGELOG.md)
 [![MIT 许可证](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[快速开始](#快速开始) · [组件选型](#如何选择组件) · [运行语义](#运行语义与部署边界) · [示例](#示例程序) · [文档](#文档) · [English](README_EN.md)
+[简介](#cactor-是什么) · [快速开始](#快速开始) · [组件选型](#如何选择组件) · [运行语义](#运行语义与部署边界) · [示例](#示例程序) · [文档](#文档) · [English](README_EN.md)
 
 </div>
 
-CActor 适合用来实现有状态会话、协作 Agent、任务队列和实时流处理。一个 Actor 可以持有一段会话或一个业务实体的状态，邮箱让它逐条处理消息，调度器让多个 Actor 并行推进。Agent 应用可以用这些原语管理会话、工具调用和恢复流程，模型调用与业务编排由应用实现。详见 [Agent 接入指南](docs/agent-integration.md)。
+CActor 适合有状态会话、业务实体、协作 Agent、任务队列和实时流处理。一个 Actor 持有一段会话或一个实体的状态，邮箱让它逐条处理消息，调度器让大量 Actor 并行推进。Agent 应用可以用这些原语管理会话、工具调用和恢复流程，模型调用与业务编排由应用实现。详见 [Agent 接入指南](docs/agent-integration.md)。
 
-当前源码版本为 **1.3.0**，公开 API 仍在演进。从 `CActorSystemFactory` 和类型化 API 开始，已有项目可查阅 [1.3.0 迁移指南](docs/MIGRATION.md) 和 [更新日志](CHANGELOG.md)。
+## 项目状态
+
+CActor 当前为 **1.3.0 开发版本**，公开 API 仍在演进。1.x 期间入口只增不删，淘汰项先标记 `@Deprecated`，到 2.0.0 再移除。已有项目可查阅 [1.3.0 迁移指南](docs/MIGRATION.md) 和[更新日志](CHANGELOG.md)。
+
+## CActor 是什么
+
+CActor 是仓颉的 **Actor 运行时**和常用并发、分布式原语库。它把“共享内存 + 锁”换成“隔离状态 + 消息”：每个 Actor 持有私有状态，外部只能往它的邮箱投消息，Actor 一次处理一条，失败交给监督树决定重启、恢复、停止还是上报。
+
+它由 15 个 cjpm 模块组成，从单机消息传递一路覆盖到远程通信、集群分片、事件溯源和背压流。应用可以只依赖 `cactor_core` 写几个 Actor，也可以按需叠加 `streams`、`remote`、`persistence`、`cluster` 和 `platform`。
+
+CActor 不替代语言自带的协程与线程原语，也不内置业务编排或模型调用。它是一层基础设施：调度、隔离、容错、位置透明由运行时负责，“做什么”由应用决定。设计参考 Akka Typed、Apache Pekko、Orleans 与 Proto.Actor，见[与成熟项目的设计对应](#与成熟项目的设计对应)。
+
+### 它承载的四类问题
+
+| 应用需要处理 | CActor 的答案 | 机制 |
+| --- | --- | --- |
+| **状态**：记忆、会话、工具调用的中间结果 | 私有上下文 | 状态只属于一个 Actor；类型化 Actor 通过返回新行为保存状态，没有共享可变字段 |
+| **并发**：成百上千个会话或实体同时推进 | 串行邮箱 + 调度器 | 每个 Actor 一次处理一条消息，内部无需加锁；调度器在固定线程池上并发推进大量 Actor |
+| **失败**：模型超时、工具异常、进程重启 | 监督树 + 持久化 | 父 Actor 按 Restart / Resume / Stop / Escalate 处理；持久化层负责重启后恢复状态 |
+| **位置**：从单进程扩展到多节点 | 位置透明 | 本地与远程引用共用 `tell` / `ask` / `watch`；集群成员、单例、分片、发布订阅与 CRDT 按需引入 |
+
+### 设计原则
+
+- **类型化优先。** 协议是一个 `enum`，`match` 的穷尽检查在编译期发现漏处理的消息；`TypedActorRef<T>` 让发错消息编译不过。
+- **状态即行为。** 类型化 Actor 用“返回下一个 `TypedBehavior`”保存状态，替代可变字段，天然无锁。
+- **失败显式。** 监督策略、退避重启、DeathWatch 和死信都可观测；经典默认策略与 Akka 一致（启动失败 / Kill / DeathPact 停止，其余异常重启）。
+- **位置透明。** 本地与远程用同一套引用，序列化、重连、去重和 TLS 由远程层处理。
+- **可测试。** `BehaviorTestKit` 做同步行为断言，`ManualTime` 注入虚拟时钟，`TestProbe` 在真实运行时验证消息。
+- **边界明确。** 语义与已知限制写在 [Actor 语义](docs/zh/akka-semantics.md) 和 [1.3.0 加固计划](docs/plan/20261130.md) 里，不隐藏取舍。
+
+### 适用与不适用
+
+- **适合**：有状态会话、业务实体、协作 Agent、任务队列、实时数据流水线，以及需要从单进程扩展到多节点的应用。
+- **需要谨慎**：硬实时或确定性延迟敏感的场景；主要负载是 CPU 密集型计算而不是消息编排；希望框架替应用完成全部业务决策。这些情况下，CActor 只是整体方案的一部分。
+
+### 项目一览
+
+| 项 | 内容 |
+| --- | --- |
+| 模块 | 15 个 workspace 模块；其中 12 个库模块发布到[仓颉中心仓](https://pkg.cangjie-lang.cn) |
+| 示例 | 127 个示例目录，CI 自检 115 个，覆盖从入门到多节点故障恢复 |
+| 工具链 | 仓颉 SDK 1.2.0（`cjc` / `cjpm`），支持 Linux 与 macOS 的 x86_64 / Arm64 目标 |
+| 许可证 | [MIT](LICENSE) |
 
 ## 快速开始
 
@@ -132,6 +174,24 @@ CActorSystemFactory → typedActorOf → TypedActorRef
 ```
 
 15 个 workspace 模块按职责分层。`foundation` 提供队列、配置、日志和序列化等基础设施，`core` 定义 Actor 和消息抽象，`runtime` 实现邮箱、调度器和生命周期，`cactor` 提供应用入口。其上可组合 `patterns`、`streams`、`remote`、`persistence`、`cluster`、`platform` 和 `xstate`。`macros` 和 `testkit` 分别支持 DSL 与测试，`examples` 和 `tests` 验证这些能力。完整依赖以 [workspace 清单](cjpm.toml) 和 [分层检查](tools/check_module_deps.py) 为准。
+
+| 模块 | 包名 | 职责 |
+| --- | --- | --- |
+| foundation | `cactor_foundation` | 队列、配置、日志、序列化、网络、DI、断路器 |
+| core | `cactor_core` | Actor、ActorRef、消息、监督、类型化行为 |
+| runtime | `cactor_runtime` | 邮箱、调度器、guardian、registry、生命周期 |
+| patterns | `cactor_patterns` | ask、路由、背压 |
+| cactor | `cactor` | 门面 API（`cactor` / `cactor.api` / `cactor.config`） |
+| macros | `cactor_macros` | `@actor`、`@Message`、`@StateMachine` |
+| streams | `cactor_streams` | `Source` / `Flow` / `Sink`、`GraphDSL` 扇出与配对 |
+| remote | `cactor_remote` | TCP、可靠投递、远程 ask / watch、TLS |
+| persistence | `cactor_persistence` | 事件日志、快照、事件溯源、持久状态、查询、投影 |
+| cluster | `cactor_cluster` | 成员协议、SBR、单例、分片、Grains、发布订阅、CRDT、`StreamRefs` |
+| testkit | `cactor_testkit` | `TestProbe`、`BehaviorTestKit`、`ManualTime`、故障注入 |
+| platform | `cactor_platform` | 会话寻址与休眠、受监督执行、持久流、Edge、MCP、鉴权 |
+| xstate | `cactor_xstate` | 状态机（实验性，已冻结） |
+| tests | `cactor_tests` | 单元与集成测试 |
+| examples | `cactor_examples` | 教程示例与端到端应用示例 |
 
 ### 与成熟项目的设计对应
 

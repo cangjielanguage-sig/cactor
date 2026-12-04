@@ -12,13 +12,55 @@ Use typed messages to drive isolated state, supervise failures, and add persiste
 [![Development version 1.3.0](https://img.shields.io/badge/version-1.3.0-orange)](CHANGELOG.md)
 [![MIT license](https://img.shields.io/badge/license-MIT-green)](LICENSE)
 
-[Quick start](#quick-start) · [Component selection](#choose-components-by-use-case) · [Runtime semantics](#runtime-and-deployment-semantics) · [Examples](#examples) · [Documentation](#documentation) · [中文](README.md)
+[Overview](#what-cactor-is) · [Quick start](#quick-start) · [Component selection](#choose-components-by-use-case) · [Runtime semantics](#runtime-and-deployment-semantics) · [Examples](#examples) · [Documentation](#documentation) · [中文](README.md)
 
 </div>
 
-CActor supports stateful sessions, collaborating agents, work queues, and real-time pipelines. An actor can own a session or a business entity. Its mailbox serializes message handling while the dispatcher lets multiple actors make progress concurrently. Agent applications can use these primitives for sessions, tool calls, and recovery while implementing model calls and orchestration in application code. See the [agent integration guide](docs/agent-integration.md).
+CActor supports stateful sessions, business entities, collaborating agents, work queues, and real-time pipelines. An actor owns a session or an entity. Its mailbox serializes message handling while the dispatcher lets many actors make progress concurrently. Agent applications can use these primitives for sessions, tool calls, and recovery while implementing model calls and orchestration in application code. See the [agent integration guide](docs/agent-integration.md).
 
-The current source version is **1.3.0** and the public API is evolving. Start with `CActorSystemFactory` and the typed API. For existing projects, see the [1.3.0 migration guide](docs/MIGRATION.md) and [changelog](CHANGELOG.md).
+## Project status
+
+CActor is currently a **1.3.0 development release** and its public API is still evolving. During 1.x, entry points are only added; anything retired is marked `@Deprecated` first and removed in 2.0.0. Existing projects can consult the [1.3.0 migration guide](docs/MIGRATION.md) and [changelog](CHANGELOG.md).
+
+## What CActor is
+
+CActor is a Cangjie **actor runtime** plus a library of common concurrency and distribution primitives. It replaces "shared memory and locks" with "isolated state and messages": each actor owns private state, others can only post to its mailbox, an actor handles one message at a time, and failures go to its supervisor to restart, resume, stop, or escalate.
+
+It is built from 15 cjpm modules, spanning in-process messaging through remoting, cluster sharding, event sourcing, and backpressured streams. An application can depend only on `cactor_core` for a few actors, then add `streams`, `remote`, `persistence`, `cluster`, and `platform` as needed.
+
+CActor does not replace the language's coroutines or threads, and it does not embed business orchestration or model calls. It is an infrastructure layer: scheduling, isolation, fault handling, and location transparency belong to the runtime; what to do belongs to the application. Its design draws on Akka Typed, Apache Pekko, Orleans, and Proto.Actor; see [design references](#design-references).
+
+### Four problems it carries
+
+| Application concern | CActor's answer | Mechanism |
+| --- | --- | --- |
+| **State**: memory, sessions, intermediate tool results | Private context | State belongs to one actor; typed actors keep state by returning a new behavior, with no shared mutable fields |
+| **Concurrency**: hundreds or thousands of sessions or entities progressing | Serial mailbox plus dispatcher | Each actor handles one message at a time, so no locks inside; the dispatcher advances many actors on a fixed thread pool |
+| **Failure**: model timeouts, tool exceptions, process restarts | Supervision tree plus persistence | The parent applies Restart / Resume / Stop / Escalate; the persistence layer restores state after a restart |
+| **Location**: from one process to many nodes | Location transparency | Local and remote refs share `tell` / `ask` / `watch`; add cluster membership, singleton, sharding, pub/sub, and CRDTs as needed |
+
+### Design principles
+
+- **Typed first.** A protocol is an `enum`, and exhaustive `match` finds unhandled messages at compile time; `TypedActorRef<T>` rejects wrong message types at compile time.
+- **State is behavior.** Typed actors keep state by returning the next `TypedBehavior` instead of mutable fields, which is lock-free by construction.
+- **Failures are explicit.** Supervision, backoff restarts, DeathWatch, and dead letters are observable; the classic default strategy matches Akka (stop on initialization failure / Kill / DeathPact, restart on other exceptions).
+- **Location is transparent.** Local and remote share one ref type; serialization, reconnection, deduplication, and TLS are handled by the remoting layer.
+- **Testable.** `BehaviorTestKit` asserts behavior synchronously, `ManualTime` injects a virtual clock, and `TestProbe` verifies messages in the real runtime.
+- **Boundaries are stated.** Semantics and known limits live in [actor semantics](docs/zh/akka-semantics.md) and the [1.3.0 hardening plan](docs/plan/20261130.md); trade-offs are not hidden.
+
+### When it fits, and when it does not
+
+- **Good fit**: stateful sessions, business entities, collaborating agents, work queues, real-time data pipelines, and applications that must grow from one process to many nodes.
+- **Use with care**: hard real-time or deterministic-latency workloads; CPU-bound computation that is not primarily message orchestration; teams that want the framework to make all business decisions. In those cases, CActor is only part of the solution.
+
+### At a glance
+
+| Item | Detail |
+| --- | --- |
+| Modules | 15 workspace modules; 12 library modules are published to the [Cangjie package registry](https://pkg.cangjie-lang.cn) |
+| Examples | 127 example directories, 115 self-checked in CI, from first steps to multi-node failure recovery |
+| Toolchain | Cangjie SDK 1.2.0 (`cjc` / `cjpm`), targeting Linux and macOS on x86_64 and Arm64 |
+| License | [MIT](LICENSE) |
 
 ## Quick start
 
@@ -132,6 +174,24 @@ CActorSystemFactory → typedActorOf → TypedActorRef
 ```
 
 The workspace has 15 modules. `foundation` supplies queues, configuration, logging, and serialization. `core` defines actors and messages. `runtime` implements mailboxes, dispatchers, and lifecycle management. `cactor` provides the application entry point. Applications can compose `patterns`, `streams`, `remote`, `persistence`, `cluster`, `platform`, and `xstate` as needed. `macros` and `testkit` support DSL and tests respectively, and `examples` and `tests` exercise the library. See the [workspace manifest](cjpm.toml) and [dependency checker](tools/check_module_deps.py) for the dependency rules.
+
+| Module | Package | Responsibility |
+| --- | --- | --- |
+| foundation | `cactor_foundation` | Queues, configuration, logging, serialization, networking, DI, circuit breaker |
+| core | `cactor_core` | Actors, ActorRef, messages, supervision, typed behaviors |
+| runtime | `cactor_runtime` | Mailboxes, dispatchers, guardian, registry, lifecycle |
+| patterns | `cactor_patterns` | Ask, routing, backpressure |
+| cactor | `cactor` | Facade API (`cactor` / `cactor.api` / `cactor.config`) |
+| macros | `cactor_macros` | `@actor`, `@Message`, `@StateMachine` |
+| streams | `cactor_streams` | `Source` / `Flow` / `Sink`, `GraphDSL` fan-out and zip |
+| remote | `cactor_remote` | TCP, reliable delivery, remote ask / watch, TLS |
+| persistence | `cactor_persistence` | Event journal, snapshots, event sourcing, durable state, queries, projections |
+| cluster | `cactor_cluster` | Membership, SBR, singleton, sharding, Grains, pub/sub, CRDTs, `StreamRefs` |
+| testkit | `cactor_testkit` | `TestProbe`, `BehaviorTestKit`, `ManualTime`, fault injection |
+| platform | `cactor_platform` | Session addressing and sleep, supervised calls, durable streams, edge, MCP, authorization |
+| xstate | `cactor_xstate` | State machines (experimental, frozen) |
+| tests | `cactor_tests` | Unit and integration tests |
+| examples | `cactor_examples` | Tutorial and end-to-end application examples |
 
 ### Design references
 
