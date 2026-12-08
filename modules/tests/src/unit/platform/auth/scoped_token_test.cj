@@ -242,4 +242,55 @@ public class ScopedTokenTest {
             case _ => @Fail("带容差应判为有效")
         }
     }
+
+    /** P1-26：带租户令牌往返后租户可读；v1（无租户）令牌仍可校验、tenantId 为空 */
+    @TestCase
+    public func tenantTokenRoundTripAndLegacyCompat(): Unit {
+        let now = authNow()
+        let v2 = ScopedTokenCodec.issueWithTenant("tenant-secret", "acme", "alice", "/user/session-a",
+            ["call"], ttlMillis: 60_000, nowMillis: now)
+        match (ScopedTokenCodec.verify("tenant-secret", v2, nowMillis: now)) {
+            case Valid(t) =>
+                @Expect(t.tenantId, "acme")
+                @Expect(t.subject, "alice")
+                @Expect(t.inTenant("acme"), true)
+                @Expect(t.inTenant("other"), false)
+                @Expect(t.inTenant(""), true)  // 空期望 = 不做约束
+            case _ => @Fail("带租户令牌应校验通过")
+        }
+        // 旧 v1 令牌仍有效，tenantId 为空
+        let v1 = ScopedTokenCodec.issue("tenant-secret", "bob", "/user/session-b", ["call"],
+            ttlMillis: 60_000, nowMillis: now)
+        match (ScopedTokenCodec.verify("tenant-secret", v1, nowMillis: now)) {
+            case Valid(t) =>
+                @Expect(t.tenantId, "")
+                @Expect(t.inTenant(""), true)
+            case _ => @Fail("v1 令牌应向后兼容")
+        }
+    }
+
+    /** P1-26：绑定租户的 AuthGate 拒绝别的租户令牌（403），接受同租户 */
+    @TestCase
+    public func gateRejectsCrossTenantToken(): Unit {
+        let now = authNow()
+        let gate = AuthGate("tenant-secret", tenantId: "acme")
+        let acme = ScopedTokenCodec.issueWithTenant("tenant-secret", "acme", "alice", "/user/s",
+            ["call"], ttlMillis: 60_000, nowMillis: now)
+        let rogue = ScopedTokenCodec.issueWithTenant("tenant-secret", "rogue", "mallory", "/user/s",
+            ["call"], ttlMillis: 60_000, nowMillis: now)
+        match (gate.authenticate(Some(acme))) {
+            case Allowed(t) => @Expect(t.tenantId, "acme")
+            case Rejected(status, reason) => @Fail("同租户令牌应通过: ${status} ${reason}")
+        }
+        match (gate.authenticate(Some(rogue))) {
+            case Rejected(status, _) => @Expect(status, 403)
+            case Allowed(_) => @Fail("跨租户令牌应被拒绝")
+        }
+        // 未绑定租户的网关接受任意租户（默认不约束）
+        let open = AuthGate("tenant-secret")
+        match (open.authenticate(Some(rogue))) {
+            case Allowed(_) => ()
+            case Rejected(status, reason) => @Fail("未绑定租户不应拒绝: ${status} ${reason}")
+        }
+    }
 }

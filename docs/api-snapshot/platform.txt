@@ -8,7 +8,7 @@ cactor_platform.auth :: AuthDecision.| Rejected(Int64, String)
 cactor_platform.auth :: AuthGate.public func authenticate(tokenText: Option<String>): AuthDecision
 cactor_platform.auth :: AuthGate.public func authorizeToken(token: ScopedToken, targetPath: String, op: AccessOp): Bool
 cactor_platform.auth :: AuthGate.public func check(tokenText: Option<String>, targetPath: String, op: AccessOp): AuthDecision
-cactor_platform.auth :: AuthGate.public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer(), revocation!: Option<TokenRevocation>= None, clockSkewToleranceMillis!: Int64 = 0)
+cactor_platform.auth :: AuthGate.public init(secret: String, authorizer!: TokenAuthorizer = ScopedTokenAuthorizer(), revocation!: Option<TokenRevocation>= None, clockSkewToleranceMillis!: Int64 = 0, tenantId!: String = "")
 cactor_platform.auth :: InMemoryTokenRevocation.public func isRevoked(tokenId: String): Bool
 cactor_platform.auth :: InMemoryTokenRevocation.public func revoke(tokenId: String): Unit
 cactor_platform.auth :: InMemoryTokenRevocation.public func size(): Int64
@@ -16,15 +16,18 @@ cactor_platform.auth :: InMemoryTokenRevocation.public init()
 cactor_platform.auth :: ScopedToken.public func allows(op: AccessOp): Bool
 cactor_platform.auth :: ScopedToken.public func covers(targetPath: String): Bool
 cactor_platform.auth :: ScopedToken.public func expired(nowMillis: Int64, toleranceMillis!: Int64 = 0): Bool
-cactor_platform.auth :: ScopedToken.public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64, tokenId!: String = "")
+cactor_platform.auth :: ScopedToken.public func inTenant(expected: String): Bool
+cactor_platform.auth :: ScopedToken.public init(subject: String, actorPath: String, scopes: Array<String>, expiresAtMillis: Int64, tokenId!: String = "", tenantId!: String = "")
 cactor_platform.auth :: ScopedToken.public let actorPath: String
 cactor_platform.auth :: ScopedToken.public let expiresAtMillis: Int64
 cactor_platform.auth :: ScopedToken.public let scopes: Array<String>
 cactor_platform.auth :: ScopedToken.public let subject: String
+cactor_platform.auth :: ScopedToken.public let tenantId: String
 cactor_platform.auth :: ScopedToken.public let tokenId: String
 cactor_platform.auth :: ScopedTokenAuthorizer.public func authorize(token: ScopedToken, targetPath: String, op: AccessOp): Bool
 cactor_platform.auth :: ScopedTokenAuthorizer.public init()
 cactor_platform.auth :: ScopedTokenCodec.public static func issue(secret: String, subject: String, actorPath: String, scopes: Array<String>, ttlMillis!: Int64, nowMillis!: Int64): String
+cactor_platform.auth :: ScopedTokenCodec.public static func issueWithTenant(secret: String, tenantId: String, subject: String, actorPath: String, scopes: Array<String>, ttlMillis!: Int64, nowMillis!: Int64): String
 cactor_platform.auth :: ScopedTokenCodec.public static func verify(secret: String, token: String, nowMillis!: Int64, clockSkewToleranceMillis!: Int64 = 0): ScopedTokenResult
 cactor_platform.auth :: ScopedTokenResult.| Expired(ScopedToken)
 cactor_platform.auth :: ScopedTokenResult.| Invalid(String)
