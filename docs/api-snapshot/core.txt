@@ -814,6 +814,7 @@ cactor_core.supervision :: CircuitState.| Closed
 cactor_core.supervision :: CircuitState.| HalfOpen
 cactor_core.supervision :: CircuitState.| Open
 cactor_core.supervision :: DefaultSupervisionStrategy.public static func defaultDecider(exception: Exception): SupervisionDirective
+cactor_core.supervision :: DefaultSupervisionStrategy.public static func defaultStrategy(): OneForOneStrategy
 cactor_core.supervision :: DefaultSupervisionStrategy.public static func oneForAll(): OneForAllStrategy
 cactor_core.supervision :: DefaultSupervisionStrategy.public static func oneForOne(): OneForOneStrategy
 cactor_core.supervision :: DefaultSupervisionStrategy.public static func restartAlways(): OneForOneStrategy
@@ -862,10 +863,12 @@ cactor_core.supervision :: OneForAllStrategy.public func decide(failure: ActorFa
 cactor_core.supervision :: OneForAllStrategy.public func resetRetryInfo(): Unit
 cactor_core.supervision :: OneForAllStrategy.public init(maxRetries: Int32, withinTimeRange: Duration, decider: (Exception)->SupervisionDirective)
 cactor_core.supervision :: OneForOneStrategy.public func decide(failure: ActorFailure): SupervisionDirective
+cactor_core.supervision :: OneForOneStrategy.public func removeRetryInfo(actor: ActorRef): Unit
 cactor_core.supervision :: OneForOneStrategy.public func resetRetryInfo(actor: ActorRef): Unit
 cactor_core.supervision :: OneForOneStrategy.public init(maxRetries: Int32, withinTimeRange: Duration, decider: (Exception)->SupervisionDirective)
 cactor_core.supervision :: RestForOneStrategy.public func appliesToAllChildren(): Bool
 cactor_core.supervision :: RestForOneStrategy.public func decide(failure: ActorFailure): SupervisionDirective
+cactor_core.supervision :: RestForOneStrategy.public func removeRetryInfo(actor: ActorRef): Unit
 cactor_core.supervision :: RestForOneStrategy.public func resetRetryInfo(actor: ActorRef): Unit
 cactor_core.supervision :: RestForOneStrategy.public func restForOne(): Bool
 cactor_core.supervision :: RestForOneStrategy.public init(maxRetries: Int32, withinTimeRange: Duration, decider: (Exception)->SupervisionDirective)
@@ -949,12 +952,14 @@ cactor_core.system :: ActorSystemSettings.public func withDispatcherMode(mode: D
 cactor_core.system :: ActorSystemSettings.public func withExtension(name: String, factory: ()->ActorSystemExtension): ActorSystemSettings
 cactor_core.system :: ActorSystemSettings.public func withMaxActors(n: Int64): ActorSystemSettings
 cactor_core.system :: ActorSystemSettings.public func withName(name: String): ActorSystemSettings
+cactor_core.system :: ActorSystemSettings.public func withScheduler(scheduler: ActorScheduler): ActorSystemSettings
 cactor_core.system :: ActorSystemSettings.public init(name: String)
 cactor_core.system :: ActorSystemSettings.public let actorMemoryBudgetBytes: Int64
 cactor_core.system :: ActorSystemSettings.public let defaultMailbox: String
 cactor_core.system :: ActorSystemSettings.public let dispatcherMode: DispatcherMode
 cactor_core.system :: ActorSystemSettings.public let maxActors: Int64
 cactor_core.system :: ActorSystemSettings.public let name: String
+cactor_core.system :: ActorSystemSettings.public let scheduler: ActorScheduler
 cactor_core.system :: ActorSystemSettings.public static func default(name: String): ActorSystemSettings
 cactor_core.system :: ActorSystemSettings.public static func highThroughput(name: String): ActorSystemSettings
 cactor_core.system :: ActorSystemSettings.public static func lowLatency(name: String): ActorSystemSettings

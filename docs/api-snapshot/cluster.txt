@@ -607,7 +607,7 @@ cactor_cluster.monitoring :: MetricsExporter.public func renderPrometheus(perAct
 cactor_cluster.monitoring :: MetricsExporter.public init(system: CActorSystem)
 cactor_cluster.monitoring :: public class MetricsExporter
 cactor_cluster.ops :: public func attachClusterRoutes(mgmt: ManagementServer, cluster: Cluster, sharding!: Option<ClusterSharding>= None<ClusterSharding>, singletons!: Array<ClusterSingleton>= Array<ClusterSingleton>()): ManagementServer
-cactor_cluster.ops :: public func attachFaultInjectionRoutes(mgmt: ManagementServer, transport: BlackholeTransport, allowAll!: Bool = true): ManagementServer
+cactor_cluster.ops :: public func attachFaultInjectionRoutes(mgmt: ManagementServer, transport: BlackholeTransport, allowAll!: Bool = true, enabled!: Bool = false): ManagementServer
 cactor_cluster.ops :: public func clusterStatusJson(cluster: Cluster): String
 cactor_cluster.ops :: public func faultInjectionJson(transport: BlackholeTransport): String
 cactor_cluster.ops :: public func shardingStatusJson(region: ClusterSharding): String

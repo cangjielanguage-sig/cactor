@@ -534,7 +534,7 @@ public class TypedPersistenceTest {
         let journal = MemoryEventStore()
         journal.append(pid, Array<Event>(10, { i => BasicEvent("s${i + 1}", pid, "Added", "1") }), 0)
         let snaps = MemorySnapshotStore()
-        snaps.saveSnapshot(BasicSnapshot(pid.id, 20, "20|false"))
+        snaps.saveSnapshot(BasicSnapshot(pid, 20, "20|false"))
         let kit = ActorTestKit("tp-snap-ahead")
         let rec = EventRecorder()
         kit.system.typed().actorOf(tpCounter("snap-ahead", journal, rec).withSnapshots(snaps, tpCodec).behavior(),

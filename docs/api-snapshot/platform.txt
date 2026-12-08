@@ -184,11 +184,14 @@ cactor_platform.edge :: EdgeRequest.public let headers: HashMap<String, String>
 cactor_platform.edge :: EdgeRequest.public let method: String
 cactor_platform.edge :: EdgeRequest.public let path: String
 cactor_platform.edge :: EdgeRequest.public let remoteAddr: String
+cactor_platform.edge :: EdgeRouter.public func close(): Unit
 cactor_platform.edge :: EdgeRouter.public func connect(sessionId: String, resumeToken!: Option<String>= None, accessToken!: Option<String>= None, callerId!: String = ""): EdgeConnectResult
+cactor_platform.edge :: EdgeRouter.public func disconnect(sessionId: String): Unit
 cactor_platform.edge :: EdgeRouter.public func hasStream(sessionId: String): Bool
 cactor_platform.edge :: EdgeRouter.public func issueRecoveryToken(sessionId: String, lastAck: Int64, ttl!: Duration = DEFAULT_EDGE_TOKEN_TTL): String
 cactor_platform.edge :: EdgeRouter.public func publish(sessionId: String, payload: String, producerId!: String = ""): Int64
 cactor_platform.edge :: EdgeRouter.public func resolveActor(sessionId: String): Option<ActorRef>
+cactor_platform.edge :: EdgeRouter.public func stop(): Unit
 cactor_platform.edge :: EdgeRouter.public func streamFor(sessionId: String): DurableStream
 cactor_platform.edge :: EdgeRouter.public init(system: CActorSystem, store: DurableStateStore, resolver: EdgeActorResolver, secret: String, messages!: EdgeMessageFactory = StringEdgeMessages(), replies!: EdgeReplyEncoder = StringEdgeReplies(), streamTtlSeconds!: Int64 = 0, auth!: Option<AuthGate>= None, rateLimiter!: Option<RateLimiter>= None, tokenClockSkewToleranceMillis!: Int64 = 0)
 cactor_platform.edge :: EdgeSse.public static func encode(records: Array<StreamRecord>): String

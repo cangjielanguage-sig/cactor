@@ -208,7 +208,7 @@ public class ShardingRebalanceTest {
 
         // 新实体必须全部落在目标宿主 b 上，且 a 上 S 的实体数最终归零（含探针实体随移交停止）
         @Expect(awaitCondition(RB_WAIT, { =>
-            (ra.shardLoad()[targetShard] ?? 0) == 0 && (rb.shardLoad()[targetShard] ?? 0) >= 20
+            ra.shardLoad()[targetShard] == 0 && rb.shardLoad()[targetShard] >= 20
         }), true)
 
         ra.stop()

@@ -264,7 +264,9 @@ public class MemoryEventStore <: EventStore {
  * - fsync（默认开启）：append / saveEvent 返回时事件已落盘，并发写同一日志的写者合并为一次 fsync（组提交）；
  *   fsync = false 时只保证进程崩溃（kill -9）不丢，不保证断电不丢
  * - 常驻追加句柄，超过 maxOpenFiles 个时关闭最近最少使用的（关闭前把未落盘的写入 fsync）
- * - 同一进程里可以对同一目录建多个存储实例（例如模拟重启）：每次操作前比较文件大小，被别的实例改过就重新扫描
+ * - 同一进程里可以对同一目录建多个存储实例（例如模拟重启）：追加前用进程内版本号判断是否被别的实例改过，
+ *   改过就重新扫描。注意这是**进程内**检测，不覆盖跨进程并发写：两个进程同时写同一标识会让序号校验发现
+ *   冲突（JournalConflictException）。跨进程写需外部串行化（日志层尚未内置跨进程锁，见 docs/plan/20261208.md P1-20）
  */
 // 进程内目录扫描次数：回归测试据此证明 persistenceIds() 不再是每次调用都扫目录
 let persistenceIdScanCounter = AtomicInt64(0)

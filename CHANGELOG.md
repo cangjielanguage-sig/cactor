@@ -7,6 +7,32 @@
 
 ## [未发布]
 
+### 🛡️ 生产就绪度修复（2026-12-08，见 `docs/plan/20261208.md`）
+
+#### 💥 行为变更（需关注）
+
+- **经典 Actor 默认监督策略改为有上限**（P1-1，`cactor_core.supervision`）：未指定策略时使用 `DefaultSupervisionStrategy.defaultStrategy()` = 1 分钟最多重启 10 次、超过即停止（对齐 Akka 经典默认），不再无限重启。需要无限重试时显式使用 `restartAlways()`。这消除了"有 bug 的 Actor 每条消息重启一次、CPU 打满且永不停止"的热循环。
+- **`ActorLifecycleManager` 停止/重启改用 `cactor_core.message.StopMessage`**（P1-3）：此前投递的是本包自定义同名类型，Cell 不识别，调用 `stop` 后 Actor 实际不停、管理器状态却说谎。删除包内重复的 `StartMessage`/`StopMessage` 定义。
+- **`CActorRuntime.resumeActor` 改为显式抛 `UnsupportedContextException`**（P1-5）：运行时没有挂起/恢复能力，此前空实现会让调用方误以为成功。
+- **`ActorSystemSettings` 新增 `scheduler` 字段与 `withScheduler`**（P1-6）：经 settings 构造的系统现在会沿用注入的虚拟时钟；此前该路径会静默丢失调度器，导致虚拟时钟失效。
+- **`SessionRegistry` 未配置投递通道时改为抛错**（P1-29）：此前 `case None => ()` 静默丢弃消息。
+- **`KvStore.incr` 遇到非数值旧值改为抛错**（P1-28）：此前静默按 0 处理，会悄悄清零计数。
+- **故障注入端点的变更端点默认关闭**（P1-11）：`/cluster/blackhole`、`/cluster/heal` 需 `attachFaultInjectionRoutes(..., enabled: true)` 才生效，只读 `/cluster/faults` 仍可用。
+- **xstate 模块收敛**（P0-1/P0-2）：删除 `features/hierarchical`、`features/parallel`、`lang/macros` 与 `core/factory` 的企业级空壳；保留状态机数据模型与转换引擎，`StateMachineActor` 现已真正驱动转换并回发响应。
+
+#### 🐛 正确性修复
+
+- **集群分片路由统一走 `ownerOfShard`**（P0-3，`cactor_cluster.membership`）：`routeNow` 此前只用 rendezvous 哈希，与托管判定（覆盖表 → 持久化归属 → 哈希）不同源，再平衡后消息投错节点并造成归属抖动。现两者同源。
+- **持久化恢复增加"快照序号 > 日志最高序号"对称检查**（P0-4，`event_sourced_actor` 与 `typed/engine`）：此前该反向缺口会被误判为恢复成功，随后每次 append 冲突并无限重启。现显式抛出可诊断异常。
+- **ddata 副本确认增加目标准入**（P1-8，`cactor_cluster.ddata`）：只接受本次写/读实际发往节点的 WA/RA，挡住非目标节点伪造确认提前满足多数派。
+- **`DurableTopic.publish` 改为先写消息体再推进序号**（P1-18）：避免崩溃留下"序号被占、消息体永缺"的空洞。
+- **`Projection.runOnce` 每条事件后立即落盘偏移**（P1-19）：崩溃窗口压到一条事件，语义明确为 at-least-once，`apply` 需幂等。
+- **睡醒管理器落盘失败保持会话唤醒**（P1-22，`sleepable` / `cluster_sleep`）：不再把异常抛给管理器导致其重启、清空会话表、丢失全部会话状态。
+- **`EdgeRouter` 新增 `stop()` / `close()` / `disconnect()`**（P1-23）：停止并回收出站 sink 与流表，修复只增不减导致的 Actor/内存增长。
+- **监督 `retryHistory` 清理 + 原子化 + 上限**（P1-2）：Actor 终止时移除其记录，查-建合并为原子操作，并设 4096 条兜底上界。
+- **远程加固**（P1-12/15/16）：未配置节点认证时启动 WARN；ACK 回显 MAC 改常量时间比较；对端提供的地址/控制文本在日志中单行化，防日志注入。
+- **顶层 Actor 登记/注销竞态**（P1-4）：生命周期登记也放进 `creationLock`，与注销互斥。
+
 - G1-8 测试去时序化：吞吐量用例等待 Actor 回复并核对实际处理数，关闭用例直接测量协调关闭。可靠投递、持久化查询和写冲突用例使用确认或条件同步。测试源码 `sleep(` 降至 49 处，含 6 处会话生命周期 API 调用。
 - G2-3 增加 1,000 个持久化标识的索引回归，验证重开后的发现、增删与免重复扫描。
 

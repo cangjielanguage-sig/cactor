@@ -290,11 +290,13 @@ class Flaky <: Actor {
 @Test
 public class DefaultSupervisionTest {
     @TestCase
-    public func testDefaultStrategyRestartsWithoutLimit(): Unit {
-        // 与 Akka 经典 API 相同：未指定策略时不限次数重启（旧默认值一分钟内第 4 次失败就永久停止 Actor）
+    public func testDefaultStrategyRestartsUpToLimitThenStops(): Unit {
+        // P1-1：默认策略对齐 Akka 经典 —— 1 分钟内最多重启 10 次，超过即停止。
+        // 有 bug 的 Actor 因此不会每条消息都重启、形成永不停止的热循环。
         let system = CActorSystemFactory.create("default-supervision")
         let rec = EventRecorder()
         let r = system.actorOf({ => Flaky(rec) }, "flaky")
+        // 前 10 次失败：都在重试上限内，各触发一次重启，Actor 仍存活
         for (i in 0..10) {
             r << StringMessage("boom")
             r << StringMessage("ok-${i}")
@@ -302,6 +304,9 @@ public class DefaultSupervisionTest {
         @Expect(awaitCondition(Duration.second * 5, { => rec.count("ok-9") == 1 }), true)
         @Expect(rec.count("restarted"), 10)
         @Expect(system.lookup("/user/flaky").isSome(), true)
+        // 第 11 次失败越过上限：Actor 被停止，而不是继续重启
+        r << StringMessage("boom")
+        @Expect(awaitCondition(Duration.second * 5, { => system.lookup("/user/flaky").isNone() }), true)
         system.terminate()
     }
 }

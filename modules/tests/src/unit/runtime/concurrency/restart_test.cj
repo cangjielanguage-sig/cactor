@@ -12,7 +12,7 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import cactor.api.{CActorSystemFactory}
 import cactor_core.actor.{Actor, PropsFactory}
-import cactor_core.supervision.{DefaultSupervisionStrategy}
+import cactor_core.supervision.{DefaultSupervisionStrategy, OneForOneStrategy, SupervisionDirective}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_core.context.{ActorContext}
 import cactor_testkit.{awaitCondition}
@@ -101,12 +101,12 @@ public class SupervisionRestartTest {
         let runtime = system.getRuntime()
         let created = AtomicInt64(0)
         let lastCount = AtomicInt64(0)
-        // 显式使用有上限的 OneForOne 策略：1 分钟内最多重启 3 次，第 4 次失败后停止
-        //（未指定策略时与 Akka 经典 API 相同，不限次数重启，见 DefaultSupervisionTest）
+        // 显式使用有上限的 OneForOne 策略：1 分钟内最多重启 3 次，第 4 次失败后停止。
+        // （默认策略现对齐 Akka 经典 = 10 次/分钟，见 DefaultSupervisionTest；这里用更小上限隔离本用例）
         let props = PropsFactory.create<Actor>({ =>
             created.fetchAdd(1)
             FlakyActor(lastCount, ArrayList<String>(), Mutex())
-        }).withSupervisorStrategy(DefaultSupervisionStrategy.oneForOne())
+        }).withSupervisorStrategy(OneForOneStrategy(3, Duration.minute, { _ => SupervisionDirective.Restart }))
         let ref = system.actorOf(props, "flaky-limit")
         for (_ in 0..4) {
             ref.tell(StringMessage("boom"))

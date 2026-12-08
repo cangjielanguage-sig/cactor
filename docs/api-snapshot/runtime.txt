@@ -483,16 +483,10 @@ cactor_runtime.lifecycle :: CoordinatedShutdown.public static let PhaseServiceRe
 cactor_runtime.lifecycle :: CoordinatedShutdown.public static let PhaseServiceStop
 cactor_runtime.lifecycle :: CoordinatedShutdown.public static let PhaseServiceUnbind
 cactor_runtime.lifecycle :: CoordinatedShutdown.public static let PhaseSystemTerminate
-cactor_runtime.lifecycle :: StartMessage.public func messageType(): String
-cactor_runtime.lifecycle :: StartMessage.public init()
-cactor_runtime.lifecycle :: StopMessage.public func messageType(): String
-cactor_runtime.lifecycle :: StopMessage.public init()
 cactor_runtime.lifecycle :: public class ActorLifecycleManager
 cactor_runtime.lifecycle :: public class CoordinatedShutdown
 cactor_runtime.lifecycle :: public enum ActorLifecycleState
 cactor_runtime.lifecycle :: public struct ActorLifecycleInfo
-cactor_runtime.lifecycle :: public struct StartMessage <: SystemMessage
-cactor_runtime.lifecycle :: public struct StopMessage <: SystemMessage
 cactor_runtime.mailbox :: BatchDequeueSemantics.func dequeueBatch(max: Int32): Array<Envelope>
 cactor_runtime.mailbox :: ControlClassifier.public static func isControl(msg: Message): Bool
 cactor_runtime.mailbox :: FoundationMailbox.public func capacity(): Int64

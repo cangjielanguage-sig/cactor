@@ -107,27 +107,11 @@ cactor_xstate.core.engine :: TransitionExecutionResult.public static func create
 cactor_xstate.core.engine :: public struct EngineStatistics
 cactor_xstate.core.engine :: public struct PatternTransitionEngine
 cactor_xstate.core.engine :: public struct TransitionExecutionResult
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public init(enableEventSourcing: Bool, enableStateSnapshots: Bool, enableDistributedSync: Bool, enableRealTimeMonitoring: Bool, enableFaultRecovery: Bool, performanceOptimizations: Bool)
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let enableDistributedSync: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let enableEventSourcing: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let enableFaultRecovery: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let enableRealTimeMonitoring: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let enableStateSnapshots: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public let performanceOptimizations: Bool
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public static func createDefault(): EnterpriseStateMachineConfig
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public static func createFullEnterprise(): EnterpriseStateMachineConfig
-cactor_xstate.core.factory :: EnterpriseStateMachineConfig.public static func createHighPerformance(): EnterpriseStateMachineConfig
-cactor_xstate.core.factory :: EnterpriseStateMachineFactory.public static func create(system: CActorSystem, machineDefinition: StateMachineDefinition, config: EnterpriseStateMachineConfig, name: String): ActorRef
-cactor_xstate.core.factory :: EnterpriseStateMachineFactory.public static func createCluster(systems: Array<CActorSystem>, machineDefinition: StateMachineDefinition, config: EnterpriseStateMachineConfig, clusterName: String): Array<ActorRef>
-cactor_xstate.core.factory :: EnterpriseStateMachineFactory.public static func createHierarchical(system: CActorSystem, rootMachineDefinition: StateMachineDefinition, childMachineDefinitions: HashMap<String, StateMachineDefinition>, config: EnterpriseStateMachineConfig, name: String): ActorRef
-cactor_xstate.core.factory :: EnterpriseStateMachineFactory.public static func createParallel(system: CActorSystem, regionMachineDefinitions: HashMap<String, StateMachineDefinition>, config: EnterpriseStateMachineConfig, name: String): Array<ActorRef>
 cactor_xstate.core.factory :: StateMachineTemplateFactory.public static func createApprovalTemplate(): StateMachineDefinition
 cactor_xstate.core.factory :: StateMachineTemplateFactory.public static func createFileProcessingTemplate(): StateMachineDefinition
 cactor_xstate.core.factory :: StateMachineTemplateFactory.public static func createOrderProcessingTemplate(): StateMachineDefinition
 cactor_xstate.core.factory :: StateMachineTemplateFactory.public static func createUserSessionTemplate(): StateMachineDefinition
 cactor_xstate.core.factory :: StateMachineTemplateFactory.public static func createWorkflowTemplate(): StateMachineDefinition
-cactor_xstate.core.factory :: public struct EnterpriseStateMachineConfig
-cactor_xstate.core.factory :: public struct EnterpriseStateMachineFactory
 cactor_xstate.core.factory :: public struct StateMachineTemplateFactory
 cactor_xstate.core.machine :: StateMachineBuilder.public func build(): StateMachineDefinition
 cactor_xstate.core.machine :: StateMachineBuilder.public init()
@@ -273,65 +257,3 @@ cactor_xstate.core.types :: public struct SimpleGuard <: GuardCondition
 cactor_xstate.core.types :: public struct TimerEvent <: StateMachineEvent
 cactor_xstate.core.types :: public struct TransitionBuilder
 cactor_xstate.core.types :: public struct TransitionDefinition
-cactor_xstate.features.hierarchical :: HierarchicalState.func getChildStates(): Array<String>
-cactor_xstate.features.hierarchical :: HierarchicalState.func getInitialChildState(): Option<String>
-cactor_xstate.features.hierarchical :: HierarchicalState.func getParentStateId(): Option<String>
-cactor_xstate.features.hierarchical :: HierarchicalState.func isCompoundState(): Bool
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func equals(other: StateMachineState): Bool
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func getChildStates(): Array<String>
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func getDisplayName(): String
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func getInitialChildState(): Option<String>
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func getParentStateId(): Option<String>
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func getStateId(): String
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func isCompoundState(): Bool
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public func isInitial(): Bool
-cactor_xstate.features.hierarchical :: HierarchicalStateImpl.public init(stateId: String, displayName: String, parentStateId: Option<String>, childStates: Array<String>, isInitialState: Bool, isCompound: Bool, initialChildState: Option<String>)
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public func createChildActor(childStateId: String, childMachineDefinition: StateMachineDefinition, system: CActorSystem): Unit
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public func getCurrentHierarchicalState(): String
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public func receive(message: Message, context: ActorContext): MessageResult
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public init(machineDefinition: StateMachineDefinition, parentActor: Option<ActorRef>)
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public prop description: String
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineActor.public prop name: String
-cactor_xstate.features.hierarchical :: HierarchicalStateMachineFactory.public static func create(system: CActorSystem, machineDefinition: StateMachineDefinition, actorName: String): ActorRef
-cactor_xstate.features.hierarchical :: public class HierarchicalStateMachineActor <: Actor
-cactor_xstate.features.hierarchical :: public interface HierarchicalState <: StateMachineState
-cactor_xstate.features.hierarchical :: public struct HierarchicalStateImpl <: HierarchicalState
-cactor_xstate.features.hierarchical :: public struct HierarchicalStateMachineFactory
-cactor_xstate.features.parallel :: ParallelState.func getRegionInitialState(regionId: String): Option<String>
-cactor_xstate.features.parallel :: ParallelState.func getRegions(): Array<String>
-cactor_xstate.features.parallel :: ParallelState.func isParallelState(): Bool
-cactor_xstate.features.parallel :: ParallelStateImpl.public func equals(other: StateMachineState): Bool
-cactor_xstate.features.parallel :: ParallelStateImpl.public func getDisplayName(): String
-cactor_xstate.features.parallel :: ParallelStateImpl.public func getRegionInitialState(regionId: String): Option<String>
-cactor_xstate.features.parallel :: ParallelStateImpl.public func getRegions(): Array<String>
-cactor_xstate.features.parallel :: ParallelStateImpl.public func getStateId(): String
-cactor_xstate.features.parallel :: ParallelStateImpl.public func isInitial(): Bool
-cactor_xstate.features.parallel :: ParallelStateImpl.public func isParallelState(): Bool
-cactor_xstate.features.parallel :: ParallelStateImpl.public init(stateId: String, displayName: String, regions: Array<String>, regionInitialStates: HashMap<String, String>, isInitialState: Bool)
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func addCompletionCallback(callback: ()->Unit): Unit
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func addRegion(regionId: String, initialState: String): Unit
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func getCurrentParallelState(): String
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func receive(message: Message, context: ActorContext): MessageResult
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func removeRegion(regionId: String): Unit
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public func synchronizeRegions(): Unit
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public init(machineDefinition: StateMachineDefinition)
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public prop description: String
-cactor_xstate.features.parallel :: ParallelStateMachineActor.public prop name: String
-cactor_xstate.features.parallel :: ParallelStateMachineFactory.public static func create(system: CActorSystem, machineDefinition: StateMachineDefinition, actorName: String): ActorRef
-cactor_xstate.features.parallel :: RegionState.public init(regionId: String, currentState: String, isActive: Bool)
-cactor_xstate.features.parallel :: RegionState.public let currentState: String
-cactor_xstate.features.parallel :: RegionState.public let isActive: Bool
-cactor_xstate.features.parallel :: RegionState.public let regionId: String
-cactor_xstate.features.parallel :: public class ParallelStateMachineActor <: Actor
-cactor_xstate.features.parallel :: public interface ParallelState <: StateMachineState
-cactor_xstate.features.parallel :: public struct ParallelStateImpl <: ParallelState
-cactor_xstate.features.parallel :: public struct ParallelStateMachineFactory
-cactor_xstate.features.parallel :: public struct RegionState
-cactor_xstate.lang :: XStateLangPackage.public static func getInfo(): String
-cactor_xstate.lang :: public struct XStateLangPackage
-cactor_xstate.lang.macros :: XStateDSLSupport.public static func createActionBuilder(): String
-cactor_xstate.lang.macros :: XStateDSLSupport.public static func createGuardBuilder(): String
-cactor_xstate.lang.macros :: XStateDSLSupport.public static func createStateBuilder(): String
-cactor_xstate.lang.macros :: XStateDSLSupport.public static func createStateMachineBuilder(): String
-cactor_xstate.lang.macros :: XStateDSLSupport.public static func createTransitionBuilder(): String
-cactor_xstate.lang.macros :: public struct XStateDSLSupport
