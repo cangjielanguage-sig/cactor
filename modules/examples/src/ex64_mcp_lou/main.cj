@@ -164,7 +164,7 @@ func buildApp(mcp: McpServer, port: UInt16): Lou {
     let app = Lou([withHost("127.0.0.1"), withPort(port), withHideBanner(), withHideRoutes()])
     app.post("/mcp", { ctx =>
         let body = String.fromUtf8(ctx.bodyRaw()).trimAscii()
-        let resp = mcp.handle("/mcp", body)
+        let resp = mcp.handleRequest("/mcp", body)
         ctx.setSingleHeader("Content-Type", "application/json")
         ctx.writeString(resp.body)
     })
@@ -220,34 +220,34 @@ main(args: Array<String>): Int64 {
 
         let c = Checker()
         println("\n[1] 握手与工具清单")
-        let initResult = resultOf(mcp.handle("/mcp", rpcBody(1, "initialize", JsonObject())).body)
+        let initResult = resultOf(mcp.handleRequest("/mcp", rpcBody(1, "initialize", JsonObject())).body)
         let info = initResult.get("serverInfo").getOrThrow().asObject()
         c.check(info.get("name").getOrThrow().asString().getValue() == "ex64-mcp", "initialize 返回 serverInfo")
-        let tools = resultOf(mcp.handle("/mcp", rpcBody(2, "tools/list", JsonObject())).body)
+        let tools = resultOf(mcp.handleRequest("/mcp", rpcBody(2, "tools/list", JsonObject())).body)
             .get("tools").getOrThrow().asArray()
         c.check(tools.size() == 2, "tools/list 返回 2 个工具")
 
         println("\n[2] 业务调用：add_item 累加")
-        let add1 = resultOf(mcp.handle("/mcp", rpcBody(3, "tools/call",
+        let add1 = resultOf(mcp.handleRequest("/mcp", rpcBody(3, "tools/call",
             callParams("add_item", criteria([("qty", 2)])))).body)
         // 上面故意缺 sku：业务失败，但协议成功
         c.check(isError(add1), "缺 sku → isError=true：${contentText(add1)}")
         let args1 = JsonObject()
         args1.put("sku", JsonString("apple"))
         args1.put("qty", JsonInt(2))
-        let add2 = resultOf(mcp.handle("/mcp", rpcBody(4, "tools/call", callParams("add_item", args1))).body)
+        let add2 = resultOf(mcp.handleRequest("/mcp", rpcBody(4, "tools/call", callParams("add_item", args1))).body)
         c.check(!isError(add2) && contentText(add2).contains("\"total\":2"), "第一次入库：${contentText(add2)}")
         let args2 = JsonObject()
         args2.put("sku", JsonString("apple"))
         args2.put("qty", JsonInt(3))
-        let add3 = resultOf(mcp.handle("/mcp", rpcBody(5, "tools/call", callParams("add_item", args2))).body)
+        let add3 = resultOf(mcp.handleRequest("/mcp", rpcBody(5, "tools/call", callParams("add_item", args2))).body)
         c.check(contentText(add3).contains("\"total\":5"), "第二次入库累计 5：${contentText(add3)}")
-        let list = resultOf(mcp.handle("/mcp", rpcBody(6, "tools/call",
+        let list = resultOf(mcp.handleRequest("/mcp", rpcBody(6, "tools/call",
             callParams("list_items", JsonObject()))).body)
         c.check(contentText(list).contains("\"apple\":5"), "list_items：${contentText(list)}")
 
         println("\n[3] 协议错误：未知工具")
-        let unknown = json(mcp.handle("/mcp", rpcBody(7, "tools/call",
+        let unknown = json(mcp.handleRequest("/mcp", rpcBody(7, "tools/call",
             callParams("nope", JsonObject()))).body)
         let code = unknown.get("error").getOrThrow().asObject().get("code").getOrThrow().asInt().getValue()
         c.check(code == MCP_INVALID_PARAMS, "未知工具 → -32602（实际 ${code}）")

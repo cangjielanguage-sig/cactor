@@ -100,6 +100,7 @@ cactor_platform.durable :: DurableResponse.public let body: String
 cactor_platform.durable :: DurableResponse.public let headers: HashMap<String, String>
 cactor_platform.durable :: DurableResponse.public let status: Int64
 cactor_platform.durable :: DurableStream.public func append(payload: String, producerId!: String = ""): Int64
+cactor_platform.durable :: DurableStream.public func delete(): Unit
 cactor_platform.durable :: DurableStream.public func expiresAtMillis(): Int64
 cactor_platform.durable :: DurableStream.public func fork(target: String, atOffset: Int64): DurableStream
 cactor_platform.durable :: DurableStream.public func forkOffset(): Int64
@@ -116,6 +117,7 @@ cactor_platform.durable :: DurableStreamExpiredException.public let expiresAtMil
 cactor_platform.durable :: DurableStreamExpiredException.public let path: String
 cactor_platform.durable :: DurableStreamProtocol.public func handle(request: DurableRequest): DurableResponse
 cactor_platform.durable :: DurableStreamProtocol.public init(registry: DurableStreamRegistry, basePath!: String = "")
+cactor_platform.durable :: DurableStreamRegistry.public func delete(path: String): Unit
 cactor_platform.durable :: DurableStreamRegistry.public func exists(path: String): Bool
 cactor_platform.durable :: DurableStreamRegistry.public func fork(source: String, target: String, atOffset: Int64): DurableStream
 cactor_platform.durable :: DurableStreamRegistry.public func stream(path: String, ttlSeconds!: Int64 = 0): DurableStream
@@ -319,13 +321,13 @@ cactor_platform.lifecycle :: ClusterSleepRegistry.public func ownerOf(key: Strin
 cactor_platform.lifecycle :: ClusterSleepRegistry.public func pathOf(key: String): String
 cactor_platform.lifecycle :: ClusterSleepRegistry.public func stats(): (Int64, Int64, Int64)
 cactor_platform.lifecycle :: ClusterSleepRegistry.public func stop(): Unit
-cactor_platform.lifecycle :: ClusterSleepRegistry.public init(system: CActorSystem, cluster: Cluster, remote: SimpleRemoteManager, name: String, factory: (String, Option<String>)->Actor, numberOfShards!: Int64 = 64, store!: DurableStateStore = MemoryDurableStateStore(), policy!: SleepPolicy = SleepPolicy.Explicit)
+cactor_platform.lifecycle :: ClusterSleepRegistry.public init(system: CActorSystem, cluster: Cluster, remote: SimpleRemoteManager, name: String, factory: (String, Option<String>)->Actor, numberOfShards!: Int64 = 64, store!: DurableStateStore = MemoryDurableStateStore(), policy!: SleepPolicy = SleepPolicy.Explicit, mailboxCapacity!: Int64 = 100_000, mailboxOverflow!: MailboxOverflow = MailboxOverflow.DropNew)
 cactor_platform.lifecycle :: SleepPolicy.| Explicit
 cactor_platform.lifecycle :: SleepPolicy.| Idle(Duration)
 cactor_platform.lifecycle :: SleepRegistry.public func handle(key: String, factory: (Option<String>)->Actor): SleepableHandle
 cactor_platform.lifecycle :: SleepRegistry.public func sleepPolicy(): SleepPolicy
 cactor_platform.lifecycle :: SleepRegistry.public func stop(): Unit
-cactor_platform.lifecycle :: SleepRegistry.public init(system: CActorSystem, name: String, store!: DurableStateStore = MemoryDurableStateStore(), policy!: SleepPolicy = SleepPolicy.Explicit)
+cactor_platform.lifecycle :: SleepRegistry.public init(system: CActorSystem, name: String, store!: DurableStateStore = MemoryDurableStateStore(), policy!: SleepPolicy = SleepPolicy.Explicit, mailboxCapacity!: Int64 = 100_000, mailboxOverflow!: MailboxOverflow = MailboxOverflow.DropNew)
 cactor_platform.lifecycle :: SleepableActor.public func onMessage(message: Message, context: ActorContext): MessageResult
 cactor_platform.lifecycle :: SleepableActor.public func preStart(): Unit
 cactor_platform.lifecycle :: SleepableActor.public func receive(message: Message, context: ActorContext): MessageResult
@@ -421,7 +423,6 @@ cactor_platform.mcp :: McpHttpResponse.public init(status: UInt16, body: String,
 cactor_platform.mcp :: McpHttpResponse.public let body: String
 cactor_platform.mcp :: McpHttpResponse.public let retryAfterMillis: Int64
 cactor_platform.mcp :: McpHttpResponse.public let status: UInt16
-cactor_platform.mcp :: McpServer.public func handle(path: String, body: String): McpHttpResponse
 cactor_platform.mcp :: McpServer.public func handleRequest(path: String, body: String, authorization!: Option<String>= None, callerId!: Option<String>= None): McpHttpResponse
 cactor_platform.mcp :: McpServer.public func mount(path: String, provider: McpToolProvider): McpServer
 cactor_platform.mcp :: McpServer.public func requiresAuth(): Bool

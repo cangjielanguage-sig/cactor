@@ -826,6 +826,9 @@ class RegionView {
 }
 
 // 转发次数上限：超过后挂起，视图变化（或每秒）重新路由；拥有者让出后消息转回来超过 2 跳即重新获取
+/** ClusterSharding 构造期告警用的模块级日志器（Region 内部的 `log` 是实例字段，构造期尚不可用） */
+let shardingInitLog = Logging.logger("cactor.cluster.sharding.init")
+
 let MAX_HOPS: Int64 = 3
 let HANDOFF_RESEND_MS: Int64 = 200
 let REROUTE_PARKED_TICKS: Int64 = 20
@@ -2530,6 +2533,12 @@ public class ClusterSharding {
         this.typeName = typeName
         this.numberOfShards = numberOfShards
         this.leases = settings.lease
+        // P1-7：租约默认关闭。非对称分区 / 单侧 down 时，许可式移交可能"双方视图不一致"而让同一实体双托管
+        // （状态分叉）。这里给出显式启动告警，提示生产环境配置 withLease + FencedDurableStateStore。
+        if (settings.lease.isNone()) {
+            shardingInitLog.warn("分片 ${typeName} 未配置租约（use-lease）：非对称分区下存在同一实体双托管/状态分叉风险。" +
+                "生产环境请用 ShardingSettings.withLease(...) 并配合 FencedDurableStateStore。")
+        }
         if (let Some(rep) <- settings.rememberEntities) {
             ClusterReplicatorBinding.bind(cluster, rep)
         }

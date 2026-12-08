@@ -24,7 +24,7 @@ import std.collection.*
 import std.sync.*
 import std.time.*
 import cactor.api.{CActorSystem}
-import cactor_core.actor.{Actor, ActorContext, ActorRef, PropsFactory, DispatcherMode}
+import cactor_core.actor.{Actor, ActorContext, ActorRef, PropsFactory, DispatcherMode, MailboxOverflow}
 import cactor_core.message.{Message, MessageResult, MessageSerializer, MessageCodec, MessageCodecRegistry}
 import cactor_foundation.network.{NetworkAddress}
 import cactor_remote.{SimpleRemoteManager}
@@ -439,15 +439,21 @@ public class ClusterSleepRegistry {
         factory: (String, Option<String>) -> Actor,
         numberOfShards!: Int64 = 64,
         store!: DurableStateStore = MemoryDurableStateStore(),
-        policy!: SleepPolicy = SleepPolicy.Explicit) {
+        policy!: SleepPolicy = SleepPolicy.Explicit,
+        mailboxCapacity!: Int64 = 100_000,
+        mailboxOverflow!: MailboxOverflow = MailboxOverflow.DropNew) {
         MessageCodecRegistry.register("cactor.ClusterSleepForwarded", ClusterSleepForwardedCodec())
         let shared = ClusterSleepShared()
         let managerName = "cluster-sleep-${name}"
         let selfAddr = cluster.selfAddress
-        let props = PropsFactory.create<Actor>({ =>
+        var props = PropsFactory.create<Actor>({ =>
             ClusterSleepManagerActor(name, numberOfShards, selfAddr, managerName, cluster, remote, store, policy,
                 factory, shared)
         }).withDispatcherMode(DispatcherMode.ThreadPerActor)
+        // 同本地版 P1-24：管理器邮箱有界，防止睡着期间高频投递把内存撑爆
+        if (mailboxCapacity > 0) {
+            props = props.withBoundedMailbox(mailboxCapacity, mailboxOverflow)
+        }
         this.system = system
         this.cluster = cluster
         this.remote = remote

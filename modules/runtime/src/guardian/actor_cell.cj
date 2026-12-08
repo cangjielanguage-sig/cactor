@@ -1465,6 +1465,9 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
                             currentMessage = Some(custom)
                         case Some(None) => ()
                         case None =>
+                            // 已 unwatch 的 Terminated 被丢弃，但它同样是"处理了一条消息"：
+                            // 不计数会让 processed 统计与实际出队数漂移（P2-3）
+                            processedCountValue += 1
                             clearCurrent()
                             return
                     }

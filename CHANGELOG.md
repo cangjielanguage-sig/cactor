@@ -33,6 +33,14 @@
 - **远程加固**（P1-12/15/16）：未配置节点认证时启动 WARN；ACK 回显 MAC 改常量时间比较；对端提供的地址/控制文本在日志中单行化，防日志注入。
 - **顶层 Actor 登记/注销竞态**（P1-4）：生命周期登记也放进 `creationLock`，与注销互斥。
 
+#### 📦 模块改名与补充修复（第二轮）
+
+- **`xstate` 模块全量改名为 `cstate`**：目录 `modules/xstate` → `modules/cstate`，包名 `cactor_xstate` → `cactor_cstate`，示例 `xstate_demo` → `cstate_demo`，测试 `unit/xstate` → `unit/cstate`；构建清单、工具门禁、API 快照与关键文档同步。公开类型 `XStatePackage`/`XStateCorePackage` 更名为 `CState*`。
+- **`McpServer.handle` 降为 `internal`**（P1-14）：外部只能通过带鉴权/限流/体积检查的 `handleRequest` 进入；测试与示例已迁移。
+- **睡眠会话管理器邮箱有界**（P1-24，`sleepable` / `cluster_sleep`）：新增 `mailboxCapacity`（默认 10 万）与 `mailboxOverflow`（默认 `DropNew` 计死信，可选 `Block` 背压），防止睡着期间高频投递撑爆内存。
+- **DurableStream TTL 与删除/重建**（P1-25）：`fork` 继承源流 TTL 并按新流重算过期时间；新增 `DurableStreamRegistry.delete(path)` / `DurableStream.delete()`，过期流可删除后用 `stream(path, ttlSeconds)` 重建。
+- **MCP 启动端口释放**（P1-27）：`start()` 先校验 provider 再绑定端口，异常不再占用监听 socket。
+
 - G1-8 测试去时序化：吞吐量用例等待 Actor 回复并核对实际处理数，关闭用例直接测量协调关闭。可靠投递、持久化查询和写冲突用例使用确认或条件同步。测试源码 `sleep(` 降至 49 处，含 6 处会话生命周期 API 调用。
 - G2-3 增加 1,000 个持久化标识的索引回归，验证重开后的发现、增删与免重复扫描。
 

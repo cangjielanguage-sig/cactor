@@ -276,6 +276,7 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `cluster_node` | ✅ 运行 | 自检退出码 0 |
 | `config_system_demo` | — | not-built：cjpm.toml 未声明 executable |
 | `configuration_usage_test` | ✅ 运行 | 自检退出码 0 |
+| `cstate_demo` | ✅ 运行 | 自检退出码 0 |
 | `ddata_stress` | ✅ 运行 | 自检退出码 0 |
 | `dsl_agent` | ✅ 运行 | 自检退出码 0 |
 | `dsl_bench` | — | measurement：DSL 零开销对比，需重复采样才能判读，不进每次门禁 |
@@ -378,6 +379,5 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `typed_actor_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_persistence_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_spawn_bench` | — | measurement：类型化 spawn 微基准，数字随负载抖动，单跑不判定 |
-| `cstate_demo` | ✅ 运行 | 自检退出码 0 |
 
 <!-- END:example-index -->

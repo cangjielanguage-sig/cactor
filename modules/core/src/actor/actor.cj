@@ -176,8 +176,9 @@ public struct ActorPath {
     }
 
     public func hashCode(): Int32 {
-        // 简化的哈希计算，截取低32位
-        Int32(system.hashCode() & 0x7FFFFFFF)
+        // 必须把 path 计入：只哈希 system 会让同一系统下所有 Actor 路径哈希相同，
+        // 放进 HashMap/HashSet 后退化为链表（P2-1）。equals 已比较 system+path，这里与之保持一致。
+        Int32(toString().hashCode() & 0x7FFFFFFF)
     }
 }
 

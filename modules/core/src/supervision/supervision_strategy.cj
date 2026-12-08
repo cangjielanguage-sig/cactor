@@ -304,16 +304,16 @@ public class EscalateStrategy <: SupervisionStrategy {
         let actorKey = failure.actor.path.toString()
         let escalateInfo = getOrCreateEscalateInfo(actorKey)
 
-        log_supervision_strategy.error("[ESCALATE-STRATEGY] 评估失败: " + actorKey)
-        log_supervision_strategy.error("[ESCALATE-STRATEGY] 失败次数: " + escalateInfo.getRetryCount().toString())
+        log_supervision_strategy.debug("[ESCALATE-STRATEGY] 评估失败: " + actorKey)
+        log_supervision_strategy.debug("[ESCALATE-STRATEGY] 失败次数: " + escalateInfo.getRetryCount().toString())
         log_supervision_strategy.debug("[ESCALATE-STRATEGY] 阈值: " + escalateThreshold.toString())
 
         if (escalateInfo.shouldRetry(Int32(escalateThreshold), escalateTimeWindow)) {
             escalateInfo.recordRetry()
-            log_supervision_strategy.error("[ESCALATE-STRATEGY] 失败次数未达到阈值，继续重启")
+            log_supervision_strategy.debug("[ESCALATE-STRATEGY] 失败次数未达到阈值，继续重启")
             SupervisionDirective.Restart
         } else {
-            log_supervision_strategy.error("[ESCALATE-STRATEGY] 失败次数达到阈值，向上级传播")
+            log_supervision_strategy.debug("[ESCALATE-STRATEGY] 失败次数达到阈值，向上级传播")
             SupervisionDirective.Escalate
         }
     }
@@ -496,65 +496,4 @@ public interface Supervisor {
     func getChildren(): Array<ActorRef>
 }
 
-/**
- * 基础监督者实现
- */
-public class BasicSupervisor <: Supervisor {
-    private let strategy: SupervisionStrategy
-    private let children: ConcurrentHashMap<String, ActorRef>
-    private let failureCount: AtomicInt64
 
-    public init(strategy: SupervisionStrategy) {
-        this.strategy = strategy
-        this.children = ConcurrentHashMap<String, ActorRef>()
-        this.failureCount = AtomicInt64(0)
-    }
-
-    public func handleFailure(failure: ActorFailure): Unit {
-        failureCount.fetchAdd(1)
-        
-        let directive = strategy.decide(failure)
-        
-        match (directive) {
-            case SupervisionDirective.Resume =>
-                // 恢复Actor - 简化实现
-                log_supervision_strategy.error("恢复Actor: ${failure.actor.path.toString()}")
-            case SupervisionDirective.Restart =>
-                // 重启Actor - 简化实现
-                log_supervision_strategy.error("重启Actor: ${failure.actor.path.toString()}")
-            case SupervisionDirective.RestartAfter(delay) =>
-                log_supervision_strategy.error("${delay.toMilliseconds()}ms 后重启Actor: ${failure.actor.path.toString()}")
-            case SupervisionDirective.Stop =>
-                // 停止Actor
-                log_supervision_strategy.error("停止Actor: ${failure.actor.path.toString()}")
-                removeChild(failure.actor)
-            case SupervisionDirective.Escalate =>
-                // 上报失败 - 简化实现
-                log_supervision_strategy.error("上报失败: ${failure.actor.path.toString()}")
-        }
-    }
-
-    public func getSupervisionStrategy(): SupervisionStrategy {
-        strategy
-    }
-
-    public func addChild(child: ActorRef): Unit {
-        children.add(child.path.toString(), child)
-    }
-
-    public func removeChild(child: ActorRef): Unit {
-        children.remove(child.path.toString())
-    }
-
-    public func getChildren(): Array<ActorRef> {
-        let childList = ArrayList<ActorRef>()
-        for ((_, actor) in children) {
-            childList.add(actor)
-        }
-        childList.toArray()
-    }
-
-    public func getFailureCount(): Int64 {
-        failureCount.load()
-    }
-}
