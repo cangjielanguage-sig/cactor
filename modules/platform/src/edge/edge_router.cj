@@ -25,7 +25,7 @@ import cactor_foundation.logging.{Logging}
 import cactor_persistence.{DurableStateStore}
 import cactor_platform.durable.*
 import cactor_platform.auth.*
-import cactor_platform.limit.{RateLimiter}
+import cactor_platform.limit.{RateLimiter, RateLimitExceededException}
 import cactor_cluster.membership.{ClusterReceptionist}
 
 /** 入站载荷 → 会话消息。使用方可换成自己的协议编解码，Edge 不规定业务消息类型 */
@@ -126,11 +126,15 @@ public enum EdgeConnectResult {
     | Unauthorized(Int64, String)
 }
 
-/** 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden（都不是静默丢弃） */
+/**
+ * 入站投递结果：找不到会话是明确的 NoRoute，越权是明确的 Forbidden，
+ * 超限是明确的 Overloaded（携带建议重试毫秒数，对应 429）——都不是静默丢弃。
+ */
 public enum EdgeDeliverResult {
     | Delivered
     | NoRoute(String)
     | Forbidden(String)
+    | Overloaded(Int64)
 }
 
 /**
@@ -356,8 +360,16 @@ public class EdgeRouter {
         resolver.resolve(sessionId)
     }
 
-    /** 追加一条出站消息（会话 Actor 或其工具代码可直接调用） */
+    /**
+     * 追加一条出站消息（会话 Actor 或其工具代码可直接调用）。
+     *
+     * 配置限流器后，按会话独立预算限制出站洪泛（P2-9）；超限抛 RateLimitExceededException。
+     * 回复 sink 捕获异常后记 WARN，这是启用限流时"宁可丢回复也不压垮下游"的显式取舍。
+     */
     public func publish(sessionId: String, payload: String, producerId!: String = "edge"): Int64 {
+        if (let Some(retry) <- admit("publish:${sessionId}")) {
+            throw RateLimitExceededException(retry)
+        }
         streamFor(sessionId).append(payload, producerId: producerId)
     }
 
@@ -396,6 +408,15 @@ public class EdgeRouter {
     }
 
     func deliver(sessionId: String, payload: String, token: Option<ScopedToken>): EdgeDeliverResult {
+        // 入站限流（P2-9）：此前只限 connect，投递路径的消息洪泛不受限。
+        // 已鉴权按 subject，否则按会话 id；用独立 "deliver:" 前缀，避免建连消耗消息预算。
+        let subject = match (token) {
+            case Some(t) => Some<String>(t.subject)
+            case None => None<String>
+        }
+        if (let Some(retry) <- admit("deliver:${rateKeyFor(subject, "", sessionId)}")) {
+            return EdgeDeliverResult.Overloaded(retry)
+        }
         match (resolveActor(sessionId)) {
             case Some(ref) =>
                 // 授权按目标 Actor 的真实路径判断：会话迁移后旧前缀令牌不能顺手越权

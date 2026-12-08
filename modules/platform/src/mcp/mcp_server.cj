@@ -37,6 +37,9 @@ import stdx.net.http.*
 import cactor_core.typed.{TypedAskTimeoutException, TypedPromise}
 import cactor_platform.auth.{AccessOp, AuthGate, AuthDecision}
 import cactor_platform.limit.{RateLimiter}
+import cactor_foundation.logging.{Logger, Logging}
+
+let log_mcp_server: Logger = Logging.logger("cactor_platform.mcp.server")
 
 /** HTTP 入口默认请求体上限：4MB，足够容纳正常的 JSON-RPC 调用，又不会被单个请求耗尽内存 */
 public let MCP_DEFAULT_MAX_BODY_BYTES: Int64 = 4 * 1024 * 1024
@@ -113,15 +116,18 @@ public class McpServer {
     private let authGate: Option<AuthGate>
     private let maxBodyBytes: Int64
     private let rateLimiter: Option<RateLimiter>
+    private let tls: Option<McpTls>
 
     /**
      * @param authGate 网络入口的鉴权；None 表示不鉴权（此时 `start` 只允许绑回环地址，除非显式 opt-in）
      * @param maxBodyBytes 网络入口的请求体上限（字节），超限 413
      * @param rateLimiter 网络入口的可选限流器；None（默认）不启用
+     * @param tls 网络入口的 TLS 配置（P1-13）；None（默认）为明文 HTTP，非回环绑定会在启动时 WARN
      */
     public init(serverName!: String = "cactor-mcp", serverVersion!: String = "1.3.0",
         defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate> = None,
-        maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter> = None) {
+        maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter> = None,
+        tls!: Option<McpTls> = None) {
         if (maxBodyBytes <= 0) {
             throw IllegalArgumentException("maxBodyBytes 必须为正数: ${maxBodyBytes}")
         }
@@ -131,11 +137,25 @@ public class McpServer {
         this.authGate = authGate
         this.maxBodyBytes = maxBodyBytes
         this.rateLimiter = rateLimiter
+        this.tls = tls
+    }
+
+    /** 是否启用 TLS（P1-13） */
+    public func requiresTls(): Bool {
+        tls.isSome()
     }
 
     /** 是否配置了网络入口鉴权 */
     public func requiresAuth(): Bool {
         authGate.isSome()
+    }
+
+    /**
+     * 绑定该地址时是否会以明文 HTTP 对外服务（P1-13）：本库不内置 TLS，因此非回环地址即为明文。
+     * 供集成方/部署检查判断"是否需要前置 TLS 网关"；`start` 在明文对外服务时也会记 WARN。
+     */
+    public static func servesPlaintext(address: String): Bool {
+        !isLoopbackAddress(address)
     }
 
     /** 挂载工具提供方；path 必须以 '/' 开头（例如 "/mcp"） */
@@ -195,11 +215,22 @@ public class McpServer {
                 "MCP server 拒绝在非回环地址 ${address} 上无鉴权启动：请配置 authGate，" +
                 "或在确认前置网关已鉴权时显式传 allowUnauthenticatedNonLoopback: true")
         }
+        // P1-13：未配置 TLS 且绑定非回环地址即明文过网。鉴权只保护"谁能调"，不保护"线上内容"，
+        // 必须显式提醒运维开启 TLS（库内 tls 选项）或置于 TLS 网关之后（限流建议配 RateLimitPolicy.strict()）。
+        if (tls.isNone() && servesPlaintext(address)) {
+            log_mcp_server.warn("MCP server 在非回环地址 ${address} 上以明文 HTTP 提供服务（未配置 tls）：" +
+                "Bearer 令牌与工具载荷将明文过网，请配置 McpTls 或置于 TLS 网关之后；建议配置 RateLimiter(RateLimitPolicy.strict())")
+        }
         // 先校验再绑定端口：provider 为空时若先 build()，监听 socket 已经创建，抛异常无法释放（P1-27）
         if (synchronized(lock) { providers.size == 0 }) {
             throw IllegalStateException("MCP server 还没有挂载任何 provider")
         }
-        let server = ServerBuilder().addr(address).port(port).build()
+        var builder = ServerBuilder().addr(address).port(port)
+        match (tls) {
+            case Some(t) => builder = builder.tlsConfig(t.serverConfig)
+            case None => ()
+        }
+        let server = builder.build()
         server.logger.level = LogLevel.OFF
         let me = this
         synchronized(lock) {
@@ -406,7 +437,9 @@ public class McpServer {
         let promise = try {
             provider.call(name, argsText, ctx)
         } catch (e: Exception) {
-            return McpHttpResponse(200u16, rpcError(id, MCP_INTERNAL_ERROR, "工具 ${name} 调用失败: ${e.message}"))
+            // 错误细节只进服务端日志：回给客户端具体异常可能泄露内部实现/路径（P1-27）
+            log_mcp_server.error("tool ${name} 调用失败：${e}")
+            return McpHttpResponse(200u16, rpcError(id, MCP_INTERNAL_ERROR, "工具 ${name} 执行失败（详见服务端日志）"))
         }
         let text = try {
             promise.get(defaultTimeout)
@@ -418,7 +451,8 @@ public class McpServer {
             // 业务失败作为内容返回：协议成功、内容表示失败
             return McpHttpResponse(200u16, rpcResult(id, contentResult(e.detail, true)))
         } catch (e: Exception) {
-            return McpHttpResponse(200u16, rpcError(id, MCP_INTERNAL_ERROR, "工具 ${name} 失败: ${e.message}"))
+            log_mcp_server.error("tool ${name} 执行异常：${e}")
+            return McpHttpResponse(200u16, rpcError(id, MCP_INTERNAL_ERROR, "工具 ${name} 执行失败（详见服务端日志）"))
         }
         McpHttpResponse(200u16, rpcResult(id, contentResult(text, false)))
     }

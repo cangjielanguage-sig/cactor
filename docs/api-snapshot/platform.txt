@@ -175,6 +175,7 @@ cactor_platform.edge :: EdgeConnection.public prop sessionId: String
 cactor_platform.edge :: EdgeDeliverResult.| Delivered
 cactor_platform.edge :: EdgeDeliverResult.| Forbidden(String)
 cactor_platform.edge :: EdgeDeliverResult.| NoRoute(String)
+cactor_platform.edge :: EdgeDeliverResult.| Overloaded(Int64)
 cactor_platform.edge :: EdgeGateway.public func upgrade(request: EdgeRequest): EdgeUpgradeResult
 cactor_platform.edge :: EdgeGateway.public init(router: EdgeRouter, basePath!: String = "")
 cactor_platform.edge :: EdgeMessageFactory.func inbound(sessionId: String, payload: String): Message
@@ -351,14 +352,18 @@ cactor_platform.lifecycle :: public enum SleepPolicy
 cactor_platform.limit :: RateLimitDecision.public init(allowed: Bool, retryAfterMillis: Int64)
 cactor_platform.limit :: RateLimitDecision.public let allowed: Bool
 cactor_platform.limit :: RateLimitDecision.public let retryAfterMillis: Int64
+cactor_platform.limit :: RateLimitExceededException.public init(retryAfterMillis: Int64)
+cactor_platform.limit :: RateLimitExceededException.public let retryAfterMillis: Int64
 cactor_platform.limit :: RateLimitPolicy.public init(limit: Int64, windowMillis: Int64, maxKeys!: Int64 = 10000)
 cactor_platform.limit :: RateLimitPolicy.public let limit: Int64
 cactor_platform.limit :: RateLimitPolicy.public let maxKeys: Int64
 cactor_platform.limit :: RateLimitPolicy.public let windowMillis: Int64
+cactor_platform.limit :: RateLimitPolicy.public static func strict(): RateLimitPolicy
 cactor_platform.limit :: RateLimiter.public func policyValue(): RateLimitPolicy
 cactor_platform.limit :: RateLimiter.public func trackedKeys(): Int64
 cactor_platform.limit :: RateLimiter.public func tryAcquire(key: String): RateLimitDecision
 cactor_platform.limit :: RateLimiter.public init(policy: RateLimitPolicy, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
+cactor_platform.limit :: public class RateLimitExceededException <: Exception
 cactor_platform.limit :: public class RateLimiter
 cactor_platform.limit :: public struct RateLimitDecision
 cactor_platform.limit :: public struct RateLimitPolicy
@@ -426,8 +431,12 @@ cactor_platform.mcp :: McpHttpResponse.public let status: UInt16
 cactor_platform.mcp :: McpServer.public func handleRequest(path: String, body: String, authorization!: Option<String>= None, callerId!: Option<String>= None): McpHttpResponse
 cactor_platform.mcp :: McpServer.public func mount(path: String, provider: McpToolProvider): McpServer
 cactor_platform.mcp :: McpServer.public func requiresAuth(): Bool
+cactor_platform.mcp :: McpServer.public func requiresTls(): Bool
 cactor_platform.mcp :: McpServer.public func start(address!: String = "", port!: UInt16 = 0, allowUnauthenticatedNonLoopback!: Bool = false): RunningMcpServer
-cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate>= None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter>= None)
+cactor_platform.mcp :: McpServer.public init(serverName!: String = "", serverVersion!: String = "", defaultTimeout!: Duration = Duration.second * 30, authGate!: Option<AuthGate>= None, maxBodyBytes!: Int64 = MCP_DEFAULT_MAX_BODY_BYTES, rateLimiter!: Option<RateLimiter>= None, tls!: Option<McpTls>= None)
+cactor_platform.mcp :: McpServer.public static func servesPlaintext(address: String): Bool
+cactor_platform.mcp :: McpTls.public static func fromPem(certificateChainPem: String, privateKeyPem: String): McpTls
+cactor_platform.mcp :: McpTls.public static func fromPemFiles(certificateChainFile: String, privateKeyFile: String): McpTls
 cactor_platform.mcp :: McpToolBusinessException.public init(detail: String)
 cactor_platform.mcp :: McpToolBusinessException.public let detail: String
 cactor_platform.mcp :: McpToolProvider.func call(name: String, argsJson: String, ctx: McpCallContext): TypedPromise<String>
@@ -440,6 +449,7 @@ cactor_platform.mcp :: ToolDescriptor.public let inputSchemaJson: String
 cactor_platform.mcp :: ToolDescriptor.public let name: String
 cactor_platform.mcp :: public class McpCallContext
 cactor_platform.mcp :: public class McpServer
+cactor_platform.mcp :: public class McpTls
 cactor_platform.mcp :: public class McpToolBusinessException <: Exception
 cactor_platform.mcp :: public class RunningMcpServer
 cactor_platform.mcp :: public interface McpToolProvider

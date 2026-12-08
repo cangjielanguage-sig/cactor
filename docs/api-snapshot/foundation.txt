@@ -260,6 +260,10 @@ cactor_foundation.coordination :: AbstractLease.public func lostCount(): Int64
 cactor_foundation.coordination :: AbstractLease.public func release(): Bool
 cactor_foundation.coordination :: AbstractLease.public func revokedCount(): Int64
 cactor_foundation.coordination :: AbstractLease.public prop settings: LeaseSettings
+cactor_foundation.coordination :: HybridLogicalClock.public func lastTimestamp(): Int64
+cactor_foundation.coordination :: HybridLogicalClock.public func now(): Int64
+cactor_foundation.coordination :: HybridLogicalClock.public func observe(remoteTimestamp: Int64): Unit
+cactor_foundation.coordination :: HybridLogicalClock.public init(physical!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
 cactor_foundation.coordination :: InMemoryLease.public init(store: InMemoryLeaseStore, settings: LeaseSettings)
 cactor_foundation.coordination :: InMemoryLeaseStore.public func deniedCount(name: String): Int64
 cactor_foundation.coordination :: InMemoryLeaseStore.public func expiresAt(name: String): Int64
@@ -297,6 +301,7 @@ cactor_foundation.coordination :: LeaseSettings.public let leaseName: String
 cactor_foundation.coordination :: LeaseSettings.public let ownerName: String
 cactor_foundation.coordination :: LeaseSettings.public let ttl: Duration
 cactor_foundation.coordination :: public abstract class AbstractLease <: Lease
+cactor_foundation.coordination :: public class HybridLogicalClock
 cactor_foundation.coordination :: public class InMemoryLease <: AbstractLease
 cactor_foundation.coordination :: public class InMemoryLeaseStore
 cactor_foundation.coordination :: public class LeaseLostException <: LeaseException

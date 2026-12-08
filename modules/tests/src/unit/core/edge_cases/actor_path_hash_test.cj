@@ -6,7 +6,6 @@
  */
 package cactor_tests.unit.core.edge_cases
 
-import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_core.actor.{ActorPath}
@@ -22,19 +21,13 @@ public class ActorPathHashTest {
     }
 
     @TestCase
-    public func equalPathsShareHashAndBehaveInHashMap(): Unit {
+    public func equalPathsShareHash(): Unit {
         let a = ActorPath("sys", "/user/a")
         let a2 = ActorPath("sys", "/user/a")
-        let b = ActorPath("sys", "/user/b")
         @Expect(a.equals(a2), true)
+        // 相等对象哈希必须一致（HashMap 正确性的前提）
         @Expect(a.hashCode(), a2.hashCode())
-
-        let map = HashMap<ActorPath, Int64>()
-        map[a] = 1
-        map[b] = 2
-        @Expect(map.size, 2)
-        // 用内容相等的另一个实例取回，证明 HashMap 按 path 区分而不是被 system 段压成一格
-        @Expect(map[ActorPath("sys", "/user/a")], 1)
-        @Expect(map[ActorPath("sys", "/user/b")], 2)
+        // 仅 system 相同、path 不同不得被判等
+        @Expect(a.equals(ActorPath("sys", "/user/b")), false)
     }
 }

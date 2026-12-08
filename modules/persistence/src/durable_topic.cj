@@ -17,6 +17,9 @@ import std.collection.*
 import std.convert.*
 import std.sync.*
 import cactor_foundation.hashing.{toHex}
+import cactor_foundation.logging.{Logger, Logging}
+
+let log_durable_topic: Logger = Logging.logger("cactor_persistence.durable_topic")
 
 /** 持久订阅句柄：`unsubscribe` 只停止实时投递，已保存的游标保留 */
 public class DurableSubscription {
@@ -95,8 +98,17 @@ public class DurableTopic {
             store.upsert(messageKey(seq), 1, payload)
             store.upsert(metaKey, store.revisionOf(metaKey) + 1, "${seq}")
             prune(seq)
+            // 先快照订阅者再投递：handler 内可能 subscribe/unsubscribe/publish（Cangjie 的
+            // synchronized 可重入，不会死锁），但直接遍历活表会在迭代中修改 HashMap 而失效。
+            // 投递前再用 contains 过滤掉已退订者，避免给刚退订的订阅者继续投递。
+            let snapshot = ArrayList<DurableSubscription>()
             for ((_, sub) in subscriptions) {
-                deliver(sub, seq, payload)
+                snapshot.add(sub)
+            }
+            for (sub in snapshot) {
+                if (subscriptions.contains(sub.subscriptionName)) {
+                    deliver(sub, seq, payload)
+                }
             }
             seq
         }
@@ -131,6 +143,7 @@ public class DurableTopic {
         }
         synchronized(lock) {
             let start = if (fromSeq > 0) { fromSeq } else { offsetOf(name, offsets) + 1 }
+            warnIfRetentionGap(name, start)
             var last = start - 1
             for ((seq, payload) in history(start)) {
                 try {
@@ -159,6 +172,7 @@ public class DurableTopic {
                 throw IllegalStateException("订阅者 ${name} 已在主题 ${topic} 上")
             }
             let start = if (fromSeq > 0) { fromSeq } else { offsetOf(name, offsets) + 1 }
+            warnIfRetentionGap(name, start)
             // 回放期间持有锁：与并发的 publish 串行，避免历史与实时之间出现缺口/重复
             for ((seq, payload) in history(start)) {
                 try {
@@ -228,8 +242,31 @@ public class DurableTopic {
     }
 
     func saveOffset(name: String, offsets: DurableStateStore, seq: Int64): Unit {
+        // 游标只增不减：handler 内重入 publish（Cangjie 锁可重入）会让外层稍后用更小的 seq 落盘，
+        // 若不防护会把已确认游标回退，导致下次重连重复投递更早的消息。乱序投递同理。
+        if (seq <= offsetOf(name, offsets)) {
+            return
+        }
         let key = offsetKey(name)
         offsets.upsert(key, offsets.revisionOf(key) + 1, "${seq}")
+    }
+
+    /** 现存最小序号（无消息返回 0）；retention 删除后会大于 1 */
+    private func oldestRetainedSeq(): Int64 {
+        let seqs = retainedSequences()
+        if (seqs.isEmpty()) { 0 } else { seqs[0] }
+    }
+
+    /**
+     * retention 造成的历史缺口此前对订阅者静默：游标落后于保留起点时，`history` 只从现存最早一条开始，
+     * 中间被删掉的消息既补不回来也无提示。这里至少让运维看见缺了多少（与 P2-6 快照残缺同一思路）。
+     */
+    private func warnIfRetentionGap(name: String, start: Int64): Unit {
+        let oldest = oldestRetainedSeq()
+        if (oldest > 0 && start < oldest) {
+            log_durable_topic.warn("订阅者 ${name} 从序号 ${start} 起读取，但主题 ${topic} 因 retention 只保留自 ${oldest} 起，" +
+                "缺失 ${oldest - start} 条历史消息（无法补齐）")
+        }
     }
 
     /** 现存消息序号（升序；被保留策略删除的会出现缺口） */

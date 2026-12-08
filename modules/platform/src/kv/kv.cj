@@ -10,7 +10,8 @@
  *   - `MemoryKvStore`：单节点进程内实现，便于测试与不需要持久化的场景。
  *
  * 语义边界：DData 是多主最终一致，不提供线性一致；需要强一致时实现同一接口接外部 KV。
- * LWW 的写时间戳取本机毫秒，跨节点同一毫秒写入由节点 id 决胜负（与 CRDT 内部一致）。
+ * LWW 的写时间戳由 Replicator 的混合逻辑时钟（HLC）生成，跨节点同一毫秒/时钟偏移时按 (时间戳, 节点) 决胜，
+ * 且本节点合并过更晚的写之后，其后续写一定带更大时间戳（P1-10）。
  */
 package cactor_platform.kv
 
@@ -40,10 +41,6 @@ public interface KvStore {
     func list(prefix: String): Array<String>
     /** 原子加：返回加完之后的值（跨节点为 PNCounter 合并值） */
     func incr(key: String, delta: Int64): Int64
-}
-
-func kvNowMillis(): Int64 {
-    DateTime.now().toUnixTimeStamp().toMilliseconds()
 }
 
 /**
@@ -89,12 +86,13 @@ public class DDataKvStore <: KvStore {
     }
 
     public func put(key: String, value: String): Unit {
-        replicator.putInLWWMap(mapKey(), key, value, kvNowMillis())
+        // 时间戳由 Replicator 的 HLC 生成（P1-10），不再用调用方墙钟，避免时钟偏移导致旧写覆盖新写
+        replicator.putInLWWMap(mapKey(), key, value)
     }
 
     public func delete(key: String): Bool {
         let existed = get(key).isSome()
-        replicator.removeFromLWWMap(mapKey(), key, kvNowMillis())
+        replicator.removeFromLWWMap(mapKey(), key)
         existed
     }
 

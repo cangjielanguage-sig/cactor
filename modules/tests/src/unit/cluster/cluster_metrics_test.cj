@@ -78,6 +78,10 @@ public class ClusterMetricsTest {
             @Expect(text.contains("cactor_cluster_entities_local"), true)
             @Expect(text.contains("cactor_cluster_ddata_keys"), true)
             @Expect(text.contains("# TYPE cactor_cluster_members_up gauge"), true)
+            // P2-17：downing 策略与移交等待明细在 Prometheus 侧可见
+            @Expect(text.contains("cactor_cluster_downing_strategy"), true)
+            @Expect(text.contains("cactor_cluster_shards_pending_handover_members"), true)
+            @Expect(text.contains("cactor_cluster_shards_unreachable_handover_members"), true)
             @Expect(gaugeOf(metrics, "cactor_cluster_ddata_keys") >= 1.0, true)
             @Expect(gaugeOf(metrics, "cactor_cluster_entities_local"), Float64(regions[0].localEntityCount()))
 

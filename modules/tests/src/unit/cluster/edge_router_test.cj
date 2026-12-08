@@ -60,6 +60,7 @@ func expectDelivered(result: EdgeDeliverResult): Unit {
         case Delivered => ()
         case NoRoute(sid) => @Fail("会话 ${sid} 应当可路由")
         case Forbidden(path) => @Fail("会话 ${path} 不应被拒绝")
+        case Overloaded(ms) => @Fail("未配置限流器不应超限（retry=${ms}ms）")
     }
 }
 

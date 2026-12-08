@@ -103,7 +103,10 @@ func transformActor(attr: Tokens, input: Tokens, macroName: String): Tokens {
                         if (rt == "MessageResult") {
                             isResult = true
                         }
-                    } catch (e: Exception) { }
+                    } catch (_: Exception) {
+                        // 无显式返回类型（Unit）时 declType 取不到类型会抛：此时 isResult 保持 false，
+                        // 生成的 arm 补 MessageResult.Handled。宏处理期不需要把该异常上报给用户。
+                    }
                     let arm = if (f.funcParams.size == 1) {
                         if (isResult) {
                             quote(case m: $t => this.$id(m)

@@ -36,6 +36,7 @@ cactor_cluster.ddata :: LWWMap.public func componentCount(): Int64
 cactor_cluster.ddata :: LWWMap.public func containsKey(key: String): Bool
 cactor_cluster.ddata :: LWWMap.public func get(key: String): Option<String>
 cactor_cluster.ddata :: LWWMap.public func keys(): Array<String>
+cactor_cluster.ddata :: LWWMap.public func maxTimestamp(): Int64
 cactor_cluster.ddata :: LWWMap.public func merge(other: LWWMap): LWWMap
 cactor_cluster.ddata :: LWWMap.public func modifiedByNodes(): Array<String>
 cactor_cluster.ddata :: LWWMap.public func needsPruning(removed: String): Bool
@@ -139,9 +140,11 @@ cactor_cluster.ddata :: Replicator.public func lwwMapGet(key: String, mapKey: St
 cactor_cluster.ddata :: Replicator.public func mapValues(key: String, mapKey: String): Array<String>
 cactor_cluster.ddata :: Replicator.public func nodeRemoved(node: String): Unit
 cactor_cluster.ddata :: Replicator.public func pruningStats(): (Int64, Int64, Int64)
+cactor_cluster.ddata :: Replicator.public func putInLWWMap(key: String, mapKey: String, value: String): Unit
 cactor_cluster.ddata :: Replicator.public func putInLWWMap(key: String, mapKey: String, value: String, timestamp: Int64): Unit
 cactor_cluster.ddata :: Replicator.public func putInMap(key: String, mapKey: String, value: String): Unit
 cactor_cluster.ddata :: Replicator.public func registerValue(key: String): Option<String>
+cactor_cluster.ddata :: Replicator.public func removeFromLWWMap(key: String, mapKey: String): Unit
 cactor_cluster.ddata :: Replicator.public func removeFromLWWMap(key: String, mapKey: String, timestamp: Int64): Unit
 cactor_cluster.ddata :: Replicator.public func removeFromMap(key: String, mapKey: String, value: String): Unit
 cactor_cluster.ddata :: Replicator.public func removeFromSet(key: String, element: String): Unit

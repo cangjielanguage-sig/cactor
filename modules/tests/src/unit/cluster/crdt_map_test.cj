@@ -156,4 +156,32 @@ public class MapReplicatorTest {
             kitB.shutdown()
         }
     }
+
+    /**
+     * P1-10：HLC 因果单调。注入一个"时钟超前"的远端时间戳后，本节点用无时间戳重载生成的时间戳
+     * 必须严格更大，因此新写不会被那个更早的值覆盖回。
+     */
+    @TestCase
+    public func lwwMapWriteAfterObservingFutureTimestampWins(): Unit {
+        let kit = ActorTestKit("hlc-rep")
+        let a = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        a.start()
+        let rep = Replicator(kit.system, a, GOSSIP)
+        try {
+            let futureTs: Int64 = 9_000_000_000_000_000_000  // 模拟时钟远超本机的对端
+            rep.putInLWWMap("cfg", "k", "old", futureTs)
+            // Actor 已 observe 该时间戳；无时间戳重载应生成更大的 HLC 时间戳
+            rep.putInLWWMap("cfg", "k", "new")
+            match (rep.get("cfg")) {
+                case Some(LWWMapValue(m)) =>
+                    @Expect(m.get("k").getOrThrow(), "new")
+                    @Expect(m.maxTimestamp() > futureTs, true)
+                case _ => @Fail("cfg 应为 LWWMap")
+            }
+        } finally {
+            rep.stop()
+            a.stop()
+            kit.shutdown()
+        }
+    }
 }

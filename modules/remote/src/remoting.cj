@@ -927,6 +927,8 @@ public class RemotingCore {
     var wireListener: Option<(WireIncompatibleEvent) -> Unit> = None<(WireIncompatibleEvent) -> Unit>
     // 可靠消息放弃监听（G1-13）：编码失败、通道/预算满额被拒的消息经此交给集成层（默认无监听，转发到系统死信）
     private let droppedListeners = ArrayList<(DroppedMessageEvent) -> Unit>()
+    // P1-17：未注册监听时至少让丢失可见（限速 WARN）。独立使用远程模块不再只能靠计数器发现丢消息
+    private let droppedWarn = LogRateLimiter(10, Duration.minute)
     // F5：GoAway 收发与超限帧计数；lastGoAway 供诊断与测试断言原因
     let goAwaySent = AtomicInt64(0)
     let goAwayReceived = AtomicInt64(0)
@@ -1766,6 +1768,9 @@ public class RemotingCore {
             ArrayList<(DroppedMessageEvent) -> Unit>(droppedListeners)
         }
         if (listeners.isEmpty()) {
+            // P1-17：无人订阅时不再完全静默——限速告警一次，让独立使用远程模块的部署也能发现丢消息
+            droppedWarn.tryLog({ text => log_remoting.warn(text) },
+                { => "可靠消息被放弃且无死信订阅者（${sanitizeLogText(target)}）：${sanitizeLogText(reason)}；如需转发到系统死信请用 remote.onDropped" })
             return
         }
         let ev = DroppedMessageEvent(message, target, reason)

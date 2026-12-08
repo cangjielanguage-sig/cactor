@@ -486,10 +486,6 @@ cactor_core.memory :: public class SimpleMemoryManager
 cactor_core.memory :: public class SimpleMessagePool
 cactor_core.memory :: public class SimpleObjectPool
 cactor_core.memory :: public struct MemoryStats
-cactor_core.message :: CRC32.public func getValue(): UInt32
-cactor_core.message :: CRC32.public func reset(): Unit
-cactor_core.message :: CRC32.public func update(data: UInt8): Unit
-cactor_core.message :: CRC32.public init()
 cactor_core.message :: DeadLetter.public func getMessage(): Message
 cactor_core.message :: DeadLetter.public func getRecipient(): String
 cactor_core.message :: DeadLetter.public func getSender(): String
@@ -555,22 +551,6 @@ cactor_core.message :: MessageFieldWriter.public func writeString(v: String): Me
 cactor_core.message :: MessageFieldWriter.public func writeStringMap(v: HashMap<String, String>): MessageFieldWriter
 cactor_core.message :: MessageFieldWriter.public func writeStrings(v: Array<String>): MessageFieldWriter
 cactor_core.message :: MessageFieldWriter.public init()
-cactor_core.message :: MessagePool.public func acquire(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64): ZeroCopyMessageImpl
-cactor_core.message :: MessagePool.public func acquireBatch(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64, batchSize: Int32): Array<ZeroCopyMessageImpl>
-cactor_core.message :: MessagePool.public func getPoolSize(): Int64
-cactor_core.message :: MessagePool.public func getStats(): MessagePoolStats
-cactor_core.message :: MessagePool.public func release(message: ZeroCopyMessageImpl): Unit
-cactor_core.message :: MessagePool.public func releaseBatch(messages: Array<ZeroCopyMessageImpl>): Unit
-cactor_core.message :: MessagePool.public init(capacity: Int64)
-cactor_core.message :: MessagePoolStats.public func getHitRate(): Float64
-cactor_core.message :: MessagePoolStats.public func getUtilization(): Float64
-cactor_core.message :: MessagePoolStats.public init(capacity: Int64, size: Int64, acquireCount: Int64, releaseCount: Int64, hitCount: Int64, missCount: Int64)
-cactor_core.message :: MessagePoolStats.public let acquireCount: Int64
-cactor_core.message :: MessagePoolStats.public let capacity: Int64
-cactor_core.message :: MessagePoolStats.public let hitCount: Int64
-cactor_core.message :: MessagePoolStats.public let missCount: Int64
-cactor_core.message :: MessagePoolStats.public let releaseCount: Int64
-cactor_core.message :: MessagePoolStats.public let size: Int64
 cactor_core.message :: MessageResult.| Escalate
 cactor_core.message :: MessageResult.| Handled
 cactor_core.message :: MessageResult.| Restart
@@ -676,38 +656,10 @@ cactor_core.message :: WireProtocol.public static let CURRENT_VERSION: Int64
 cactor_core.message :: WireProtocol.public static let LEGACY_VERSION: Int64
 cactor_core.message :: WireProtocol.public static let LOCAL_CAPABILITIES: UInt64
 cactor_core.message :: WireProtocol.public static let MIN_SUPPORTED_VERSION: Int64
-cactor_core.message :: ZeroCopyMessageBuilder.public func build(): ZeroCopyMessageImpl
-cactor_core.message :: ZeroCopyMessageBuilder.public func withMessageType(messageType: UInt16): ZeroCopyMessageBuilder
-cactor_core.message :: ZeroCopyMessageBuilder.public func withPayload(payload: Array<UInt8>): ZeroCopyMessageBuilder
-cactor_core.message :: ZeroCopyMessageBuilder.public func withPayloadSize(payloadSize: UInt64): ZeroCopyMessageBuilder
-cactor_core.message :: ZeroCopyMessageBuilder.public func withSource(sourceActor: UInt64): ZeroCopyMessageBuilder
-cactor_core.message :: ZeroCopyMessageBuilder.public func withTarget(targetActor: UInt64): ZeroCopyMessageBuilder
-cactor_core.message :: ZeroCopyMessageBuilder.public init()
-cactor_core.message :: ZeroCopyMessageFactory.public func createBatchMessages(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64, batchSize: Int32): Array<ZeroCopyMessageImpl>
-cactor_core.message :: ZeroCopyMessageFactory.public func createEmptyMessage(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64): ZeroCopyMessageImpl
-cactor_core.message :: ZeroCopyMessageFactory.public func createMessage(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64): ZeroCopyMessageImpl
-cactor_core.message :: ZeroCopyMessageFactory.public func createMessageWithPayload(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64, payload: Array<UInt8>): ZeroCopyMessageImpl
-cactor_core.message :: ZeroCopyMessageFactory.public func getCreatedCount(): Int64
-cactor_core.message :: ZeroCopyMessageFactory.public init()
-cactor_core.message :: ZeroCopyMessageImpl.public func getChecksum(): UInt32
-cactor_core.message :: ZeroCopyMessageImpl.public func getMessageId(): UInt64
-cactor_core.message :: ZeroCopyMessageImpl.public func getMessageType(): UInt16
-cactor_core.message :: ZeroCopyMessageImpl.public func getMessageTypeString(): String
-cactor_core.message :: ZeroCopyMessageImpl.public func getPayload(): Option<Array<UInt8>>
-cactor_core.message :: ZeroCopyMessageImpl.public func getPayloadSize(): UInt64
-cactor_core.message :: ZeroCopyMessageImpl.public func getReferenceCount(): Int64
-cactor_core.message :: ZeroCopyMessageImpl.public func getSourceActor(): UInt64
-cactor_core.message :: ZeroCopyMessageImpl.public func getTargetActor(): UInt64
-cactor_core.message :: ZeroCopyMessageImpl.public func isValid(): Bool
-cactor_core.message :: ZeroCopyMessageImpl.public func release(): Unit
-cactor_core.message :: ZeroCopyMessageImpl.public func retain(): Unit
-cactor_core.message :: ZeroCopyMessageImpl.public init(messageType: UInt16, payloadSize: UInt64, sourceActor: UInt64, targetActor: UInt64, payload: Option<Array<UInt8>>)
-cactor_core.message :: public class CRC32
 cactor_core.message :: public class GlobalMessageSerializationManager
 cactor_core.message :: public class MessageCodecRegistry
 cactor_core.message :: public class MessageFieldReader
 cactor_core.message :: public class MessageFieldWriter
-cactor_core.message :: public class MessagePool
 cactor_core.message :: public class MessageSerializationManager
 cactor_core.message :: public class MessageSerializer <: Serializer<Message>
 cactor_core.message :: public class NetworkMessageException <: Exception
@@ -719,9 +671,6 @@ cactor_core.message :: public class TracedMessage <: Message
 cactor_core.message :: public class UnsupportedWireFormatException <: DeserializationException
 cactor_core.message :: public class WireIncompatibleException <: SerializationException
 cactor_core.message :: public class WireProtocol
-cactor_core.message :: public class ZeroCopyMessageBuilder
-cactor_core.message :: public class ZeroCopyMessageFactory
-cactor_core.message :: public class ZeroCopyMessageImpl
 cactor_core.message :: public enum MessageResult
 cactor_core.message :: public interface AutoReceivedMessage <: SystemMessage
 cactor_core.message :: public interface Message
@@ -732,7 +681,6 @@ cactor_core.message :: public open class DeserializationException <: Exception
 cactor_core.message :: public open class SerializationException <: Exception
 cactor_core.message :: public struct DeadLetter <: SystemMessage
 cactor_core.message :: public struct Envelope
-cactor_core.message :: public struct MessagePoolStats
 cactor_core.message :: public struct NetworkMessage
 cactor_core.message :: public struct PingMessage <: UserMessage
 cactor_core.message :: public struct PongMessage <: UserMessage
@@ -788,13 +736,6 @@ cactor_core.supervision :: BackoffSupervisorStrategy.public func getMaxRetries()
 cactor_core.supervision :: BackoffSupervisorStrategy.public func resetBackoffInfo(actorKey: String): Unit
 cactor_core.supervision :: BackoffSupervisorStrategy.public init(minBackoff: Duration, maxBackoff: Duration)
 cactor_core.supervision :: BackoffSupervisorStrategy.public init(minBackoff: Duration, maxBackoff: Duration, randomFactor: Float64, maxRetries: Int64)
-cactor_core.supervision :: BasicSupervisor.public func addChild(child: ActorRef): Unit
-cactor_core.supervision :: BasicSupervisor.public func getChildren(): Array<ActorRef>
-cactor_core.supervision :: BasicSupervisor.public func getFailureCount(): Int64
-cactor_core.supervision :: BasicSupervisor.public func getSupervisionStrategy(): SupervisionStrategy
-cactor_core.supervision :: BasicSupervisor.public func handleFailure(failure: ActorFailure): Unit
-cactor_core.supervision :: BasicSupervisor.public func removeChild(child: ActorRef): Unit
-cactor_core.supervision :: BasicSupervisor.public init(strategy: SupervisionStrategy)
 cactor_core.supervision :: CircuitBreakerSupervisionConfig.public init(failureThreshold: Int32, successThreshold: Int32, callTimeout: Duration, resetTimeout: Duration)
 cactor_core.supervision :: CircuitBreakerSupervisionConfig.public let callTimeout: Duration
 cactor_core.supervision :: CircuitBreakerSupervisionConfig.public let failureThreshold: Int32
@@ -896,7 +837,6 @@ cactor_core.supervision :: public class AdvancedSupervisionStrategyFactory
 cactor_core.supervision :: public class AdvancedSupervisor <: Supervisor
 cactor_core.supervision :: public class BackoffSupervisionStrategy <: SupervisionStrategy
 cactor_core.supervision :: public class BackoffSupervisorStrategy <: SupervisionStrategy
-cactor_core.supervision :: public class BasicSupervisor <: Supervisor
 cactor_core.supervision :: public class CircuitBreakerSupervisionStrategy <: SupervisionStrategy
 cactor_core.supervision :: public class EscalateStrategy <: SupervisionStrategy
 cactor_core.supervision :: public class EscalationInfo

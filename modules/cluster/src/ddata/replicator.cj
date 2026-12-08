@@ -25,6 +25,7 @@ import cactor_core.actor.{Actor, ActorContext, ActorRef}
 import cactor_core.message.{Message, MessageResult, StringMessage}
 import cactor_foundation.network.{NetworkAddress}
 import cactor_foundation.logging.{Logger, Logging}
+import cactor_foundation.coordination.{HybridLogicalClock}
 import cactor_remote.{SimpleRemoteManager}
 import cactor_core.typed.{TypedPromise}
 
@@ -112,6 +113,19 @@ public enum ReplicatedValue {
             case Register(_) => "LWWRegister"
             case ORMapValue(_) => "ORMap"
             case LWWMapValue(_) => "LWWMap"
+        }
+    }
+
+    /**
+     * 值里出现的最大 LWW 时间戳（仅寄存器系有；其余类型为 0）。
+     * Replicator 每次应用值后用它推进 HLC（P1-10）：只要本地合并过某个写，
+     * 之后 facade 侧的 now() 一定大于它，避免"已看到新值又用更小时间戳覆盖"。
+     */
+    func maxTimestamp(): Int64 {
+        match (this) {
+            case Register(r) => r.timestamp
+            case LWWMapValue(m) => m.maxTimestamp()
+            case _ => 0
         }
     }
 
@@ -1004,11 +1018,19 @@ class ReplicatorActor <: Actor {
     // 下一次 pruning 检查的单调时间（毫秒）
     var pruningDue: Int64 = 0
 
-    init(store: ReplicaStore, manager: SimpleRemoteManager, gossipInterval: Duration, selfNode: String) {
+    /**
+     * hlc 与 facade 共享：facade 侧 putInLWWMap/removeFromLWWMap 的无时间戳重载用它生成时间戳，
+     * Actor 每次应用合并值后 observe 推进它，二者共同保证"见过的写之后本地时间戳更大"（P1-10）。
+     */
+    let hlc: HybridLogicalClock
+
+    init(store: ReplicaStore, manager: SimpleRemoteManager, gossipInterval: Duration, selfNode: String,
+        hlc: HybridLogicalClock) {
         this.store = store
         this.manager = manager
         this.gossipInterval = gossipInterval
         this.selfNode = selfNode
+        this.hlc = hlc
         this.nextOpId = Int64(rnd.nextUInt64() >> 2)
     }
 
@@ -1350,6 +1372,8 @@ class ReplicatorActor <: Actor {
             }
             AppliedChange(before, next, subs)
         }
+        // 推进 HLC：本地已合并的值里的时间戳，后续本地写必须更大（P1-10）
+        hlc.observe(next.maxTimestamp())
         notifyApplied(key, a)
     }
 
@@ -1482,6 +1506,8 @@ class ReplicatorActor <: Actor {
             }
             AppliedChange(before, next, subs)
         }
+        // 推进 HLC（P1-10）：合并进来的远端写之后，本地 next 时间戳必须更大
+        hlc.observe(next.maxTimestamp())
         notifyApplied(key, change)
     }
 
@@ -1694,6 +1720,8 @@ class ReplicatorActor <: Actor {
         if (current.kind() != next.kind()) {
             throw IllegalArgumentException("不能把 ${key} 从 ${current.kind()} 改为 ${next.kind()}")
         }
+        // 本地写也会把 HLC 推到"实际写入的时间戳"（set 可能比 now() 再 +1）：保证后续 now() 严格更大（P1-10）
+        hlc.observe(next.maxTimestamp())
         let seq = (localSeq.get(key) ?? 0) + 1
         localSeq[key] = seq
         let payload = match (existing) {
@@ -1923,6 +1951,8 @@ public class Replicator {
     private let system: CActorSystem
     /** 本节点在 CRDT 中使用的节点标识（默认是"远程地址#启动标识"） */
     public let selfNode: String
+    // 与 Actor 共享的混合逻辑时钟：facade 侧生成 LWW 时间戳，Actor 应用合并值时 observe 推进（P1-10）
+    private let hlc = HybridLogicalClock()
 
     /**
      * 节点标识默认取"地址#启动标识"（对标 Akka 以 UniqueAddress 作为 CRDT 的节点键，N4）：
@@ -1937,9 +1967,10 @@ public class Replicator {
         this.system = system
         this.selfNode = selfNode
         let s = store
+        let clock = hlc
         let actorName = "replicator-${selfNode.replace("/", "_").replace(":", "_").replace("#", "_")}"
         let id = selfNode
-        this.actor = system.actorOf({ => ReplicatorActor(s, manager, gossipInterval, id) }, actorName)
+        this.actor = system.actorOf({ => ReplicatorActor(s, manager, gossipInterval, id, clock) }, actorName)
         manager.exposeActor("replicator", actor)
     }
 
@@ -2179,6 +2210,14 @@ public class Replicator {
         })
     }
 
+    /**
+     * LWWMap：写入 key 下的 mapKey，时间戳由本节点 HLC 生成（P1-10）。只要本节点合并过更晚的写
+     * （Actor 应用时 observe 推进了 HLC），这里生成的时间戳就严格更大，避免时钟偏慢的节点覆盖回旧值。
+     */
+    public func putInLWWMap(key: String, mapKey: String, value: String): Unit {
+        putInLWWMap(key, mapKey, value, hlc.now())
+    }
+
     /** LWWMap：删除 key 下的 mapKey（写入墓碑，旧副本不会复活它） */
     public func removeFromLWWMap(key: String, mapKey: String, timestamp: Int64): Unit {
         let node = selfNode
@@ -2188,6 +2227,11 @@ public class Replicator {
                 case _ => throw IllegalArgumentException("${key} 不是 LWWMap")
             }
         })
+    }
+
+    /** LWWMap：删除 key 下的 mapKey，时间戳由本节点 HLC 生成（P1-10） */
+    public func removeFromLWWMap(key: String, mapKey: String): Unit {
+        removeFromLWWMap(key, mapKey, hlc.now())
     }
 
     /** LWWMap：读取 key 下的 mapKey（墓碑或不存在返回 None） */

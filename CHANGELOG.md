@@ -41,6 +41,24 @@
 - **DurableStream TTL 与删除/重建**（P1-25）：`fork` 继承源流 TTL 并按新流重算过期时间；新增 `DurableStreamRegistry.delete(path)` / `DurableStream.delete()`，过期流可删除后用 `stream(path, ttlSeconds)` 重建。
 - **MCP 启动端口释放**（P1-27）：`start()` 先校验 provider 再绑定端口，异常不再占用监听 socket。
 
+#### 🧹 可运维性修复（第三轮）
+
+- **`ActorPath.hashCode()` 计入路径**（P2-1）：此前只哈希 `system` 段，同一系统下所有路径哈希相同，放进 HashMap/HashSet 后退化为链表；现哈希完整 `system+path`。
+- **`Terminated` 被丢弃时补计 processed**（P2-3）：不再造成处理计数漂移。
+- **删除空壳 `BasicSupervisor`**（P2-4）：该类零引用且 `handleFailure` 只打日志、无任何实际动作，属"假装实现"；`EscalateStrategy` 的每次失败评估日志由 ERROR 降为 debug（guardian 已按 ERROR 记录失败，避免重复噪音）。
+- **分片未配置租约启动告警**（P1-7 部分）：`ClusterSharding` 构造时若 `ShardingSettings.lease` 为空，WARN 提示非对称分区下的双托管风险。
+- **删除死代码 `zerocopy_message.cj`**（P2-12）：该文件的零拷贝消息池全仓零引用，且其"重置并重用"因字段不可变无法生效；整体删除（公开符号同步从 API 快照移除）。
+- **集群指标补齐**（P2-17）：新增 Prometheus gauge `cactor_cluster_downing_strategy`（数值编码）、`cactor_cluster_shards_pending_handover_members`、`..._unreachable_handover_members`、`..._handover_slow`、`..._handover_oldest_ms`、`..._awaiting_lease`，让 downing 策略与移交等待在监控侧可见。
+- **宏内空 catch 补说明**（P2-16）：`actor_macro.cj` 中唯一无解释的空捕获补上原因（Unit 返回类型时 `declType` 取不到类型）。
+- **MCP 执行错误不再回显内部细节**（P1-27）：工具调用/执行抛异常时，客户端只收到通用错误，异常详情仅写服务端日志（避免泄露内部实现/路径）。
+- **快照残缺尾部不再静默**（P2-6，部分）：`FileSnapshotStore` 读到残缺尾部时记 WARN，避免悄悄回退到旧快照；新增 `snapshot_tail_test.cj`。记录级 CRC 与跨进程读改写加锁顺延。
+- **Edge 投递/出站纳入限流**（P2-9，部分）：此前只限 `connect`，客户端建连后可无上限刷消息。现在 `deliver` 按调用方（已鉴权取 subject，否则取会话 id）走 `deliver:` 独立预算，超限返回新增的 `EdgeDeliverResult.Overloaded(retryAfterMillis)`（对应 429），不再占用建连预算；`publish` 按会话独立预算限流，超限抛新增的 `RateLimitExceededException`（回复 sink 捕获后记 WARN）。`edge_rate_limit_test.cj` 增 2 例（投递超限/恢复、出站超限/恢复）。跨实例全局计数与固定窗口边界突发未改。
+- **DurableTopic 重入/迭代/游标加固**（P2-7，部分）：核实仓颉 `synchronized` 可重入，handler 内 `publish` 并**不会死锁**；真正的隐患是投递过程中 `subscribe`/`unsubscribe` 修改订阅表使 HashMap 迭代失效——`publish` 改为先快照订阅者再投递并过滤已退订者；游标落盘改为**只增不减**（防 handler 重入 publish 或乱序投递把游标回退）；retention 造成的历史缺口由静默跳过改为 **WARN**。`durable_topic_test.cj` 增 2 例（重入发布/游标不回退、投递中退订）。publish 幂等键顺延。
+- **文件 fencing 同进程多实例互斥**（P2-8，部分）：`FileFencingTokenStore` 改为**按目录共享一把进程内锁**，同一进程内多个实例指向同一目录时也严格互斥（此前各持实例锁）。跨进程条件写仍受文件系统限制（文件头已声明，需外部存储）。
+- **LWW 改用混合逻辑时钟 HLC**（P1-10）：新增 `cactor_foundation.coordination.HybridLogicalClock`（物理毫秒 + 逻辑计数，可注入物理时钟，`now()` 单调、`observe()` 因果推进）。`Replicator` 持有一个 HLC 并与 Actor 共享：三条应用路径（`apply` / delta / `commitLocal`）应用值后 `observe(maxTimestamp)`，因此只要本节点合并过某个写，后续本地写的时间戳一定更大。新增无时间戳重载 `putInLWWMap(key, mapKey, value)` / `removeFromLWWMap(key, mapKey)` 用 `hlc.now()` 生成时间戳；`DDataKvStore` 改用它们，不再用调用方墙钟（修复时钟偏慢节点"看到新值又覆盖回旧值"）。新增 `LWWMap.maxTimestamp()`。原带时间戳重载保留给确定性测试与高级调用方。测试：`hlc_test.cj`（单调/回退/observe/溢出 5 例）+ `crdt_map_test.cj::lwwMapWriteAfterObservingFutureTimestampWins`。注意：HLC 时间戳远大于裸毫秒，新旧版本混部需整集群同版本。
+- **MCP 明文对外服务告警 + 限流严格预设**（P1-13，部分）：本库不内置 TLS，MCP 在**非回环地址**对外服务时启动记 WARN（鉴权只保护"谁能调"，不保护线上内容），提醒置于 TLS 网关之后；新增 `McpServer.servesPlaintext(address)` 供部署侧判断；新增 `RateLimitPolicy.strict()` 预设（每调用方 100 次/秒、跟踪 10 万 key），推荐 MCP/Edge 显式启用限流。测试：`mcp_hardening_test.cj`（地址分类 + 预设窗口语义）。内置 TLS（stdx `ServerBuilder.tlsConfig`）与"限流默认开启"顺延。
+- **MCP 库内 TLS 接入**（P1-13，完成）：新增 `cactor_platform.mcp.McpTls`（基于 stdx `TlsServerConfig`，TLS 1.3，`fromPem`/`fromPemFiles`），`McpServer` 新增 `tls!` 参数与 `requiresTls()`，`start()` 经 `ServerBuilder.tlsConfig` 在库内终止 TLS；配置 TLS 后明文客户端不再能通信（不静默降级）。未配置 TLS 且绑定非回环地址时仍记 WARN。`mcp_hardening_test.cj` 增至 4 例（含真实 HTTPS 往返）。限流默认仍关闭（保持 1.x 兼容），推荐显式 `RateLimitPolicy.strict()`。
+
 - G1-8 测试去时序化：吞吐量用例等待 Actor 回复并核对实际处理数，关闭用例直接测量协调关闭。可靠投递、持久化查询和写冲突用例使用确认或条件同步。测试源码 `sleep(` 降至 49 处，含 6 处会话生命周期 API 调用。
 - G2-3 增加 1,000 个持久化标识的索引回归，验证重开后的发现、增删与免重复扫描。
 

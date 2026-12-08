@@ -147,6 +147,7 @@ public class ScopedTokenTest {
                     case Delivered => ()
                     case NoRoute(_) => @Fail("会话应可路由")
                     case Forbidden(_) => @Fail("已授权令牌不应被拒绝")
+                    case Overloaded(_) => @Fail("未配置限流器不应超限")
                 }
                 @Expect(awaitCondition(Duration.second * 5, { => probe.count() == 1 }), true)
             case Unauthorized(_, reason) => @Fail("合法令牌被拒绝: ${reason}")

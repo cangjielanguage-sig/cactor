@@ -47,6 +47,29 @@ public struct RateLimitPolicy {
         this.windowMillis = windowMillis
         this.maxKeys = maxKeys
     }
+
+    /**
+     * "严格"预设（P1-13）：面向公网 HTTP 入口的保守默认——每个调用方每秒 100 次、最多跟踪 10 万个 key。
+     * 对 MCP / Edge 这类暴露给外部客户端的入口，建议显式用 `RateLimiter(RateLimitPolicy.strict())` 开启限流，
+     * 而不是依赖"默认不启用"。
+     */
+    public static func strict(): RateLimitPolicy {
+        RateLimitPolicy(100, 1000, maxKeys: 100_000)
+    }
+}
+
+/**
+ * 限流拒绝异常：入口在某些路径上无法返回结构化结果（如 publish 返回 offset、
+ * 回复 sink 直接调用）时用它表达"当前超限"，携带建议重试毫秒数。
+ * 能返回结构化结果的路径（如 Edge.deliver）优先返回 Overloaded，不必抛异常。
+ */
+public class RateLimitExceededException <: Exception {
+    public let retryAfterMillis: Int64
+
+    public init(retryAfterMillis: Int64) {
+        super("请求过于频繁，请在 ${retryAfterMillis}ms 后重试")
+        this.retryAfterMillis = retryAfterMillis
+    }
 }
 
 /** 一个调用方的固定窗口状态 */

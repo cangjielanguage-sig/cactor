@@ -927,6 +927,17 @@ public class LWWMap <: ReplicatedData<LWWMap> & Equatable<LWWMap> {
         keys().size
     }
 
+    /** 所有寄存器（含墓碑）中的最大时间戳；无条目返回 0。HLC 据此推进本地时钟（P1-10） */
+    public func maxTimestamp(): Int64 {
+        var max: Int64 = 0
+        for ((_, r) in entries) {
+            if (r.timestamp > max) {
+                max = r.timestamp
+            }
+        }
+        max
+    }
+
     public func merge(other: LWWMap): LWWMap {
         let next = HashMap<String, LWWRegister<String>>()
         let keys = HashSet<String>()

@@ -39,6 +39,8 @@ public class ClusterMetrics {
         registry.gauge("cactor_remote_reliable_resent_total")
         registry.gauge("cactor_remote_reliable_duplicates_total")
         registry.gauge("cactor_remote_reliable_unacked")
+        // P2-17：downing 策略与移交等待此前只在 JSON 端点里，Prometheus 侧不可见
+        registry.gauge("cactor_cluster_downing_strategy")
     }
 
     /** 挂接分片：之后输出分片托管 / 获取中 / 实体数指标 */
@@ -48,6 +50,12 @@ public class ClusterMetrics {
         registry.gauge("cactor_cluster_shards_acquiring")
         registry.gauge("cactor_cluster_entities_local")
         registry.gauge("cactor_cluster_entities_passivated_total")
+        // P2-17：移交等待（NoDowning / 不可达成员阻塞）的可观测性
+        registry.gauge("cactor_cluster_shards_pending_handover_members")
+        registry.gauge("cactor_cluster_shards_unreachable_handover_members")
+        registry.gauge("cactor_cluster_shards_handover_slow")
+        registry.gauge("cactor_cluster_shards_handover_oldest_ms")
+        registry.gauge("cactor_cluster_shards_awaiting_lease")
         this
     }
 
@@ -92,6 +100,8 @@ public class ClusterMetrics {
         set("cactor_remote_reliable_resent_total", resent)
         set("cactor_remote_reliable_duplicates_total", duplicates)
         set("cactor_remote_reliable_unacked", unacked)
+        let downing = downingCode(cluster.downingStrategy())
+        set("cactor_cluster_downing_strategy", downing)
 
         let sb = StringBuilder()
         writeGauge(sb, "cactor_cluster_members_up", "Cluster members in Up state", up)
@@ -104,6 +114,7 @@ public class ClusterMetrics {
         writeGauge(sb, "cactor_remote_reliable_resent_total", "Reliable messages resent", resent)
         writeGauge(sb, "cactor_remote_reliable_duplicates_total", "Reliable messages dropped as duplicates", duplicates)
         writeGauge(sb, "cactor_remote_reliable_unacked", "Reliable messages awaiting acknowledgement", unacked)
+        writeGauge(sb, "cactor_cluster_downing_strategy", "Downing strategy code (0 NoDowning, 1 AutoDown, 2 KeepMajority, 3 KeepOldest, 4 StaticQuorum, 5 Custom)", downing)
 
         match (sharding) {
             case Some(s) =>
@@ -119,6 +130,20 @@ public class ClusterMetrics {
                 writeGauge(sb, "cactor_cluster_shards_acquisitions_total", "Completed shard acquisitions", completed)
                 writeGauge(sb, "cactor_cluster_entities_local", "Entities running on this node", entities)
                 writeGauge(sb, "cactor_cluster_entities_passivated_total", "Entities passivated by idle timeout", passivated)
+                // P2-17：移交等待明细——NoDowning 或不可达成员会让获取长期停在 pending，这些指标让它可观测
+                let health = s.acquisitionHealth()
+                let pendingMembers = Int64(health.pendingMembers.size)
+                let unreachablePending = Int64(health.unreachablePending.size)
+                set("cactor_cluster_shards_pending_handover_members", pendingMembers)
+                set("cactor_cluster_shards_unreachable_handover_members", unreachablePending)
+                set("cactor_cluster_shards_handover_slow", health.slow)
+                set("cactor_cluster_shards_handover_oldest_ms", health.oldestMs)
+                set("cactor_cluster_shards_awaiting_lease", health.awaitingLease)
+                writeGauge(sb, "cactor_cluster_shards_pending_handover_members", "Members still confirming shard hand-off", pendingMembers)
+                writeGauge(sb, "cactor_cluster_shards_unreachable_handover_members", "Pending hand-off members currently unreachable", unreachablePending)
+                writeGauge(sb, "cactor_cluster_shards_handover_slow", "Shards whose hand-off exceeds the slow threshold", health.slow)
+                writeGauge(sb, "cactor_cluster_shards_handover_oldest_ms", "Age (ms) of the oldest pending shard acquisition", health.oldestMs)
+                writeGauge(sb, "cactor_cluster_shards_awaiting_lease", "Shards confirmed but awaiting a lease", health.awaitingLease)
             case None => ()
         }
         match (replicator) {
@@ -139,5 +164,17 @@ public class ClusterMetrics {
         sb.append("# HELP ${name} ${help}\n")
         sb.append("# TYPE ${name} gauge\n")
         sb.append("${name} ${value}\n")
+    }
+}
+
+/** 把 downing 策略映射为稳定的数值编号，供 Prometheus gauge 使用（避免高基数 label） */
+func downingCode(d: DowningStrategy): Int64 {
+    match (d) {
+        case DowningStrategy.NoDowning => 0
+        case DowningStrategy.AutoDownAfter(_) => 1
+        case DowningStrategy.KeepMajority(_) => 2
+        case DowningStrategy.KeepOldest(_) => 3
+        case DowningStrategy.StaticQuorum(_, _) => 4
+        case DowningStrategy.Custom(_) => 5
     }
 }

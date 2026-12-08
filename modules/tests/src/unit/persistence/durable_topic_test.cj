@@ -118,4 +118,47 @@ public class DurableTopicTest {
         @ExpectThrows[IllegalStateException](topic.subscribe("dup", offsets, { _, _ => () }))
         first.unsubscribe()
     }
+
+    /**
+     * P2-7：handler 内 publish 到同一主题。仓颉的 synchronized 可重入，不会死锁；游标只增不减，
+     * 重入投递推进到 2 后外层补写 1 不会把它回退。
+     */
+    @TestCase
+    public func handlerPublishingToSameTopicDoesNotDeadlockOrRegressCursor(): Unit {
+        let store = MemoryDurableStateStore()
+        let offsets = MemoryDurableStateStore()
+        let topic = DurableTopic("feedback", store)
+        let got = ArrayList<String>()
+        let sub = topic.subscribe("s", offsets, { seq, payload =>
+            got.add("${seq}:${payload}")
+            if (payload == "seed") {
+                topic.publish("derived")
+            }
+        })
+        topic.publish("seed")
+        @Expect(String.join(got.toArray(), delimiter: ","), "1:seed,2:derived")
+        // 游标停在最大值 2，而不是被外层补写的 1 回退
+        @Expect(topic.offsetOf("s", offsets), 2)
+        sub.unsubscribe()
+    }
+
+    /** P2-7：handler 在投递迭代中退订其它订阅者，不应触发并发修改 */
+    @TestCase
+    public func handlerUnsubscribingDuringPublishDoesNotCorruptIteration(): Unit {
+        let store = MemoryDurableStateStore()
+        let offsetsA = MemoryDurableStateStore()
+        let offsetsB = MemoryDurableStateStore()
+        let topic = DurableTopic("unsub-mid", store)
+        let subB = topic.subscribe("b", offsetsB, { _, _ => () })
+        let got = ArrayList<String>()
+        let subA = topic.subscribe("a", offsetsA, { _, payload =>
+            got.add(payload)
+            subB.unsubscribe()
+        })
+        topic.publish("x")
+        @Expect(got.size, 1)
+        @Expect(got[0], "x")
+        @Expect(subB.isActive(), false)
+        subA.unsubscribe()
+    }
 }

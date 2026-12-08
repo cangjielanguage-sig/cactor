@@ -81,12 +81,31 @@ public class MemoryFencingTokenStore <: FencingTokenStore {
 }
 
 /**
+ * 进程内按目录共享的锁：同一进程里若有多个 FileFencingTokenStore 实例指向同一目录，各自持一把实例内锁并不会互斥。
+ * 这里按目录名共享一把锁，让"同一进程内的新旧实例严格互斥"对多实例也成立；跨进程仍受文件头所述限制（需存储侧条件写）。
+ */
+let FENCE_DIR_LOCKS_GUARD = Mutex()
+let FENCE_DIR_LOCKS = HashMap<String, Mutex>()
+
+func fenceDirLock(dir: String): Mutex {
+    synchronized(FENCE_DIR_LOCKS_GUARD) {
+        match (FENCE_DIR_LOCKS.get(dir)) {
+            case Some(m) => m
+            case None =>
+                let m = Mutex()
+                FENCE_DIR_LOCKS[dir] = m
+                m
+        }
+    }
+}
+
+/**
  * 文件 fencing 存储：<dir>/<hex(资源)>.fence 记录最大 token（原子替换 + fsync），重启后不回退。
  * 跨进程直接共享目录时的保证范围见文件头。
  */
 public class FileFencingTokenStore <: FencingTokenStore {
     private let dir: String
-    private let lock = Mutex()
+    private let lock: Mutex
     private let sync: Bool
 
     public init(directory: String) {
@@ -95,6 +114,7 @@ public class FileFencingTokenStore <: FencingTokenStore {
 
     public init(directory: String, sync!: Bool) {
         this.dir = directory
+        this.lock = fenceDirLock(directory)
         this.sync = sync
         ensureDirectory(directory)
     }

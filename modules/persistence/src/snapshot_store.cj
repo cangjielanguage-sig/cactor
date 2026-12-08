@@ -4,6 +4,9 @@ import std.collection.*
 import std.time.*
 import std.sync.*
 import std.fs.*
+import cactor_foundation.logging.{Logger, Logging}
+
+let log_snapshot_store: Logger = Logging.logger("cactor_persistence.snapshot_store")
 
 // 快照接口
 public interface Snapshot {
@@ -260,7 +263,12 @@ public class FileSnapshotStore <: SnapshotStore {
         if (!exists(path)) {
             return Array<Snapshot>()
         }
-        let (records, _) = splitRecords(File.readFrom(path))
+        let content = File.readFrom(path)
+        let (records, consumed) = splitRecords(content)
+        if (consumed < Int64(content.size)) {
+            // 残缺尾部此前被 splitRecords 静默丢弃（P2-6）：可能正是最新一份快照，必须让运维看见
+            log_snapshot_store.warn("快照文件 ${path} 尾部残缺 ${content.size - consumed} 字节，已忽略残缺尾部（可能丢失最新快照）")
+        }
         let result = ArrayList<Snapshot>()
         for (payload in records) {
             let r = RecordReader(payload)
