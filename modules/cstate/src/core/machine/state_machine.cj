@@ -1,12 +1,12 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 状态机定义
+ * CActor CState - 状态机定义
  * 基于仓颉0.60.5语言特性的状态机核心实现
  */
-package cactor_xstate.core.machine
+package cactor_cstate.core.machine
 
 import std.collection.*
-import cactor_xstate.core.types.{TransitionDefinition}
+import cactor_cstate.core.types.{TransitionDefinition}
 
 /**
  * 状态机定义

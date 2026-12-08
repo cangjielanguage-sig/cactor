@@ -10,7 +10,7 @@
 - **集群分片示例** - 集群分片接口演示（原型）
 - **持久化示例** - 事件溯源和CQRS接口演示（原型）
 - **流处理示例** - CActor 背压流（Reactive Streams）
-- **状态机示例** - XState 风格状态机（实验性）
+- **状态机示例** - CState 风格状态机（实验性）
 
 ## 🎯 入门示例
 
@@ -93,11 +93,11 @@
 - `ask` 有界并行、`Sources.queue` 溢出策略、kill switch、`actorRefWithBackpressure`
 
 ### 🔄 状态机示例
-**文件**: `xstate_demo/`
-**运行**: `cjpm run --name cactor_examples.xstate_demo`
+**文件**: `cstate_demo/`
+**运行**: `cjpm run --name cactor_examples.cstate_demo`
 **难度**: ⭐⭐⭐⭐ 高级
 
-展示XState状态机系统：
+展示CState状态机系统：
 - 强类型状态机
 - 模式匹配引擎
 - 与 CActor 集成
@@ -378,6 +378,6 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `typed_actor_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_persistence_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_spawn_bench` | — | measurement：类型化 spawn 微基准，数字随负载抖动，单跑不判定 |
-| `xstate_demo` | ✅ 运行 | 自检退出码 0 |
+| `cstate_demo` | ✅ 运行 | 自检退出码 0 |
 
 <!-- END:example-index -->

@@ -6,9 +6,9 @@
  * - 事件类型用 @Message 定义：既能当 Actor 消息传，也能被状态机消费（事件类型复用）；
  * - 状态与转换表用 @StateMachine 宏声明：漏状态、写错状态名、非法转换都在编译期报错；
  * - Actor 用 @actor 处理事件，非法状态迁移在运行时被拒绝；
- * - 宏生成的转换表可以直接喂给 xstate 的 StateMachineBuilder（宏 ⇄ 运行时对接）。
+ * - 宏生成的转换表可以直接喂给 cstate 的 StateMachineBuilder（宏 ⇄ 运行时对接）。
  *
- * 自检：合法迁移成功（2 次）、非法迁移被拒（1 次）、最终状态为 Stopped、xstate 定义里的状态与转换数一致。
+ * 自检：合法迁移成功（2 次）、非法迁移被拒（1 次）、最终状态为 Stopped、cstate 定义里的状态与转换数一致。
  * 运行：cjpm build && ./target/release/bin/cactor_examples.dsl_state_machine
  */
 package cactor_examples.dsl_state_machine
@@ -20,8 +20,8 @@ import cactor.api.CActor
 import cactor_core.actor.{Actor, ActorContext}
 import cactor_core.message.*
 import cactor_macros.*
-import cactor_xstate.core.machine.{StateMachineBuilder, StateMachineDefinition, StateNode}
-import cactor_xstate.core.types.TransitionDefinition
+import cactor_cstate.core.machine.{StateMachineBuilder, StateMachineDefinition, StateNode}
+import cactor_cstate.core.types.TransitionDefinition
 
 /** 事件：开始一个任务 */
 @Message
@@ -82,8 +82,8 @@ class JobMachine {
     }
 }
 
-/** 用宏生成的转换表构造 xstate 的状态机定义 */
-func buildXStateDefinition(): StateMachineDefinition {
+/** 用宏生成的转换表构造 cstate 的状态机定义 */
+func buildCStateDefinition(): StateMachineDefinition {
     var builder = StateMachineBuilder()
     builder.withId("job-machine")
     builder.withInitialState(JobMachine.stateName(JobMachine.initialState))
@@ -172,10 +172,10 @@ main(): Int64 {
     let processed = awaitEvents(stats, 3, Duration.second * 3)
     println("Actor：迁移成功 ${stats.accepted.load()} 次，被拒 ${stats.rejected.load()} 次，最终停在 Stopped：${stats.endedStopped.load()}")
 
-    // 宏生成的转换表与 xstate 运行时定义对齐
-    let definition = buildXStateDefinition()
+    // 宏生成的转换表与 cstate 运行时定义对齐
+    let definition = buildCStateDefinition()
     let transitionCount = definition.getTransitionCount()
-    println("xstate 定义：状态 ${definition.getStateIds().size} 个，转换 ${transitionCount} 条")
+    println("cstate 定义：状态 ${definition.getStateIds().size} 个，转换 ${transitionCount} 条")
 
     var ok = processed
     ok = ok && stats.accepted.load() == 2

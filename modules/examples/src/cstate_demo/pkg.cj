@@ -1,14 +1,14 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 示例包文件
+ * CActor CState - 示例包文件
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 /**
- * XState示例包信息
+ * CState示例包信息
  */
-public struct XStateDemoPackage {
+public struct CStateDemoPackage {
     public static func getInfo(): String {
-        "CActor XState 示例包 - 展示XState功能的演示和验证"
+        "CActor CState 示例包 - 展示CState功能的演示和验证"
     }
 }

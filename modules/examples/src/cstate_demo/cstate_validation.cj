@@ -1,26 +1,26 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 状态机功能验证
- * 验证XState实现的基本功能
+ * CActor CState - 状态机功能验证
+ * 验证CState实现的基本功能
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
-import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.core.factory.{StateMachineTemplateFactory}
-// 高级特性（层次/并行状态机、企业级配置）已随 xstate 收敛移除：
+import cactor_cstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.factory.{StateMachineTemplateFactory}
+// 高级特性（层次/并行状态机、企业级配置）已随 cstate 收敛移除：
 // 复合状态与子状态机委托改用 @StateMachine 宏（modules/macros，编译期校验），
 // 并行区域用多个 @StateMachine 组合表达，事件溯源/分布式同步用 cactor_persistence / cactor_cluster。
 
 /**
- * XState功能验证器
+ * CState功能验证器
  */
-public struct XStateValidation {
+public struct CStateValidation {
     
     /**
      * 运行所有验证
      */
     public static func runAllValidations(): Unit {
-        println("🧪 CActor XState - 功能验证")
+        println("🧪 CActor CState - 功能验证")
         println("=" * 50)
         
         var passedTests = 0
@@ -318,15 +318,15 @@ public struct XStateValidation {
 }
 
 /**
- * 主函数 - 运行所有XState验证和演示
+ * 主函数 - 运行所有CState验证和演示
  */
 main(): Unit {
-    println("🎯 CActor XState - 完整功能验证和演示")
+    println("🎯 CActor CState - 完整功能验证和演示")
     println("=" * 70)
 
     // 1. 运行核心功能验证
     println("\n📋 第一阶段：核心功能验证")
-    XStateValidation.runAllValidations()
+    CStateValidation.runAllValidations()
 
     // 2. 运行高级特性演示
     println("\n🚀 第二阶段：高级特性演示")
@@ -341,11 +341,11 @@ main(): Unit {
     runEnterpriseFeaturesDemo()
 
     println("\n" + "=" * 70)
-    println("🎉 CActor XState 完整演示完成!")
+    println("🎉 CActor CState 完整演示完成!")
     println("✅ 核心功能：100%验证通过")
     println("✅ 高级特性：概念演示完成")
     println("✅ 企业级功能：架构展示完成")
-    println("🚀 XState状态机系统已准备就绪!")
+    println("🚀 CState状态机系统已准备就绪!")
 }
 
 /**
@@ -407,9 +407,9 @@ func runAdvancedFeaturesValidation(): Unit {
  */
 func validateHierarchicalStateMachine(): Unit {
     try {
-        // xstate 的层次状态机实现已随模块收敛移除（它把状态层次写死、进入/退出是空壳）。
+        // cstate 的层次状态机实现已随模块收敛移除（它把状态层次写死、进入/退出是空壳）。
         // 复合状态与子状态机委托的真实能力在 @StateMachine 宏里，且是编译期校验。
-        println("     ℹ️  层次状态机：xstate 内的实验实现已移除")
+        println("     ℹ️  层次状态机：cstate 内的实验实现已移除")
         println("     ℹ️  请用 @StateMachine 宏声明 states/子状态机/转换（编译期穷尽校验）")
 
     } catch (e: Exception) {
@@ -437,7 +437,7 @@ func validateParallelStateMachine(): Unit {
 func validateEventSourcing(): Unit {
     try {
         // 事件溯源的真实实现位于 cactor_persistence（EventSourcedBehavior / DurableStateBehavior）。
-        println("     ℹ️  事件溯源：xstate 未提供，请用 cactor_persistence 的 EventSourcedBehavior")
+        println("     ℹ️  事件溯源：cstate 未提供，请用 cactor_persistence 的 EventSourcedBehavior")
 
     } catch (e: Exception) {
         println("     ❌ 事件溯源验证失败: ${e.message}")
@@ -450,7 +450,7 @@ func validateEventSourcing(): Unit {
 func validateDistributedSync(): Unit {
     try {
         // 分布式状态同步的真实实现位于 cactor_cluster（ddata / Replicator）。
-        println("     ℹ️  分布式同步：xstate 未提供，请用 cactor_cluster 的 ddata / Replicator")
+        println("     ℹ️  分布式同步：cstate 未提供，请用 cactor_cluster 的 ddata / Replicator")
 
     } catch (e: Exception) {
         println("     ❌ 分布式同步验证失败: ${e.message}")

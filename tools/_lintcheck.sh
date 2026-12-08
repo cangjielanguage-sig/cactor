@@ -25,7 +25,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 # 依赖自底向上，顺序即发布顺序（见 check_module_deps.py）
-MODULES=(foundation macros core runtime cactor patterns testkit streams remote persistence cluster xstate)
+MODULES=(foundation macros core runtime cactor patterns testkit streams remote persistence cluster cstate)
 
 VERSION=$(sed -n 's/^version = "\([^"]*\)".*/\1/p' modules/foundation/cjpm.toml | head -1)
 STAGE=${STAGE:-$(mktemp -d "${TMPDIR:-/tmp}/cactor-publish.XXXXXX")}

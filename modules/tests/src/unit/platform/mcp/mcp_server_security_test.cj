@@ -106,8 +106,7 @@ public class McpServerSecurityTest {
         @Expect(server.handleRequest("/mcp", mcpEchoCall(9), authorization: Some(good)).status, 200u16)
         @Expect(provider.toolCalls.load(), 2)
 
-        // 进程内调用路径保持兼容：不鉴权
-        @Expect(server.handle("/mcp", mcpEchoCall(10)).status, 200u16)
+        // 裸入口 handle 已降为包内（P1-14）：外部只能走带鉴权/限流/体积检查的 handleRequest
     }
 
     @TestCase

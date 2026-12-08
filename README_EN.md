@@ -142,7 +142,7 @@ main() {
 | Agent platform primitives | `cactor_platform` | Session addressing and sleep, supervised calls, durable streams, edge routing, MCP tools and authorization |
 | Testing and observability | `cactor_testkit`, `cactor_foundation`, cluster and runtime metrics | `BehaviorTestKit`, `TestProbe`, `ManualTime`, structured logs, Prometheus text metrics, trace context |
 
-The experimental `cactor_xstate` module is frozen. Use [`@StateMachine`](docs/dsl.md) or typed behaviors for new state machines.
+The experimental `cactor_cstate` module is frozen. Use [`@StateMachine`](docs/dsl.md) or typed behaviors for new state machines.
 
 ## Choose components by use case
 
@@ -173,7 +173,7 @@ CActorSystemFactory → typedActorOf → TypedActorRef
                                Mailbox → Dispatcher → Behavior
 ```
 
-The workspace has 15 modules. `foundation` supplies queues, configuration, logging, and serialization. `core` defines actors and messages. `runtime` implements mailboxes, dispatchers, and lifecycle management. `cactor` provides the application entry point. Applications can compose `patterns`, `streams`, `remote`, `persistence`, `cluster`, `platform`, and `xstate` as needed. `macros` and `testkit` support DSL and tests respectively, and `examples` and `tests` exercise the library. See the [workspace manifest](cjpm.toml) and [dependency checker](tools/check_module_deps.py) for the dependency rules.
+The workspace has 15 modules. `foundation` supplies queues, configuration, logging, and serialization. `core` defines actors and messages. `runtime` implements mailboxes, dispatchers, and lifecycle management. `cactor` provides the application entry point. Applications can compose `patterns`, `streams`, `remote`, `persistence`, `cluster`, `platform`, and `cstate` as needed. `macros` and `testkit` support DSL and tests respectively, and `examples` and `tests` exercise the library. See the [workspace manifest](cjpm.toml) and [dependency checker](tools/check_module_deps.py) for the dependency rules.
 
 | Module | Package | Responsibility |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ The workspace has 15 modules. `foundation` supplies queues, configuration, loggi
 | cluster | `cactor_cluster` | Membership, SBR, singleton, sharding, Grains, pub/sub, CRDTs, `StreamRefs` |
 | testkit | `cactor_testkit` | `TestProbe`, `BehaviorTestKit`, `ManualTime`, fault injection |
 | platform | `cactor_platform` | Session addressing and sleep, supervised calls, durable streams, edge, MCP, authorization |
-| xstate | `cactor_xstate` | State machines (experimental, frozen) |
+| cstate | `cactor_cstate` | State machines (experimental, frozen) |
 | tests | `cactor_tests` | Unit and integration tests |
 | examples | `cactor_examples` | Tutorial and end-to-end application examples |
 

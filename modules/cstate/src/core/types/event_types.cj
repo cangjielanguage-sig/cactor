@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 事件类型定义
+ * CActor CState - 事件类型定义
  * 基于仓颉0.60.5语言特性的强类型事件系统
  */
-package cactor_xstate.core.types
+package cactor_cstate.core.types
 
 import std.collection.*
 import std.time.*

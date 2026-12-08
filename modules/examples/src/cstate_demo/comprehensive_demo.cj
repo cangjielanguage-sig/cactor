@@ -1,28 +1,28 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 综合功能演示
- * 展示XState状态机系统的完整功能
+ * CActor CState - 综合功能演示
+ * 展示CState状态机系统的完整功能
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 import std.time.*
 import cactor.api.{CActor, CActorSystem}
-import cactor_xstate.core.machine.{StateMachineDefinition}
-import cactor_xstate.core.actor.{StateMachineActorFactory}
-import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.core.machine.{StateMachineBuilder, StateNode}
+import cactor_cstate.core.machine.{StateMachineDefinition}
+import cactor_cstate.core.actor.{StateMachineActorFactory}
+import cactor_cstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.machine.{StateMachineBuilder, StateNode}
 
 /**
  * 综合功能演示
- * 展示XState的完整功能集
+ * 展示CState的完整功能集
  */
-public struct ComprehensiveXStateDemo {
+public struct ComprehensiveCStateDemo {
     
     /**
      * 运行综合演示
      */
     public static func run(): Unit {
-        println("🚀 CActor XState - 综合功能演示")
+        println("🚀 CActor CState - 综合功能演示")
         println("=" * 60)
         
         try {
@@ -98,7 +98,7 @@ public struct ComprehensiveXStateDemo {
             println("   🎭 CActor框架集成:")
             
             // 创建Actor系统
-            let system = CActor.system("xstate-comprehensive-demo")
+            let system = CActor.system("cstate-comprehensive-demo")
             println("   ✅ Actor系统创建: ${system.getName()}")
             
             // 创建状态机定义
@@ -131,7 +131,7 @@ public struct ComprehensiveXStateDemo {
      */
     private static func demonstrateDSLSupport(): Unit {
         try {
-            println("   📝 XState DSL支持:")
+            println("   📝 CState DSL支持:")
 
             // 真实构建器：用 StateMachineBuilder 装配状态与转换
             var builder = StateMachineBuilder()
@@ -255,5 +255,5 @@ public struct ComprehensiveXStateDemo {
  * 运行综合演示的函数
  */
 public func runComprehensiveDemo(): Unit {
-    ComprehensiveXStateDemo.run()
+    ComprehensiveCStateDemo.run()
 }

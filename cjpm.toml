@@ -1,7 +1,7 @@
 # CActor workspace —— 按仓颉 module（模块）划分的多模块工程
 # 依赖方向（自底向上，无环）：
 #   foundation -> core -> runtime -> patterns；runtime -> cactor(门面)
-#   -> streams；remote / persistence -> cluster -> xstate
+#   -> streams；remote / persistence -> cluster -> cstate
 #   -> tests / examples
 #   macros 为独立宏模块，仅被 examples 使用
 [workspace]
@@ -17,7 +17,7 @@ members = [
   "modules/remote",
   "modules/persistence",
   "modules/cluster",
-  "modules/xstate",
+  "modules/cstate",
   "modules/platform",
   "modules/tests",
   "modules/examples",

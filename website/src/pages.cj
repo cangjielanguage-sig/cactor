@@ -552,7 +552,7 @@ func ecosystemPage(): String {
     <div class="grid-3">
       ${moduleCard("platform", "cactor_platform", "受监督执行、可睡眠会话、Durable Streams、Edge、MCP server、AuthGate。", "L6 可选", "可选")}
       ${moduleCard("testkit", "cactor_testkit", "TestProbe、BehaviorTestKit、ManualTime 虚拟时钟。", "测试工具", "工具")}
-      ${moduleCard("xstate", "cactor_xstate", "状态机模块。已冻结，新代码请用 @StateMachine，计划 12 个月后移除。", "L6 实验", "冻结")}
+      ${moduleCard("cstate", "cactor_cstate", "状态机模块。已冻结，新代码请用 @StateMachine，计划 12 个月后移除。", "L6 实验", "冻结")}
     </div>
   </div>
 </section>
@@ -586,7 +586,7 @@ func roadmapPage(): String {
     let long: Array<String> = [
         "cactor_platform 平台原语作为可选能力继续完善",
         "与 pic 的插件化集成（Agent 语义归 pic，CActor 只做运行时）",
-        "xstate 冻结期结束后按计划移除"
+        "cstate 冻结期结束后按计划移除"
     ]
     let body = """
 <section class="page-hero">
@@ -1011,7 +1011,7 @@ func architectureBody(): String {
     let deps = """
 foundation → core → runtime → patterns
 runtime → cactor(门面) → streams
-remote / persistence → cluster → distribution / xstate
+remote / persistence → cluster → distribution / cstate
 integration → tests / examples
 macros 为独立宏模块，仅被 examples 使用
 """
@@ -1036,6 +1036,6 @@ ${codeBlock(deps)}
 </ul>
 <h2 id="gates">门禁如何守住分层</h2>
 <p><code class="inline">tools/check_module_deps.py</code> 在 CI 里检查依赖方向与 stdx 白名单；<code class="inline">foundation / core / runtime / patterns / persistence</code> 保持零外部依赖，能力经接口注入（如 <code class="inline">TransportSecurity</code>）。</p>
-<div class="notice">xstate 模块已冻结，新代码请用 <code class="inline">@StateMachine</code> 宏；计划在 12 个月后整体移除。</div>
+<div class="notice">cstate 模块已冻结，新代码请用 <code class="inline">@StateMachine</code> 宏；计划在 12 个月后整体移除。</div>
 """
 }

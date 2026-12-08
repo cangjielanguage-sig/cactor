@@ -1,16 +1,16 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 简单切换状态机示例
- * 展示基于仓颉语言特性和CActor框架的XState实现
+ * CActor CState - 简单切换状态机示例
+ * 展示基于仓颉语言特性和CActor框架的CState实现
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 import std.collection.*
 import std.time.*
-import cactor_xstate.core.types.{StateMachineState, StateMachineEvent}
-import cactor_xstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
-import cactor_xstate.core.types.{TransitionBuilder}
-import cactor_xstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.types.{StateMachineState, StateMachineEvent}
+import cactor_cstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
+import cactor_cstate.core.types.{TransitionBuilder}
+import cactor_cstate.core.engine.{PatternTransitionEngine}
 
 /**
  * 切换状态枚举
@@ -189,7 +189,7 @@ public struct SimpleToggleMachineFactory {
         machineBuilder.addTransition(resetTransition)
         machineBuilder.addTransition(resetFromInactive)
         machineBuilder.addMeta("description", "简单的切换状态机示例")
-        machineBuilder.addMeta("author", "CActor XState")
+        machineBuilder.addMeta("author", "CActor CState")
         
         return machineBuilder.build()
     }
@@ -248,11 +248,11 @@ public struct ToggleMachineDemo {
      * 运行演示
      */
     public static func run(): Unit {
-        println("🎭 CActor XState - 简单切换状态机演示")
+        println("🎭 CActor CState - 简单切换状态机演示")
         println("=" * 50)
         
         try {
-            println("✅ 开始XState核心功能演示")
+            println("✅ 开始CState核心功能演示")
             
             // 演示状态机定义创建
             let machineDefinition = SimpleToggleMachineFactory.create()

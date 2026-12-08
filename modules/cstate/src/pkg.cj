@@ -1,6 +1,6 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 基于仓颉语言和CActor框架的状态机系统
+ * CActor CState - 基于仓颉语言和CActor框架的状态机系统
  * 顶级包文件
  *
  * ⚠️ 模块已冻结（G1-9）并于 2026-12-08 收敛（P0-1/P0-2）：只保留**运行期状态机数据模型与转换引擎**
@@ -16,17 +16,17 @@
  *    并行区域用多个 `@StateMachine` 组合表达；事件溯源用 `cactor_persistence`；
  *    分布式状态用 `cactor_cluster.membership.Cluster` + `cactor_cluster.ddata.Replicator`。
  */
-package cactor_xstate
+package cactor_cstate
 
 /**
- * XState包信息
+ * CState包信息
  */
-public struct XStatePackage {
+public struct CStatePackage {
     /**
      * 获取包信息
      */
     public static func getInfo(): String {
-        "CActor XState - 已冻结并收敛：仅保留状态机数据模型与转换引擎；新代码请用 @StateMachine"
+        "CActor CState - 已冻结并收敛：仅保留状态机数据模型与转换引擎；新代码请用 @StateMachine"
     }
 
     /**

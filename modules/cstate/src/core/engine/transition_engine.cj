@@ -1,17 +1,17 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 转换引擎
+ * CActor CState - 转换引擎
  * 基于仓颉0.60.5模式匹配的高性能转换引擎
  */
-package cactor_xstate.core.engine
+package cactor_cstate.core.engine
 
 import std.collection.*
 import std.time.*
-import cactor_xstate.core.types.{StateMachineEvent, TransitionDefinition, TransitionResult, TransitionEffect}
-import cactor_xstate.core.machine.{StateMachineDefinition}
+import cactor_cstate.core.types.{StateMachineEvent, TransitionDefinition, TransitionResult, TransitionEffect}
+import cactor_cstate.core.machine.{StateMachineDefinition}
 import cactor_foundation.logging.{Logger, Logging}
 
-let log_transition_engine: Logger = Logging.logger("cactor_xstate.core.engine.transition_engine")
+let log_transition_engine: Logger = Logging.logger("cactor_cstate.core.engine.transition_engine")
 
 /**
  * 模式匹配转换引擎

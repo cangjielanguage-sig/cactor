@@ -247,15 +247,49 @@ public class DurableStreamRegistry {
         }
     }
 
+    /**
+     * 删除整条流（meta、生产者位置与全部记录）。用于"过期后重建"与运维清理（P1-25）：
+     * 过期流此前只能读到异常、无法回收，同路径永久不可用；delete 后可再用 `stream(path, ttlSeconds)` 重建。
+     */
+    public func delete(path: String): Unit {
+        validatePath(path)
+        synchronized(lock) {
+            synchronized(appendLockFor(path)) {
+                let meta = loadMeta(path)
+                for (off in 1..meta.nextOffset) {
+                    let k = recordKey(path, off)
+                    if (store.get(k).isSome()) {
+                        store.delete(k, store.revisionOf(k) + 1)
+                    }
+                }
+                let pk = producerKey(path)
+                if (store.get(pk).isSome()) {
+                    store.delete(pk, store.revisionOf(pk) + 1)
+                }
+                let mk = metaKey(path)
+                if (store.get(mk).isSome()) {
+                    store.delete(mk, store.revisionOf(mk) + 1)
+                }
+            }
+        }
+    }
+
     private func forkLocked(source: String, target: String, atOffset: Int64): DurableStream {
         if (store.get(metaKey(target)).isSome()) {
             throw IllegalArgumentException("fork 目标已存在: ${target}")
         }
         let src = DurableStream(this, store, source)
+        let srcMeta = loadMeta(source)
         let meta = StreamMeta()
         meta.forkedFrom = source
         meta.forkOffset = atOffset
         meta.nextOffset = 1
+        // 继承源流 TTL（P1-25）：此前 fork 出的新流 ttlSeconds=0，把带过期语义的流悄悄变成永久流。
+        // 过期时间从"新流此刻"起重算，而不是沿用源流的绝对时间。
+        meta.ttlSeconds = srcMeta.ttlSeconds
+        if (srcMeta.ttlSeconds > 0) {
+            meta.expiresAtMillis = nowMillis() + srcMeta.ttlSeconds * 1000
+        }
         // 按读上限分块复制 1..atOffset（read 单次最多 MAX_READ_ROWS 条）
         var copied: Int64 = 0
         var from: Int64 = ZERO_OFFSET
@@ -512,6 +546,11 @@ public class DurableStream {
     /** 从本流第 atOffset 条处分叉出 target（等价于 registry.fork(path, target, atOffset)） */
     public func fork(target: String, atOffset: Int64): DurableStream {
         registry.fork(pathValue, target, atOffset)
+    }
+
+    /** 删除本流（meta、生产者位置与全部记录）；之后可用 registry.stream(path, ttlSeconds) 重建（P1-25） */
+    public func delete(): Unit {
+        registry.delete(pathValue)
     }
 
     private func ensureNotExpired(meta: StreamMeta): Unit {

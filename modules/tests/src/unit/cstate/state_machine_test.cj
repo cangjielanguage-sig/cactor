@@ -1,13 +1,13 @@
 /*
- * CActor XState - 状态机核心（2026-12-08 P0-1/P0-2 收敛后的回归测试）
+ * CActor CState - 状态机核心（2026-12-08 P0-1/P0-2 收敛后的回归测试）
  *
- * xstate 此前零测试覆盖，且 StateMachineActor 的 receive 只记日志不驱动状态转换。
+ * cstate 此前零测试覆盖，且 StateMachineActor 的 receive 只记日志不驱动状态转换。
  * 本文件覆盖三件事：
  *   1. 定义层：StateMachineBuilder 装配出的定义自洽，缺失状态/非法转换能被 validate 抓到；
  *   2. 引擎层：PatternTransitionEngine 按事件类型与优先级选转换；
  *   3. Actor 层：StateMachineActor 真正驱动状态转换并把结果回发给发送方（原先只打日志）。
  */
-package cactor_tests.unit.xstate
+package cactor_tests.unit.cstate
 
 import std.collection.*
 import std.time.*
@@ -16,7 +16,7 @@ import std.unittest.testmacro.*
 import cactor.api.{CActorSystemFactory}
 import cactor_core.message.{Message}
 import cactor_testkit.*
-import cactor_xstate.core.actor.{
+import cactor_cstate.core.actor.{
     StateMachineActorFactory,
     ProcessEventMessage,
     GetCurrentStateMessage,
@@ -24,9 +24,9 @@ import cactor_xstate.core.actor.{
     StateChangedResponse,
     TransitionFailedResponse
 }
-import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
-import cactor_xstate.core.types.{TransitionBuilder, BaseStateMachineEvent}
+import cactor_cstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
+import cactor_cstate.core.types.{TransitionBuilder, BaseStateMachineEvent}
 
 /** 构造一个 idle -> running -> idle 的状态机定义 */
 func buildToggleMachine(): StateMachineDefinition {
@@ -55,7 +55,7 @@ func buildToggleMachine(): StateMachineDefinition {
 }
 
 @Test
-public class XStateDefinitionTest {
+public class CStateDefinitionTest {
     @TestCase
     public func validDefinitionHasNoErrors(): Unit {
         let definition = buildToggleMachine()
@@ -95,7 +95,7 @@ public class XStateDefinitionTest {
 }
 
 @Test
-public class XStateTransitionEngineTest {
+public class CStateTransitionEngineTest {
     @TestCase
     public func engineSelectsTransitionByEventType(): Unit {
         let engine = PatternTransitionEngine(buildToggleMachine())
@@ -114,10 +114,10 @@ public class XStateTransitionEngineTest {
 }
 
 @Test
-public class XStateActorTest {
+public class CStateActorTest {
     @TestCase
     public func actorDrivesTransitionAndRepliesToSender(): Unit {
-        let system = CActorSystemFactory.create("xstate-actor-${MonoTime.now().hashCode()}")
+        let system = CActorSystemFactory.create("cstate-actor-${MonoTime.now().hashCode()}")
         try {
             let probe = TestProbe(system, "probe")
             let sm = StateMachineActorFactory.create(system, buildToggleMachine(), "sm")
@@ -140,7 +140,7 @@ public class XStateActorTest {
 
     @TestCase
     public func actorRepliesFailureForUnknownEvent(): Unit {
-        let system = CActorSystemFactory.create("xstate-fail-${MonoTime.now().hashCode()}")
+        let system = CActorSystemFactory.create("cstate-fail-${MonoTime.now().hashCode()}")
         try {
             let probe = TestProbe(system, "probe")
             let sm = StateMachineActorFactory.create(system, buildToggleMachine(), "sm")

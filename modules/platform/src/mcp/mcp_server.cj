@@ -9,7 +9,7 @@
  *   2. 执行超时 / provider 抛异常    → JSON-RPC -32603 internal_error；
  *   3. 工具业务失败（McpToolBusinessException）→ 正常 result，content 里 isError=true。
  *
- * 传输：stdx.net.http（不新建 HTTP 栈）。`handle(path, body)` 是纯函数式的单次处理，
+ * 传输：stdx.net.http（不新建 HTTP 栈）。`handleRequest(path, body)` 是带鉴权/限流/体积检查的单次处理（`handle` 为包内裸入口），
  * 便于嵌入式挂载与单测；`start()` 把挂载点注册到真实 HTTP server。
  *
  * 安全边界（G0-1）：
@@ -150,7 +150,7 @@ public class McpServer {
     }
 
     /** 单次 JSON-RPC 处理；未知路径返回 404（不是 JSON-RPC 错误） */
-    public func handle(path: String, body: String): McpHttpResponse {
+    internal func handle(path: String, body: String): McpHttpResponse {
         let provider = synchronized(lock) {
             providers.get(path)
         }
@@ -195,6 +195,10 @@ public class McpServer {
                 "MCP server 拒绝在非回环地址 ${address} 上无鉴权启动：请配置 authGate，" +
                 "或在确认前置网关已鉴权时显式传 allowUnauthenticatedNonLoopback: true")
         }
+        // 先校验再绑定端口：provider 为空时若先 build()，监听 socket 已经创建，抛异常无法释放（P1-27）
+        if (synchronized(lock) { providers.size == 0 }) {
+            throw IllegalStateException("MCP server 还没有挂载任何 provider")
+        }
         let server = ServerBuilder().addr(address).port(port).build()
         server.logger.level = LogLevel.OFF
         let me = this
@@ -202,9 +206,6 @@ public class McpServer {
             for ((path, _) in providers) {
                 server.distributor.register(path, { ctx => me.serveHttp(ctx, path) })
             }
-        }
-        if (providers.size == 0) {
-            throw IllegalStateException("MCP server 还没有挂载任何 provider")
         }
         let worker = spawn {
             server.serve()

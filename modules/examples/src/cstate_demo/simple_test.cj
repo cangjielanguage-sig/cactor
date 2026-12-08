@@ -1,23 +1,23 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 简单功能测试
- * 验证XState基本功能
+ * CActor CState - 简单功能测试
+ * 验证CState基本功能
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 import std.collection.*
 import std.time.*
 
 /**
- * 简单的XState功能测试
+ * 简单的CState功能测试
  */
-public struct SimpleXStateTest {
+public struct SimpleCStateTest {
     
     /**
      * 运行基本测试
      */
     public static func runBasicTests(): Unit {
-        println("🧪 CActor XState - 基本功能测试")
+        println("🧪 CActor CState - 基本功能测试")
         println("=" * 50)
         
         var passedTests = 0
@@ -186,5 +186,5 @@ public struct SimpleXStateTest {
  * 主函数
  */
 main(): Unit {
-    SimpleXStateTest.runBasicTests()
+    SimpleCStateTest.runBasicTests()
 }

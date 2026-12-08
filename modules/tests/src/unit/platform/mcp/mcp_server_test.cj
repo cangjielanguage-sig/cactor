@@ -201,22 +201,22 @@ public class McpServerTest {
             p
         })
         let server = McpServer().mount("/mcp", known)
-        let unknown = mcpParse(server.handle("/mcp",
+        let unknown = mcpParse(server.handleRequest("/mcp",
             mcpRpcBody(1, "tools/call", mcpCallParams("nope", JsonObject()))).body)
         @Expect(mcpErrorCode(unknown), MCP_INVALID_PARAMS)
         // 未知方法
-        let badMethod = mcpParse(server.handle("/mcp", mcpRpcBody(2, "resources/list", JsonObject())).body)
+        let badMethod = mcpParse(server.handleRequest("/mcp", mcpRpcBody(2, "resources/list", JsonObject())).body)
         @Expect(mcpErrorCode(badMethod), MCP_METHOD_NOT_FOUND)
         // 坏 JSON / 未知路径
-        @Expect(mcpErrorCode(mcpParse(server.handle("/mcp", "{not json").body)), MCP_PARSE_ERROR)
-        @Expect(server.handle("/other", "{}").status, 404)
+        @Expect(mcpErrorCode(mcpParse(server.handleRequest("/mcp", "{not json").body)), MCP_PARSE_ERROR)
+        @Expect(server.handleRequest("/other", "{}").status, 404)
 
         // 超时：promise 永不完成，默认 150ms 兜底
         let slow = ScriptedToolProvider([ToolDescriptor("slow", "慢", TOOL_SCHEMA)], { name: String, args: String =>
             TypedPromise<String>()
         })
         let slowServer = McpServer(defaultTimeout: Duration.millisecond * 150).mount("/mcp", slow)
-        let timedOut = mcpParse(slowServer.handle("/mcp",
+        let timedOut = mcpParse(slowServer.handleRequest("/mcp",
             mcpRpcBody(3, "tools/call", mcpCallParams("slow", JsonObject()))).body)
         @Expect(mcpErrorCode(timedOut), MCP_INTERNAL_ERROR)
 
@@ -227,7 +227,7 @@ public class McpServerTest {
             p
         })
         let failServer = McpServer().mount("/mcp", failing)
-        let business = mcpParse(failServer.handle("/mcp",
+        let business = mcpParse(failServer.handleRequest("/mcp",
             mcpRpcBody(4, "tools/call", mcpCallParams("fail", JsonObject()))).body)
         let result = mcpResult(business)
         @Expect(result.get("isError").getOrThrow().asBool().getValue(), true)

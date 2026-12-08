@@ -1,14 +1,14 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 转换类型定义
+ * CActor CState - 转换类型定义
  * 基于仓颉0.60.5语言特性的强类型转换系统
  */
-package cactor_xstate.core.types
+package cactor_cstate.core.types
 
 import std.collection.*
 import cactor_foundation.logging.{Logger, Logging}
 
-let log_transition_types: Logger = Logging.logger("cactor_xstate.core.types.transition_types")
+let log_transition_types: Logger = Logging.logger("cactor_cstate.core.types.transition_types")
 
 /**
  * 转换结果枚举

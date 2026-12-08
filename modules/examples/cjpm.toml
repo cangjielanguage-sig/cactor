@@ -17,7 +17,7 @@ cactor_persistence = { path = "../persistence" }
 cactor_remote = { path = "../remote" }
 cactor_cluster = { path = "../cluster" }
 cactor_platform = { path = "../platform" }
-cactor_xstate = { path = "../xstate" }
+cactor_cstate = { path = "../cstate" }
 cactor_testkit = { path = "../testkit" }
 # 真实示例（ex01–ex05）需要对外 HTTP/SSE 能力：直接复用已实现的 Lou Web 框架，
 # 不再自建 HTTP 门面（docs/plan/2026117-lz.md §2.1 的 G-1 由此解决）。
@@ -96,7 +96,7 @@ output-type = "executable"
 [package.package-configuration."cactor_examples.simple_serialization_demo"]
 output-type = "executable"
 
-[package.package-configuration."cactor_examples.xstate_demo"]
+[package.package-configuration."cactor_examples.cstate_demo"]
 output-type = "executable"
 
 [package.package-configuration."cactor_examples.real_benchmark"]

@@ -1,18 +1,18 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 高级特性演示
- * 展示XState的高级功能和企业级特性
+ * CActor CState - 高级特性演示
+ * 展示CState的高级功能和企业级特性
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 import std.time.*
 import cactor.api.{CActor}
-import cactor_xstate.core.actor.{StateMachineActorFactory}
-import cactor_xstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.actor.{StateMachineActorFactory}
+import cactor_cstate.core.engine.{PatternTransitionEngine}
 
 /**
  * 高级特性演示
- * 展示XState的企业级功能
+ * 展示CState的企业级功能
  */
 public struct AdvancedFeaturesDemo {
     
@@ -20,7 +20,7 @@ public struct AdvancedFeaturesDemo {
      * 运行高级特性演示
      */
     public static func run(): Unit {
-        println("🚀 CActor XState - 高级特性演示")
+        println("🚀 CActor CState - 高级特性演示")
         println("=" * 60)
         
         try {
@@ -58,9 +58,9 @@ public struct AdvancedFeaturesDemo {
         try {
             println("   🏗️ 层次状态机:")
 
-            // xstate 原有的层次状态机实现已随模块收敛移除（状态层次写死、进入/退出是空壳）。
+            // cstate 原有的层次状态机实现已随模块收敛移除（状态层次写死、进入/退出是空壳）。
             // 真实能力由 @StateMachine 宏提供：states 清单穷尽枚举、复合状态声明子状态机委托。
-            println("   ℹ️  xstate 内不再提供层次状态机实现")
+            println("   ℹ️  cstate 内不再提供层次状态机实现")
             println("   📐 复合状态的实现方式（@StateMachine 宏，编译期校验）:")
             println("   @StateMachine(id: \"order\", version: \"1.0.0\",")
             println("       states: [Created, Validating, Completed],")
@@ -85,7 +85,7 @@ public struct AdvancedFeaturesDemo {
             println("   ⚡ 并行状态机:")
 
             // 并行区域没有独立实现：每个区域建模成一个 @StateMachine，由父 Actor 组合调度。
-            println("   ℹ️  xstate 内不再提供并行状态机实现")
+            println("   ℹ️  cstate 内不再提供并行状态机实现")
             println("   📐 并行区域的实现方式:")
             println("   ├── 上传区域 -> UploadFlow（独立 @StateMachine）")
             println("   ├── 验证区域 -> ValidationFlow（独立 @StateMachine）")

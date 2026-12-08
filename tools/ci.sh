@@ -155,7 +155,7 @@ cactor_examples.dsl_showcase cactor_examples.dsl_state_machine cactor_examples.d
 cactor_examples.streams_demo cactor_examples.typed_actor_demo cactor_examples.hello_world_demo
 cactor_examples.ask_demo cactor_examples.ask_pattern_demo cactor_examples.test_framework_demo
 cactor_examples.functional_actor_demo cactor_examples.cangjie_features_demo
-cactor_examples.cangjie_dsl_features cactor_examples.xstate_demo
+cactor_examples.cangjie_dsl_features cactor_examples.cstate_demo
 cactor_examples.advanced_mailbox_examples cactor_examples.advanced_dispatcher_examples
 cactor_examples.enhanced_typed_actor_demo cactor_examples.configuration_usage_test cactor_examples.objectpool_performance_comparison
 cactor_examples.simple_objectpool_test cactor_examples.stdlib_objectpool_test
@@ -228,7 +228,7 @@ python3 - <<'EOF'
 import os, re, sys
 FUNC = re.compile(r'^\s*(?:public |private |protected |internal |static |open |override |redef |operator )*func\s+(\w+)')
 KEEP = re.compile(r'^(print|display|show|dump)', re.I)
-libs = ['foundation', 'core', 'runtime', 'patterns', 'remote', 'persistence', 'cluster', 'streams', 'xstate', 'testkit', 'cactor']
+libs = ['foundation', 'core', 'runtime', 'patterns', 'remote', 'persistence', 'cluster', 'streams', 'cstate', 'testkit', 'cactor']
 bad = []
 for m in libs:
     for dp, _, fs in os.walk(os.path.join('modules', m, 'src')):

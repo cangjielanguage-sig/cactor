@@ -1,17 +1,17 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 核心包文件
+ * CActor CState - 核心包文件
  *
  * 模块已冻结（G1-9）：不再演进；新代码请用 `@StateMachine`，真实分布式状态用
  * cactor_cluster.membership.Cluster + cactor_cluster.ddata.Replicator。
  */
-package cactor_xstate.core
+package cactor_cstate.core
 
 /**
- * XState核心包信息
+ * CState核心包信息
  */
-public struct XStateCorePackage {
+public struct CStateCorePackage {
     public static func getInfo(): String {
-        "CActor XState 核心包 - 状态机核心功能实现"
+        "CActor CState 核心包 - 状态机核心功能实现"
     }
 }

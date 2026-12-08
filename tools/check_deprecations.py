@@ -18,7 +18,7 @@ SINCE = re.compile(r'since\s*:')
 REMOVE = re.compile(r'2\.0(\.0)?\s*(移除|删除)')
 
 LIBS = ['foundation', 'core', 'runtime', 'patterns', 'remote', 'persistence',
-        'cluster', 'streams', 'xstate', 'testkit', 'cactor']
+        'cluster', 'streams', 'cstate', 'testkit', 'cactor']
 
 
 def main():

@@ -1,11 +1,11 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 状态机模板工厂
+ * CActor CState - 状态机模板工厂
  * 提供开箱即用的状态机定义模板
  */
-package cactor_xstate.core.factory
+package cactor_cstate.core.factory
 
-import cactor_xstate.core.machine.{StateMachineDefinition, StateMachineBuilder}
+import cactor_cstate.core.machine.{StateMachineDefinition, StateMachineBuilder}
 
 /**
  * 状态机模板工厂

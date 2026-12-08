@@ -10,8 +10,8 @@
     python3 tools/quality_metrics.py --json     # 机器可读
     python3 tools/quality_metrics.py --dead     # 额外列出零引用包（E20′/E46/E47 的待删清单）
     python3 tools/quality_metrics.py --check    # 按计划的最终目标判定（未达标即退出码 1）
-    python3 tools/quality_metrics.py --check --allow-placeholders xstate
-                                                # 冻结模块的占位词不计入总数（D2：xstate 冻结后待 E51 移除）
+    python3 tools/quality_metrics.py --check --allow-placeholders cstate
+                                                # 冻结模块的占位词不计入总数（D2：cstate 冻结后待 E51 移除）
 
 --check 用的是 20261106 计划的最终目标，当前必然失败；它的用途是"把目标接进 nightly 时
 不需要再改脚本"，以及本地判断某个批次有没有实质推进。日常门禁（ci.sh）只跑报表模式。
@@ -32,7 +32,7 @@ import sys
 
 LIB_MODULES = [
     "foundation", "core", "runtime", "patterns", "remote",
-    "persistence", "cluster", "streams", "xstate", "cactor", "testkit", "macros",
+    "persistence", "cluster", "streams", "cstate", "cactor", "testkit", "macros",
 ]
 PLACEHOLDER = re.compile(r"简化实现|占位|TODO|模拟实现|未实现|placeholder")
 SLEEP = re.compile(r"\bsleep\(")
@@ -160,7 +160,7 @@ def dead_packages():
                 consumers[target].add(path)
 
     roots = {"cactor", "cactor_foundation", "cactor_core", "cactor_runtime",
-             "cactor_patterns", "cactor_cluster", "cactor_streams", "cactor_xstate"}
+             "cactor_patterns", "cactor_cluster", "cactor_streams", "cactor_cstate"}
     candidates = {p for p in pkg_files
                   if not p.startswith(("cactor_tests", "cactor_examples")) and p not in roots}
 
@@ -220,7 +220,7 @@ def main():
     parser.add_argument(
         "--allow-placeholders", default="",
         help="从占位关键词总数与 --check 中豁免的模块（逗号分隔）；用于已冻结的 experimental 模块"
-             "（如 xstate：D2 冻结后按 E51 到期移除，占位词不再计入总目标）")
+             "（如 cstate：D2 冻结后按 E51 到期移除，占位词不再计入总目标）")
     args = parser.parse_args()
 
     if not os.path.isdir("modules"):

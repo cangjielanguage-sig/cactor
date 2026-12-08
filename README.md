@@ -142,7 +142,7 @@ main() {
 | Agent 平台原语 | `cactor_platform` | 会话寻址与休眠、受监督调用、持久流、Edge、MCP 工具入口与鉴权 |
 | 测试与观测 | `cactor_testkit`、`cactor_foundation`、集群与运行时指标 | `BehaviorTestKit`、`TestProbe`、`ManualTime`、结构化日志、Prometheus 文本和追踪上下文 |
 
-`cactor_xstate` 是已冻结的实验模块。新状态机可使用 [`@StateMachine`](docs/dsl.md) 或类型化行为。
+`cactor_cstate` 是已冻结的实验模块。新状态机可使用 [`@StateMachine`](docs/dsl.md) 或类型化行为。
 
 ## 如何选择组件
 
@@ -173,7 +173,7 @@ CActorSystemFactory → typedActorOf → TypedActorRef
                                Mailbox → Dispatcher → Behavior
 ```
 
-15 个 workspace 模块按职责分层。`foundation` 提供队列、配置、日志和序列化等基础设施，`core` 定义 Actor 和消息抽象，`runtime` 实现邮箱、调度器和生命周期，`cactor` 提供应用入口。其上可组合 `patterns`、`streams`、`remote`、`persistence`、`cluster`、`platform` 和 `xstate`。`macros` 和 `testkit` 分别支持 DSL 与测试，`examples` 和 `tests` 验证这些能力。完整依赖以 [workspace 清单](cjpm.toml) 和 [分层检查](tools/check_module_deps.py) 为准。
+15 个 workspace 模块按职责分层。`foundation` 提供队列、配置、日志和序列化等基础设施，`core` 定义 Actor 和消息抽象，`runtime` 实现邮箱、调度器和生命周期，`cactor` 提供应用入口。其上可组合 `patterns`、`streams`、`remote`、`persistence`、`cluster`、`platform` 和 `cstate`。`macros` 和 `testkit` 分别支持 DSL 与测试，`examples` 和 `tests` 验证这些能力。完整依赖以 [workspace 清单](cjpm.toml) 和 [分层检查](tools/check_module_deps.py) 为准。
 
 | 模块 | 包名 | 职责 |
 | --- | --- | --- |
@@ -189,7 +189,7 @@ CActorSystemFactory → typedActorOf → TypedActorRef
 | cluster | `cactor_cluster` | 成员协议、SBR、单例、分片、Grains、发布订阅、CRDT、`StreamRefs` |
 | testkit | `cactor_testkit` | `TestProbe`、`BehaviorTestKit`、`ManualTime`、故障注入 |
 | platform | `cactor_platform` | 会话寻址与休眠、受监督执行、持久流、Edge、MCP、鉴权 |
-| xstate | `cactor_xstate` | 状态机（实验性，已冻结） |
+| cstate | `cactor_cstate` | 状态机（实验性，已冻结） |
 | tests | `cactor_tests` | 单元与集成测试 |
 | examples | `cactor_examples` | 教程示例与端到端应用示例 |
 

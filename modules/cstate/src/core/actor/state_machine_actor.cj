@@ -1,9 +1,9 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 状态机Actor
+ * CActor CState - 状态机Actor
  * 基于CActor框架的状态机Actor实现
  */
-package cactor_xstate.core.actor
+package cactor_cstate.core.actor
 
 import std.collection.*
 import std.time.*
@@ -11,12 +11,12 @@ import cactor.api.{CActorSystem}
 import cactor_core.message.{Message, MessageResult}
 import cactor_core.actor.{Actor, ActorRef}
 import cactor_core.context.{ActorContext}
-import cactor_xstate.core.types.{StateMachineEvent}
-import cactor_xstate.core.machine.{StateMachineDefinition}
-import cactor_xstate.core.engine.{PatternTransitionEngine, TransitionExecutionResult}
+import cactor_cstate.core.types.{StateMachineEvent}
+import cactor_cstate.core.machine.{StateMachineDefinition}
+import cactor_cstate.core.engine.{PatternTransitionEngine, TransitionExecutionResult}
 import cactor_foundation.logging.{Logger, Logging}
 
-let log_state_machine_actor: Logger = Logging.logger("cactor_xstate.core.actor.state_machine_actor")
+let log_state_machine_actor: Logger = Logging.logger("cactor_cstate.core.actor.state_machine_actor")
 
 /**
  * 处理事件消息

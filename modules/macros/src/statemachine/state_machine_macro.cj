@@ -210,7 +210,7 @@ public macro StateMachine(attr: Tokens, input: Tokens): Tokens {
             }
         }
     )))
-    // 字符串索引版本：便于与外部状态机工具（如 xstate 的 StateMachineBuilder）对接
+    // 字符串索引版本：便于与外部状态机工具（如 cstate 的 StateMachineBuilder）对接
     ds.add(parseDecl(quote(
         public static func allowedTargetNames(from: String): Array<String> {
             match (from) {

@@ -1,18 +1,18 @@
 /*
  * Copyright (c) 2024. All rights reserved.
- * CActor XState - 最终功能验证
- * 验证XState状态机系统的完整实现
+ * CActor CState - 最终功能验证
+ * 验证CState状态机系统的完整实现
  */
-package cactor_examples.xstate_demo
+package cactor_examples.cstate_demo
 
 import std.time.*
 import cactor.api.{CActor}
-import cactor_xstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
-import cactor_xstate.core.engine.{PatternTransitionEngine}
+import cactor_cstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
+import cactor_cstate.core.engine.{PatternTransitionEngine}
 
 /**
  * 最终功能验证
- * 全面验证XState系统的实现质量
+ * 全面验证CState系统的实现质量
  */
 public struct FinalValidation {
     
@@ -20,7 +20,7 @@ public struct FinalValidation {
      * 运行最终验证
      */
     public static func run(): Unit {
-        println("🎯 CActor XState - 最终功能验证")
+        println("🎯 CActor CState - 最终功能验证")
         println("=" * 60)
         
         var passedTests = 0
@@ -94,7 +94,7 @@ public struct FinalValidation {
             println("   成功率: ${(passedTests * 100) / totalTests}%")
             
             if (passedTests == totalTests) {
-                println("🎉 所有验证通过! CActor XState实现成功!")
+                println("🎉 所有验证通过! CActor CState实现成功!")
             } else {
                 println("⚠️ 部分验证失败，需要进一步完善")
             }

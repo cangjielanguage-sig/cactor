@@ -20,7 +20,7 @@ package cactor_platform.lifecycle
 import std.collection.*
 import std.time.*
 import cactor.api.{CActorSystem}
-import cactor_core.actor.{Actor, ActorContext, ActorRef, Props, PropsFactory, DispatcherMode}
+import cactor_core.actor.{Actor, ActorContext, ActorRef, Props, PropsFactory, DispatcherMode, MailboxOverflow}
 import cactor_core.message.{Message, MessageResult}
 import cactor_persistence.{DurableStateStore, MemoryDurableStateStore}
 import cactor_foundation.logging.{Logger, Logging}
@@ -439,12 +439,19 @@ public class SleepRegistry {
 
     public init(system: CActorSystem, name: String,
         store!: DurableStateStore = MemoryDurableStateStore(),
-        policy!: SleepPolicy = SleepPolicy.Explicit) {
+        policy!: SleepPolicy = SleepPolicy.Explicit,
+        mailboxCapacity!: Int64 = 100_000,
+        mailboxOverflow!: MailboxOverflow = MailboxOverflow.DropNew) {
         this.system = system
         this.name = name
         this.policy = policy
-        let props = PropsFactory.create<Actor>({ => SleepManagerActor(name, store, policy) })
+        // 管理器邮箱必须有界（P1-24）：会话睡着期间高频投递会让无界邮箱无限增长直至 OOM。
+        // 默认 10 万条、溢出丢弃并计死信（可观测）；需要背压时传 mailboxOverflow: Block(...)。
+        var props = PropsFactory.create<Actor>({ => SleepManagerActor(name, store, policy) })
             .withDispatcherMode(DispatcherMode.ThreadPerActor)
+        if (mailboxCapacity > 0) {
+            props = props.withBoundedMailbox(mailboxCapacity, mailboxOverflow)
+        }
         this.manager = system.actorOf(props, name)
     }
 

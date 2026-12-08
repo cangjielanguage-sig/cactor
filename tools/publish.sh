@@ -42,7 +42,7 @@ cd "$ROOT"
 REGISTRY=${REGISTRY:-https://pkg.cangjie-lang.cn/registry}
 
 # 依赖自底向上，顺序即发布顺序（见 tools/check_module_deps.py）
-MODULES=(foundation macros core runtime cactor patterns testkit streams remote persistence cluster xstate)
+MODULES=(foundation macros core runtime cactor patterns testkit streams remote persistence cluster cstate)
 
 pkg_version() {
     sed -n 's/^version = "\([^"]*\)".*/\1/p' "modules/$1/cjpm.toml" | head -1
