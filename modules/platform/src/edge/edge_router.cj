@@ -435,6 +435,42 @@ public class EdgeRouter {
             }
         }
     }
+
+    /**
+     * 结束一个会话：停止它的出站 sink 并释放对应的流与表项（P1-23）。
+     * 此前 sinks / streams 两表只增不删，长跑网关的 Actor 数与内存单调增长。
+     */
+    public func disconnect(sessionId: String): Unit {
+        let sink = synchronized(lock) {
+            let s = sinks.remove(sessionId)
+            streams.remove(edgeStreamPath(sessionId))
+            s
+        }
+        // 停止 Actor 放到锁外：stop 可能触发回调，持锁调用有死锁风险
+        match (sink) {
+            case Some(ref) => system.stop(ref)
+            case None => ()
+        }
+    }
+
+    /** 优雅停机：停止所有 sink 并清空内部表（P1-23） */
+    public func stop(): Unit {
+        let all = synchronized(lock) {
+            let refs = ArrayList<ActorRef>()
+            for ((_, ref) in sinks) { refs.add(ref) }
+            sinks.clear()
+            streams.clear()
+            refs.toArray()
+        }
+        for (ref in all) {
+            system.stop(ref)
+        }
+    }
+
+    /** stop 的别名，贴合"关闭"的常见命名 */
+    public func close(): Unit {
+        stop()
+    }
 }
 
 func validateSessionId(sessionId: String): Unit {

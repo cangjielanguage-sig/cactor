@@ -29,7 +29,10 @@ import cactor_core.message.{Message, MessageResult, MessageSerializer, MessageCo
 import cactor_foundation.network.{NetworkAddress}
 import cactor_remote.{SimpleRemoteManager}
 import cactor_persistence.{DurableStateStore, MemoryDurableStateStore}
+import cactor_foundation.logging.{Logger, Logging}
 import cactor_cluster.membership.{Cluster, MemberStatus, shardOf, shardOwner}
+
+let log_cluster_sleep: Logger = Logging.logger("cactor_platform.lifecycle.cluster_sleep")
 
 /** 句柄 → 管理器：把消息投递给 key 对应的会话（本地计算归属，必要时转发/唤醒） */
 class ClusterDeliver <: Message {
@@ -355,7 +358,14 @@ class ClusterSleepManagerActor <: Actor {
                     return
                 }
                 entry.pendingSleepGeneration = -1
-                saveState(msg.key, msg.state)
+                // 同本地版 P1-22：落盘失败时保持会话唤醒，不把异常抛给管理器导致 sessions 全丢
+                try {
+                    saveState(msg.key, msg.state)
+                } catch (e: Exception) {
+                    log_cluster_sleep.error("集群会话 ${msg.key} 睡眠落盘失败，保持唤醒以免丢失状态：${e.message}")
+                    armIdleTimer(context, entry, msg.key)
+                    return
+                }
                 cancelIdleTimer(context, entry)
                 match (entry.active) {
                     case Some(child) =>

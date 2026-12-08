@@ -23,6 +23,9 @@ import cactor.api.{CActorSystem}
 import cactor_core.actor.{Actor, ActorContext, ActorRef, Props, PropsFactory, DispatcherMode}
 import cactor_core.message.{Message, MessageResult}
 import cactor_persistence.{DurableStateStore, MemoryDurableStateStore}
+import cactor_foundation.logging.{Logger, Logging}
+
+let log_sleepable: Logger = Logging.logger("cactor_platform.lifecycle.sleepable")
 
 /** 睡眠策略（对标 F1） */
 public enum SleepPolicy {
@@ -325,7 +328,15 @@ class SleepManagerActor <: Actor {
                     return
                 }
                 entry.pendingSleepGeneration = -1
-                saveState(msg.key, msg.state)
+                // 落盘失败不能把异常抛给管理器：管理器重启会清空 sessions 表 → 所有醒着的会话状态全丢（P1-22）。
+                // 失败时保持会话唤醒（不停止子 Actor），状态仍在内存里，不会丢失。
+                try {
+                    saveState(msg.key, msg.state)
+                } catch (e: Exception) {
+                    log_sleepable.error("会话 ${msg.key} 睡眠落盘失败，保持唤醒以免丢失状态：${e.message}")
+                    armIdleTimer(context, entry, msg.key)
+                    return
+                }
                 cancelIdleTimer(context, entry)
                 match (entry.active) {
                     case Some(child) =>

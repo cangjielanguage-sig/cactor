@@ -89,8 +89,11 @@ public class DurableTopic {
     public func publish(payload: String): Int64 {
         synchronized(lock) {
             let seq = currentSeq() + 1
-            store.upsert(metaKey, store.revisionOf(metaKey) + 1, "${seq}")
+            // 顺序很重要（P1-18）：先落消息体，再推进 meta 序号。
+            // 反过来（先推进序号再写体）若在中途崩溃，会留下"序号被占、消息体永缺"的空洞，订阅者无从发现。
+            // 先写体再推进，最坏是"体已写、序号未推进"，下次 publish 用同一序号覆盖，不产生缺口。
             store.upsert(messageKey(seq), 1, payload)
+            store.upsert(metaKey, store.revisionOf(metaKey) + 1, "${seq}")
             prune(seq)
             for ((_, sub) in subscriptions) {
                 deliver(sub, seq, payload)

@@ -1113,7 +1113,7 @@ class ReplicatorActor <: Actor {
         nextOpId++
         let op = PendingOp(nextOpId, c.key, needed, total, Some(commit.applied.next), Some(c.promise), None)
         op.replied.add(selfAddr())
-        for (p in peers) { op.targets.add(p) }
+        for (p in peers) { op.targets.add(p.toString()) }
         pendingOps[op.id] = op
         let w = FieldWriter()
         w.put("W")
@@ -1141,7 +1141,7 @@ class ReplicatorActor <: Actor {
         nextOpId++
         let op = PendingOp(nextOpId, c.key, needed, total, local, None, Some(c.promise))
         op.replied.add(selfAddr())
-        for (p in peers) { op.targets.add(p) }
+        for (p in peers) { op.targets.add(p.toString()) }
         pendingOps[op.id] = op
         let text = FieldWriter().put("R").put(selfAddr()).put(op.id).put(c.key).done()
         for (p in peers) {

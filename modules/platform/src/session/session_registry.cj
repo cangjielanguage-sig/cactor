@@ -98,7 +98,8 @@ public class SessionRegistry {
             case None =>
                 match (sharding) {
                     case Some(sh) => sh.tell(sessionId, message)
-                    case None => ()
+                    // 未配置任何投递通道：静默丢弃是危险默认，改为显式报错（P1-29）
+                    case None => throw IllegalStateException("SessionRegistry 未配置睡醒注册表或分片区域，无法投递会话消息")
                 }
         }
     }
@@ -110,7 +111,7 @@ public class SessionRegistry {
             case None =>
                 match (sharding) {
                     case Some(sh) => sh.tell(sessionId, message, sender)
-                    case None => ()
+                    case None => throw IllegalStateException("SessionRegistry 未配置睡醒注册表或分片区域，无法投递会话消息")
                 }
         }
     }

@@ -232,7 +232,11 @@ public class FileKvStore <: KvStore {
             let id = idOf(key)
             let revision = store.revisionOf(id)
             let current = match (store.get(id)) {
-                case Some(r) => Int64.tryParse(r.state) ?? 0
+                // 已有值不是整数时不能静默按 0 处理：那会把一次真实计数悄悄清零并写回（P1-28）
+                case Some(r) => match (Int64.tryParse(r.state)) {
+                    case Some(n) => n
+                    case None => throw IllegalStateException("KV incr: 键 ${key} 的现有值不是整数：${r.state}")
+                }
                 case None => 0
             }
             let next = current + delta
@@ -295,7 +299,10 @@ public class MemoryKvStore <: KvStore {
     public func incr(key: String, delta: Int64): Int64 {
         synchronized(lock) {
             let current = match (values.get(key)) {
-                case Some(v) => Int64.tryParse(v) ?? 0
+                case Some(v) => match (Int64.tryParse(v)) {
+                    case Some(n) => n
+                    case None => throw IllegalStateException("KV incr: 键 ${key} 的现有值不是整数：${v}")
+                }
                 case None => 0
             }
             let next = current + delta

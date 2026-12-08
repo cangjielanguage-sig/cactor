@@ -5,8 +5,10 @@
  * - 输入：`ReadJournal.currentEventsByTag(tag)`（跨 persistenceId，按时间戳/标识/序号排序）；
  * - 处理：对每个 persistenceId 记录**已处理序号**，只把新事件交给 `apply`；
  * - 进度：偏移量写入 `DurableStateStore`（复用现有存储，一处键存全部标识的偏移），重启后从断点续跑；
- * - 幂等：同一段事件重复 `runOnce` 不会重复应用；需要全量重建时 `reset()` 后重放，
- *   由调用方保证读模型可重建（例如先清空读模型）。
+ * - 至少一次：偏移在**每条事件 apply 之后**立即落盘，崩溃时最多重放"已 apply、尚未记偏移"的那一条；
+ *   因此 `apply` 必须幂等（按 (persistenceId, sequenceNr) 覆盖写，或天然可重复）。这是 at-least-once
+ *   语义下的正确取舍：宁可重复，不能丢失（P1-19）。
+ * - 重建：需要全量重建时 `reset()` 后重放，由调用方保证读模型可重建（例如先清空读模型）。
  *
  * 不复活已弃用的 `CQRSBus`：这里只做"事件 → 读模型"的驱动与进度，不绑定具体读模型类型。
  */
@@ -53,11 +55,11 @@ public class Projection {
                 if (env.sequenceNr > seen) {
                     applyFn(env)
                     offsets[env.persistenceId] = env.sequenceNr
+                    // 每条事件后立即落盘偏移：把"已 apply 未记偏移"的崩溃窗口压到一条事件，
+                    // 使重放最多重复一条而不是整批（P1-19）。apply 需幂等，见文件头说明。
+                    saveOffsets(offsets)
                     applied++
                 }
-            }
-            if (applied > 0) {
-                saveOffsets(offsets)
             }
             applied
         }
