@@ -81,12 +81,16 @@ func ignoreSwap(_: Bool): Unit {}
  * 每个子Actor的失败只影响自己
  */
 public class OneForOneStrategy <: SupervisionStrategy {
+    // retryHistory 的容量上界：正常在 Actor 终止时移除（见 removeRetryInfo），此上限只是兜底，
+    // 防止"策略被大量短命 Actor 共享、又恰好都没走到清理路径"时无限增长（P1-2）。
+    private static let MAX_HISTORY_ENTRIES: Int64 = 4096
     private let maxRetries: Int32
     private let withinTimeRange: Duration
     private let retryHistory: ConcurrentHashMap<String, RetryInfo>
+    private let historyLock: Mutex = Mutex()
     private let decider: (Exception) -> SupervisionDirective
 
-    public init(maxRetries: Int32, withinTimeRange: Duration, 
+    public init(maxRetries: Int32, withinTimeRange: Duration,
                 decider: (Exception) -> SupervisionDirective) {
         this.maxRetries = maxRetries
         this.withinTimeRange = withinTimeRange
@@ -116,12 +120,30 @@ public class OneForOneStrategy <: SupervisionStrategy {
 
     private func getOrCreateRetryInfo(actor: ActorRef): RetryInfo {
         let actorKey = actor.path.toString()
-        match (retryHistory.get(actorKey)) {
-            case Some(info) => info
-            case None =>
-                let newInfo = RetryInfo()
-                retryHistory.add(actorKey, newInfo)
-                newInfo
+        // 加锁做"查—无则建"的原子组合：此前 get→add 非原子，多个父共享同一策略实例时
+        // 两个线程可能各建一个 RetryInfo，计数分裂使 maxRetries 失效（P1-2）。
+        synchronized(historyLock) {
+            match (retryHistory.get(actorKey)) {
+                case Some(info) => info
+                case None =>
+                    // 兜底上界：超出即整体清空（错误计数只是从头开始，不会导致错误决策，且内存有界）
+                    if (Int64(retryHistory.size) >= MAX_HISTORY_ENTRIES) {
+                        let stale = ArrayList<String>()
+                        for ((k, _) in retryHistory) { stale.add(k) }
+                        for (k in stale) { retryHistory.remove(k) }
+                    }
+                    let newInfo = RetryInfo()
+                    retryHistory.add(actorKey, newInfo)
+                    newInfo
+            }
+        }
+    }
+
+    /** Actor 终止时移除其重试记录，避免常驻策略按 Actor 路径无界累积（P1-2） */
+    public func removeRetryInfo(actor: ActorRef): Unit {
+        let actorKey = actor.path.toString()
+        synchronized(historyLock) {
+            retryHistory.remove(actorKey)
         }
     }
 
@@ -182,9 +204,11 @@ public class OneForAllStrategy <: SupervisionStrategy {
  * 决策函数与重试上限与 OneForOne 相同；兄弟选择由父 Actor 按创建顺序执行。
  */
 public class RestForOneStrategy <: SupervisionStrategy {
+    private static let MAX_HISTORY_ENTRIES: Int64 = 4096
     private let maxRetries: Int32
     private let withinTimeRange: Duration
     private let retryHistory: ConcurrentHashMap<String, RetryInfo>
+    private let historyLock: Mutex = Mutex()
     private let decider: (Exception) -> SupervisionDirective
 
     public init(maxRetries: Int32, withinTimeRange: Duration,
@@ -212,12 +236,28 @@ public class RestForOneStrategy <: SupervisionStrategy {
 
     private func getOrCreateRetryInfo(actor: ActorRef): RetryInfo {
         let actorKey = actor.path.toString()
-        match (retryHistory.get(actorKey)) {
-            case Some(info) => info
-            case None =>
-                let newInfo = RetryInfo()
-                retryHistory.add(actorKey, newInfo)
-                newInfo
+        synchronized(historyLock) {
+            match (retryHistory.get(actorKey)) {
+                case Some(info) => info
+                case None =>
+                    if (Int64(retryHistory.size) >= MAX_HISTORY_ENTRIES) {
+                        // 兜底上界：整体清空（错误计数只是从头开始，不会造成错误决策，内存有界）
+                        let stale = ArrayList<String>()
+                        for ((k, _) in retryHistory) { stale.add(k) }
+                        for (k in stale) { retryHistory.remove(k) }
+                    }
+                    let newInfo = RetryInfo()
+                    retryHistory.add(actorKey, newInfo)
+                    newInfo
+            }
+        }
+    }
+
+    /** Actor 终止时移除其重试记录（P1-2） */
+    public func removeRetryInfo(actor: ActorRef): Unit {
+        let actorKey = actor.path.toString()
+        synchronized(historyLock) {
+            retryHistory.remove(actorKey)
         }
     }
 
@@ -365,19 +405,28 @@ public struct DefaultSupervisionStrategy {
     }
 
     /**
-     * 未指定监督策略时使用的策略：任何异常都重启，不限次数（与 Akka 经典 API 的默认策略相同）。
-     * 需要“短时间内失败过多就停止”时，显式使用 oneForOne() 或自定义 OneForOneStrategy。
+     * 无限重启（不限次数）。**不是**默认策略，也不对应 Akka 的默认值：
+     * Akka 经典默认是 10 次/分钟、超过即停止。仅在明确需要"永不停机、由外部兜底"时使用；
+     * 用于有 bug 的 Actor 会形成"每条消息一次重启"的热循环（P1-1）。
      */
     public static func restartAlways(): OneForOneStrategy {
         OneForOneStrategy(-1, Duration.minute, defaultDecider)
     }
 
     /**
-     * 创建一对一策略：一分钟内最多重启 3 次，超过后停止
+     * 未指定监督策略时的默认值，对齐 Akka 经典 API：1 分钟内最多重启 10 次，超过则停止该 Actor。
+     * 有上限才能挡住"失败 → 重启 → 同一消息再次失败"的热循环。
+     */
+    public static func defaultStrategy(): OneForOneStrategy {
+        OneForOneStrategy(10, Duration.minute, defaultDecider)
+    }
+
+    /**
+     * 创建一对一策略：一分钟内最多重启 10 次，超过后停止（与 Akka 经典默认一致）
      */
     public static func oneForOne(): OneForOneStrategy {
         OneForOneStrategy(
-            3,
+            10,
             Duration.minute,
             defaultDecider
         )

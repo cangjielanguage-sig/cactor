@@ -10,7 +10,7 @@ import cactor.api.{CActor, CActorSystem}
 import cactor_xstate.core.machine.{StateMachineDefinition}
 import cactor_xstate.core.actor.{StateMachineActorFactory}
 import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.lang.macros.{XStateDSLSupport}
+import cactor_xstate.core.machine.{StateMachineBuilder, StateNode}
 
 /**
  * 综合功能演示
@@ -132,25 +132,21 @@ public struct ComprehensiveXStateDemo {
     private static func demonstrateDSLSupport(): Unit {
         try {
             println("   📝 XState DSL支持:")
-            
-            // 展示DSL构建器
-            let stateMachineBuilder = XStateDSLSupport.createStateMachineBuilder()
-            println("   ✅ ${stateMachineBuilder}")
-            
-            let stateBuilder = XStateDSLSupport.createStateBuilder()
-            println("   ✅ ${stateBuilder}")
-            
-            let transitionBuilder = XStateDSLSupport.createTransitionBuilder()
-            println("   ✅ ${transitionBuilder}")
-            
-            let guardBuilder = XStateDSLSupport.createGuardBuilder()
-            println("   ✅ ${guardBuilder}")
-            
-            let actionBuilder = XStateDSLSupport.createActionBuilder()
-            println("   ✅ ${actionBuilder}")
-            
-            // 展示DSL语法概念
-            println("   📝 DSL语法概念:")
+
+            // 真实构建器：用 StateMachineBuilder 装配状态与转换
+            var builder = StateMachineBuilder()
+            builder.withId("user-flow")
+            builder.withInitialState("idle")
+            builder.addState(StateNode.create("idle"))
+            builder.addState(StateNode.create("loading"))
+            let definition = builder.build()
+
+            println("   ✅ 状态机定义 id=${definition.id}，初始状态=${definition.initialStateId}")
+            println("   ✅ 状态清单：${definition.getStateIds()}")
+            println("   ✅ 校验结果：${definition.validate()}")
+
+            // 编译期状态机能力由 @StateMachine 宏提供（modules/macros），此处只演示运行期数据模型
+            println("   📝 编译期 DSL（@StateMachine 宏，见 modules/macros）:")
             println("   @StateMachine(id: \"user-flow\", version: \"1.0.0\")")
             println("   class UserFlowMachine {")
             println("       @State(name: \"idle\", initial: true)")
@@ -158,9 +154,9 @@ public struct ComprehensiveXStateDemo {
             println("       @Guard(condition: \"isValid\")")
             println("       @Action(type: \"entry\")")
             println("   }")
-            
+
             println("   ✅ DSL支持演示完成")
-            
+
         } catch (e: Exception) {
             println("   ❌ DSL支持演示失败: ${e.message}")
         }

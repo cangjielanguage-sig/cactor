@@ -157,6 +157,13 @@ public abstract class EventSourcedActor <: Actor {
         // 快照之后没有事件时（例如快照后 deleteTo(快照序号)），最高序号就是快照序号。
         let snapshotSeq = sequenceNr
         let highest = eventStore.highestSequenceNr(id)
+        // 反向缺口：快照领先于日志（日志被截断 / 误删 / 回滚到旧备份）时，下面的循环 from>to 为空、
+        // 缺口检查 expected<=highest 也不触发 → 会被误判为"恢复成功"，此后每次 append 期望序号都高于
+        // 日志最高序号 → JournalConflictException → 监督重启热循环。这里显式拒绝，给出可诊断的原因。
+        if (highest < snapshotSeq) {
+            throw PersistenceException(
+                "${id} 的快照序号 ${snapshotSeq} 领先于日志最高序号 ${highest}：日志被截断或回滚，拒绝带缺失事件恢复")
+        }
         var expected = snapshotSeq + 1
         for (env in eventStore.replay(id, snapshotSeq + 1, highest)) {
             if (env.sequenceNr != expected) {

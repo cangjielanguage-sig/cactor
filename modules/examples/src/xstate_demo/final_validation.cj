@@ -7,9 +7,8 @@ package cactor_examples.xstate_demo
 
 import std.time.*
 import cactor.api.{CActor}
-import cactor_xstate.core.machine.{StateMachineDefinition}
+import cactor_xstate.core.machine.{StateMachineDefinition, StateMachineBuilder, StateNode}
 import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.lang.macros.{XStateDSLSupport}
 
 /**
  * 最终功能验证
@@ -223,23 +222,24 @@ public struct FinalValidation {
      */
     private static func validateDSLSupport(): Bool {
         try {
-            let stateMachineBuilder = XStateDSLSupport.createStateMachineBuilder()
-            let stateBuilder = XStateDSLSupport.createStateBuilder()
-            let transitionBuilder = XStateDSLSupport.createTransitionBuilder()
-            let guardBuilder = XStateDSLSupport.createGuardBuilder()
-            let actionBuilder = XStateDSLSupport.createActionBuilder()
-            
-            // 验证DSL构建器返回非空字符串
-            if (stateMachineBuilder.isEmpty() || 
-                stateBuilder.isEmpty() || 
-                transitionBuilder.isEmpty() || 
-                guardBuilder.isEmpty() || 
-                actionBuilder.isEmpty()) {
+            // 真实的构建器验证：装配一个状态机定义并校验其自洽性
+            var builder = StateMachineBuilder()
+            builder.withId("dsl-check")
+            builder.withInitialState("idle")
+            builder.addState(StateNode.create("idle"))
+            builder.addState(StateNode.create("running"))
+            let definition = builder.build()
+
+            if (definition.getStateIds().size != 2) {
                 return false
             }
-            
+            // 初始状态必须在状态清单里，否则校验器要报错
+            if (!definition.validate().isEmpty()) {
+                return false
+            }
+
             return true
-            
+
         } catch (e: Exception) {
             println("   DSL支持验证异常: ${e.message}")
             return false

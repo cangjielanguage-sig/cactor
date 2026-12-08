@@ -2252,7 +2252,15 @@ class ShardRegionActor <: Actor {
                 bufferRegion(e)
                 return
         }
-        let owner = settings.allocation.allocate(sh, v.ups).getOrThrow()
+        // 路由归属必须与托管判定同源：再平衡 / 持久化归属把分片迁到"非 rendezvous 哈希宿主"后，
+        // 若这里仍按哈希转发，消息会投给哈希宿主，它又按 ownerOfShard 认出自己不是拥有者 → 抢回，
+        // 与目标节点来回让出（P0-3 归属抖动、实体双建）。统一走 ownerOfShard（覆盖 → 持久化 → 哈希）。
+        let owner = match (ownerOfShard(sh)) {
+            case Some(o) => o
+            case None =>
+                bufferRegion(e)
+                return
+        }
         if (owner == selfAddress) {
             if (hosting.contains(sh)) {
                 deliver(e, context)

@@ -18,3 +18,4 @@ cactor_macros = { path = "../macros" }
 cactor_cluster = { path = "../cluster" }
 cactor_platform = { path = "../platform" }
 cactor_streams = { path = "../streams" }
+cactor_xstate = { path = "../xstate" }

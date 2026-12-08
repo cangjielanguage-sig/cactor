@@ -6,12 +6,10 @@
 package cactor_examples.xstate_demo
 
 import cactor_xstate.core.engine.{PatternTransitionEngine}
-import cactor_xstate.core.factory.{EnterpriseStateMachineConfig, StateMachineTemplateFactory}
-// 暂时注释掉高级特性导入，使用简化验证
-// import cactor_xstate.features.hierarchical.{HierarchicalStateMachineActor, HierarchicalStateMachineFactory}
-// import cactor_xstate.features.parallel.{ParallelStateMachineActor, ParallelStateMachineFactory}
-// import cactor_xstate.enterprise.event_sourcing.{EventStore, InMemoryEventStore, EventSourcingManager}
-// import cactor_xstate.enterprise.distributed.{DistributedStateSyncManager, ConflictResolutionStrategy}
+import cactor_xstate.core.factory.{StateMachineTemplateFactory}
+// 高级特性（层次/并行状态机、企业级配置）已随 xstate 收敛移除：
+// 复合状态与子状态机委托改用 @StateMachine 宏（modules/macros，编译期校验），
+// 并行区域用多个 @StateMachine 组合表达，事件溯源/分布式同步用 cactor_persistence / cactor_cluster。
 
 /**
  * XState功能验证器
@@ -357,16 +355,6 @@ func runEnterpriseFeaturesDemo(): Unit {
     try {
         println("🏢 企业级功能演示:")
 
-        // 创建企业级配置
-        let defaultConfig = EnterpriseStateMachineConfig.createDefault()
-        let highPerfConfig = EnterpriseStateMachineConfig.createHighPerformance()
-        let fullEnterpriseConfig = EnterpriseStateMachineConfig.createFullEnterprise()
-
-        println("   ✅ 企业级配置创建完成")
-        println("   📋 默认配置：事件溯源、状态快照、监控、故障恢复")
-        println("   ⚡ 高性能配置：专注性能优化")
-        println("   🏢 完整企业配置：所有企业级特性")
-
         // 创建状态机模板
         let workflowTemplate = StateMachineTemplateFactory.createWorkflowTemplate()
         let approvalTemplate = StateMachineTemplateFactory.createApprovalTemplate()
@@ -419,11 +407,10 @@ func runAdvancedFeaturesValidation(): Unit {
  */
 func validateHierarchicalStateMachine(): Unit {
     try {
-        // 概念性验证：层次状态机架构
-        println("     ✅ 层次状态机架构设计完成")
-        println("     ✅ 支持嵌套状态和状态继承")
-        println("     ✅ 实现状态冒泡和层次转换")
-        println("     ✅ 集成CActor监督策略")
+        // xstate 的层次状态机实现已随模块收敛移除（它把状态层次写死、进入/退出是空壳）。
+        // 复合状态与子状态机委托的真实能力在 @StateMachine 宏里，且是编译期校验。
+        println("     ℹ️  层次状态机：xstate 内的实验实现已移除")
+        println("     ℹ️  请用 @StateMachine 宏声明 states/子状态机/转换（编译期穷尽校验）")
 
     } catch (e: Exception) {
         println("     ❌ 层次状态机验证失败: ${e.message}")
@@ -435,11 +422,9 @@ func validateHierarchicalStateMachine(): Unit {
  */
 func validateParallelStateMachine(): Unit {
     try {
-        // 概念性验证：并行状态机架构
-        println("     ✅ 并行状态机架构设计完成")
-        println("     ✅ 支持正交区域并发执行")
-        println("     ✅ 实现区域同步和完成检测")
-        println("     ✅ 集成CActor并发模型")
+        // 并行区域没有独立实现：把每个区域建模成一个 @StateMachine，由 Actor 组合调度。
+        println("     ℹ️  并行状态机：无独立实现")
+        println("     ℹ️  请把每个正交区域建模为独立 @StateMachine 并由父 Actor 组合")
 
     } catch (e: Exception) {
         println("     ❌ 并行状态机验证失败: ${e.message}")
@@ -451,11 +436,8 @@ func validateParallelStateMachine(): Unit {
  */
 func validateEventSourcing(): Unit {
     try {
-        // 概念性验证：事件溯源系统
-        println("     ✅ 事件存储架构设计完成")
-        println("     ✅ 支持事件记录和重放")
-        println("     ✅ 实现状态快照机制")
-        println("     ✅ 集成CActor持久化")
+        // 事件溯源的真实实现位于 cactor_persistence（EventSourcedBehavior / DurableStateBehavior）。
+        println("     ℹ️  事件溯源：xstate 未提供，请用 cactor_persistence 的 EventSourcedBehavior")
 
     } catch (e: Exception) {
         println("     ❌ 事件溯源验证失败: ${e.message}")
@@ -467,11 +449,8 @@ func validateEventSourcing(): Unit {
  */
 func validateDistributedSync(): Unit {
     try {
-        // 概念性验证：分布式同步系统
-        println("     ✅ 分布式同步架构设计完成")
-        println("     ✅ 支持状态冲突检测和解决")
-        println("     ✅ 实现多种冲突解决策略")
-        println("     ✅ 集成CActor集群支持")
+        // 分布式状态同步的真实实现位于 cactor_cluster（ddata / Replicator）。
+        println("     ℹ️  分布式同步：xstate 未提供，请用 cactor_cluster 的 ddata / Replicator")
 
     } catch (e: Exception) {
         println("     ❌ 分布式同步验证失败: ${e.message}")

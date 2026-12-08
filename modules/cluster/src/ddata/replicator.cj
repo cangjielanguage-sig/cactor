@@ -799,6 +799,8 @@ class PendingOp {
     let needed: Int64
     let total: Int64
     let replied = HashSet<String>()
+    // 本次操作实际发往的节点集合：只接受这些节点的确认，挡住"非目标节点伪造 WA 提前满足多数派"（P1-8）
+    let targets = HashSet<String>()
     var merged: Option<ReplicatedValue>
     let writePromise: Option<TypedPromise<Unit>>
     let readPromise: Option<TypedPromise<Option<ReplicatedValue>>>
@@ -1111,6 +1113,7 @@ class ReplicatorActor <: Actor {
         nextOpId++
         let op = PendingOp(nextOpId, c.key, needed, total, Some(commit.applied.next), Some(c.promise), None)
         op.replied.add(selfAddr())
+        for (p in peers) { op.targets.add(p) }
         pendingOps[op.id] = op
         let w = FieldWriter()
         w.put("W")
@@ -1138,6 +1141,7 @@ class ReplicatorActor <: Actor {
         nextOpId++
         let op = PendingOp(nextOpId, c.key, needed, total, local, None, Some(c.promise))
         op.replied.add(selfAddr())
+        for (p in peers) { op.targets.add(p) }
         pendingOps[op.id] = op
         let text = FieldWriter().put("R").put(selfAddr()).put(op.id).put(c.key).done()
         for (p in peers) {
@@ -1160,6 +1164,10 @@ class ReplicatorActor <: Actor {
         let from = r.next()
         let id = r.nextInt()
         if (let Some(op) <- pendingOps.get(id)) {
+            // 只认本次写实际发往的节点：非目标节点的确认（伪造 / 过期）直接丢弃（P1-8）
+            if (!op.targets.contains(from)) {
+                return
+            }
             op.replied.add(from)
             if (op.replied.size >= op.needed) {
                 pendingOps.remove(id)
@@ -1195,6 +1203,10 @@ class ReplicatorActor <: Actor {
         let op = match (pendingOps.get(id)) {
             case Some(o) => o
             case None => return
+        }
+        // 只认本次读实际发往的节点（P1-8，同写确认）
+        if (!op.targets.contains(from)) {
+            return
         }
         if (r.nextInt() == 1) {
             // 回应的值连同 pruning 标记直接合并进本地（之后的本地读与推送都包含它）

@@ -52,77 +52,47 @@ public struct AdvancedFeaturesDemo {
     }
     
     /**
-     * 演示层次状态机概念
+     * 演示层次状态机的实现路径
      */
     private static func demonstrateHierarchicalStateMachine(): Unit {
         try {
-            println("   🏗️ 层次状态机架构:")
-            
-            // 展示层次状态结构
-            println("   📋 状态层次结构:")
-            println("   ├── 根状态 (root)")
-            println("   │   ├── 空闲状态 (idle)")
-            println("   │   └── 活跃状态 (active)")
-            println("   │       ├── 处理中 (processing)")
-            println("   │       │   ├── 验证中 (validating)")
-            println("   │       │   └── 计算中 (computing)")
-            println("   │       └── 完成 (completed)")
-            
-            // 模拟层次状态转换
-            println("   🔄 层次状态转换:")
-            println("   📤 事件: START -> 进入 active.processing.validating")
-            println("   📤 事件: VALIDATE_COMPLETE -> 转换到 active.processing.computing")
-            println("   📤 事件: COMPUTE_COMPLETE -> 转换到 active.completed")
-            println("   📤 事件: RESET -> 返回到 idle")
-            
-            // 展示层次状态的优势
-            println("   ✨ 层次状态机优势:")
-            println("   ✅ 状态继承：子状态继承父状态的行为")
-            println("   ✅ 状态封装：复杂状态逻辑的模块化管理")
-            println("   ✅ 状态重用：通用状态逻辑的复用")
-            println("   ✅ 清晰建模：复杂业务流程的清晰表达")
-            
-            println("   ✅ 层次状态机概念演示完成")
-            
+            println("   🏗️ 层次状态机:")
+
+            // xstate 原有的层次状态机实现已随模块收敛移除（状态层次写死、进入/退出是空壳）。
+            // 真实能力由 @StateMachine 宏提供：states 清单穷尽枚举、复合状态声明子状态机委托。
+            println("   ℹ️  xstate 内不再提供层次状态机实现")
+            println("   📐 复合状态的实现方式（@StateMachine 宏，编译期校验）:")
+            println("   @StateMachine(id: \"order\", version: \"1.0.0\",")
+            println("       states: [Created, Validating, Completed],")
+            println("       transitions: [Created->Validating, Validating->Completed],")
+            println("       submachines: [Validating->ValidationFlow])")
+            println("   class OrderFlow {")
+            println("       // 子状态机委托：进入 Validating 时复位 ValidationFlow 到初始状态")
+            println("   }")
+
+            println("   ✅ 层次状态机实现路径演示完成")
+
         } catch (e: Exception) {
             println("   ❌ 层次状态机演示失败: ${e.message}")
         }
     }
-    
+
     /**
-     * 演示并行状态机概念
+     * 演示并行状态机的实现路径
      */
     private static func demonstrateParallelStateMachine(): Unit {
         try {
-            println("   ⚡ 并行状态机架构:")
-            
-            // 展示并行区域结构
-            println("   📋 并行区域结构:")
-            println("   ├── 文件处理状态机 (file-processing)")
-            println("   │   ├── 上传区域 (upload-region)")
-            println("   │   │   ├── 空闲 -> 上传中 -> 完成")
-            println("   │   └── 验证区域 (validation-region)")
-            println("   │       ├── 待验证 -> 验证中 -> 已验证")
-            println("   └── 用户界面状态机 (ui-state)")
-            println("       ├── 显示进度 -> 显示结果")
-            
-            // 模拟并行状态执行
-            println("   🔄 并行状态执行:")
-            println("   📤 事件: START_UPLOAD -> 上传区域开始工作")
-            println("   📤 事件: START_VALIDATION -> 验证区域开始工作")
-            println("   📤 事件: UPLOAD_PROGRESS -> 上传区域状态更新")
-            println("   📤 事件: VALIDATION_COMPLETE -> 验证区域完成")
-            println("   📤 事件: ALL_COMPLETE -> 所有区域完成")
-            
-            // 展示并行状态的优势
-            println("   ✨ 并行状态机优势:")
-            println("   ✅ 并发执行：多个独立流程同时进行")
-            println("   ✅ 资源利用：充分利用多核处理能力")
-            println("   ✅ 响应性：提高系统整体响应速度")
-            println("   ✅ 模块化：独立的业务逻辑模块")
-            
-            println("   ✅ 并行状态机概念演示完成")
-            
+            println("   ⚡ 并行状态机:")
+
+            // 并行区域没有独立实现：每个区域建模成一个 @StateMachine，由父 Actor 组合调度。
+            println("   ℹ️  xstate 内不再提供并行状态机实现")
+            println("   📐 并行区域的实现方式:")
+            println("   ├── 上传区域 -> UploadFlow（独立 @StateMachine）")
+            println("   ├── 验证区域 -> ValidationFlow（独立 @StateMachine）")
+            println("   └── 父 Actor 持有各区域引用，负责广播事件与汇聚完成条件")
+
+            println("   ✅ 并行状态机实现路径演示完成")
+
         } catch (e: Exception) {
             println("   ❌ 并行状态机演示失败: ${e.message}")
         }

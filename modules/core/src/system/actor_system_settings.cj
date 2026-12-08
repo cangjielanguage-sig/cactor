@@ -20,7 +20,7 @@
 package cactor_core.system
 
 import std.collection.*
-import cactor_core.actor.{DispatcherMode}
+import cactor_core.actor.{DispatcherMode, ActorScheduler, RealTimeScheduler}
 
 /** Actor 系统设置：不可变、链式，覆盖调度模式、预算、默认邮箱与扩展点。 */
 public struct ActorSystemSettings {
@@ -39,22 +39,30 @@ public struct ActorSystemSettings {
     /** 默认邮箱类型名；Actor 的 Props 未显式指定时使用 */
     public let defaultMailbox: String
 
+    /**
+     * 时间源。默认真实时钟；测试注入虚拟时钟（ManualTime）时必须经它传递，
+     * 否则用 settings 构造的系统会静默用真实时钟（P1-6）。
+     */
+    public let scheduler: ActorScheduler
+
     /** 扩展名 -> 工厂。私有，只通过 withExtension / extensionNames / extensionFactory 访问 */
     private let extensionFactories: HashMap<String, () -> ActorSystemExtension>
 
-    /** 以默认值创建：Affinity、不限预算、无界邮箱、无扩展 */
+    /** 以默认值创建：Affinity、不限预算、无界邮箱、真实时钟、无扩展 */
     public init(name: String) {
         this.name = name
         this.dispatcherMode = DispatcherMode.Affinity
         this.maxActors = 0
         this.actorMemoryBudgetBytes = 0
         this.defaultMailbox = "unbounded"
+        this.scheduler = RealTimeScheduler.instance
         this.extensionFactories = HashMap<String, () -> ActorSystemExtension>()
     }
 
     private init(name: String, dispatcherMode: DispatcherMode, maxActors: Int64,
                  actorMemoryBudgetBytes: Int64, defaultMailbox: String,
-                 extensionFactories: HashMap<String, () -> ActorSystemExtension>) {
+                 extensionFactories: HashMap<String, () -> ActorSystemExtension>,
+                 scheduler: ActorScheduler) {
         this.name = name
         this.dispatcherMode = dispatcherMode
         // 负值统一归一化为 0（不限），避免下游出现"负上限"这种无意义状态
@@ -62,31 +70,41 @@ public struct ActorSystemSettings {
         this.actorMemoryBudgetBytes = if (actorMemoryBudgetBytes < 0) { 0 } else { actorMemoryBudgetBytes }
         this.defaultMailbox = defaultMailbox
         this.extensionFactories = extensionFactories
+        this.scheduler = scheduler
     }
 
     /** 改名（保留其余字段） */
     public func withName(name: String): ActorSystemSettings {
-        ActorSystemSettings(name, dispatcherMode, maxActors, actorMemoryBudgetBytes, defaultMailbox, extensionFactories)
+        ActorSystemSettings(name, dispatcherMode, maxActors, actorMemoryBudgetBytes, defaultMailbox, extensionFactories, scheduler)
     }
 
     /** 设置默认调度模式 */
     public func withDispatcherMode(mode: DispatcherMode): ActorSystemSettings {
-        ActorSystemSettings(name, mode, maxActors, actorMemoryBudgetBytes, defaultMailbox, extensionFactories)
+        ActorSystemSettings(name, mode, maxActors, actorMemoryBudgetBytes, defaultMailbox, extensionFactories, scheduler)
     }
 
     /** 设置全局 Actor 数上限；0 = 不限，负值按 0 处理 */
     public func withMaxActors(n: Int64): ActorSystemSettings {
-        ActorSystemSettings(name, dispatcherMode, n, actorMemoryBudgetBytes, defaultMailbox, extensionFactories)
+        ActorSystemSettings(name, dispatcherMode, n, actorMemoryBudgetBytes, defaultMailbox, extensionFactories, scheduler)
     }
 
     /** 设置全局 Actor 内存预算（字节）；0 = 不限，负值按 0 处理 */
     public func withActorMemoryBudget(bytes: Int64): ActorSystemSettings {
-        ActorSystemSettings(name, dispatcherMode, maxActors, bytes, defaultMailbox, extensionFactories)
+        ActorSystemSettings(name, dispatcherMode, maxActors, bytes, defaultMailbox, extensionFactories, scheduler)
     }
 
     /** 设置默认邮箱类型名 */
     public func withDefaultMailbox(mailbox: String): ActorSystemSettings {
-        ActorSystemSettings(name, dispatcherMode, maxActors, actorMemoryBudgetBytes, mailbox, extensionFactories)
+        ActorSystemSettings(name, dispatcherMode, maxActors, actorMemoryBudgetBytes, mailbox, extensionFactories, scheduler)
+    }
+
+    /**
+     * 注入时间源（测试用虚拟时钟 / 生产用自定义调度器）。
+     * 经 settings 构造的运行时必须沿用这里的时间源，否则注入虚拟时钟会静默失效（P1-6）。
+     */
+    public func withScheduler(scheduler: ActorScheduler): ActorSystemSettings {
+        ActorSystemSettings(name, dispatcherMode, maxActors, actorMemoryBudgetBytes, defaultMailbox,
+            extensionFactories, scheduler)
     }
 
     /**
@@ -99,7 +117,7 @@ public struct ActorSystemSettings {
             next[k] = v
         }
         next[name] = factory
-        ActorSystemSettings(this.name, dispatcherMode, maxActors, actorMemoryBudgetBytes, defaultMailbox, next)
+        ActorSystemSettings(this.name, dispatcherMode, maxActors, actorMemoryBudgetBytes, defaultMailbox, next, scheduler)
     }
 
     /** 已注册的扩展名（顺序不保证） */

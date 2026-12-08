@@ -153,7 +153,7 @@ main(args: Array<String>): Int64 {
     if (mgmtPort > 0) {
         let mgmt = ManagementServer(system, "127.0.0.1", mgmtPort)
         attachClusterRoutes(mgmt, cluster, sharding: Some(sharding))
-        attachFaultInjectionRoutes(mgmt, transport)
+        attachFaultInjectionRoutes(mgmt, transport, enabled: true)
         mgmt.start()
         println("[${me}] 管理端点 127.0.0.1:${mgmt.port()}（/cluster/status、/cluster/shards、/cluster/blackhole、/cluster/heal）")
     }

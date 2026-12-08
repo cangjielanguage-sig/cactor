@@ -9,7 +9,7 @@ import std.sync.*
 import std.collection.*
 import std.time.*
 import cactor_core.actor.{ActorRef}
-import cactor_core.message.{SystemMessage}
+import cactor_core.message.{StopMessage}
 
 /**
  * Actor生命周期状态
@@ -125,13 +125,14 @@ public class ActorLifecycleManager {
             updateActorState(actorRef, ActorLifecycleState.Stopping, None<Exception>)
         
             try {
-                // 发送停止消息
+                // 发送 core 的 StopMessage（Actor Cell 真正识别的系统消息）。
+                // 此前用的是本包自定义的同名类型，Cell 不认，消息落进用户 receive，Actor 根本没停（P1-3）。
                 actorRef.tell(StopMessage())
-            
+
                 // 更新状态为已停止
                 updateActorState(actorRef, ActorLifecycleState.Stopped, None<Exception>)
-            
-            
+
+
                 // 清理生命周期信息
                 lifecycleInfos.remove(path)
             
@@ -155,15 +156,11 @@ public class ActorLifecycleManager {
             updateActorState(actorRef, ActorLifecycleState.Restarting, Some(reason))
         
             try {
-                // 先停止Actor
+                // 停止 Actor：用 core 的 StopMessage（Cell 真正识别）。
+                // 注意：从管理器这一层无法"重新创建" Actor —— 重建是父 Actor / 监督层的职责。
+                // 管理器只负责把状态推进到停止并记录重启意图，不能假装发一条不存在语义的 StartMessage 就复活它（P1-3）。
                 actorRef.tell(StopMessage())
-            
-                // 等待一小段时间确保停止完成
-                // Thread.sleep(Duration.millisecond * 10)  // 简化实现，跳过sleep
-            
-                // 重新启动Actor
-                actorRef.tell(StartMessage())
-            
+
                 // 更新状态为运行中，增加重启计数
                 incrementRestartCount(actorRef)
                 updateActorState(actorRef, ActorLifecycleState.Running, None<Exception>)
@@ -325,21 +322,6 @@ public class ActorLifecycleManager {
     }
 }
 
-/**
- * 生命周期相关的系统消息
- */
-public struct StartMessage <: SystemMessage {
-    public init() {}
-    
-    public func messageType(): String {
-        "StartMessage"
-    }
-}
-
-public struct StopMessage <: SystemMessage {
-    public init() {}
-    
-    public func messageType(): String {
-        "StopMessage"
-    }
-}
+// 生命周期相关的系统消息（StartMessage / StopMessage）曾在本包重复定义，
+// 与 cactor_core.message.StopMessage 同名不同类型，导致 stop 消息被 Cell 当成用户消息（P1-3）。
+// 已删除：统一使用 cactor_core.message.StopMessage，不再提供外部无法识别的同义类型。

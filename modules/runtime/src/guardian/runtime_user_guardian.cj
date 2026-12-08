@@ -14,7 +14,8 @@ import cactor_core.actor.{Actor, ActorRef, Props, ActorPath, ActorSystemView, Un
 import cactor_foundation.logging.{Logging, LogRateLimiter}
 import cactor_core.message.{Message, MessageResult, AutoReceivedMessage}
 import cactor_core.context.{ActorContext}
-import cactor_core.supervision.{SupervisionStrategy, DefaultSupervisionStrategy, SupervisionDirective, ActorFailure}
+import cactor_core.supervision.{SupervisionStrategy, DefaultSupervisionStrategy, SupervisionDirective, ActorFailure,
+    OneForOneStrategy, RestForOneStrategy}
 import cactor_core.system.{ActorSystem}
 import cactor_core.typed.{TypedPayloadBox}
 import cactor_core.guardian.{GuardianType}
@@ -84,8 +85,9 @@ public class RuntimeUserGuardian <: BaseGuardianActor {
         this.actorSystem = system
         this.maxActorsValue = if (maxActors < 0) { 0 } else { maxActors }
         this.userActors = HashMap<String, ActorRef>()
-        // 与 Akka 经典 API 相同：默认不限次数重启（旧默认值一分钟 3 次后停止，长期运行的 Actor 会因偶发故障被永久停止）
-        this.defaultSupervisionStrategy = DefaultSupervisionStrategy.restartAlways()
+        // P1-1：默认策略必须有重启上限，对齐 Akka 经典 API（1 分钟 10 次、超过即停止）。
+        // 无限重启会让有 bug 的 Actor 在持续消息流下形成"每条消息一次重启"的热循环；显式需要时用 restartAlways()。
+        this.defaultSupervisionStrategy = DefaultSupervisionStrategy.defaultStrategy()
         this.actorPathPrefix = "/user"
         this.terminationCond = synchronized(terminationLock) { terminationLock.condition() }
     }
@@ -570,11 +572,27 @@ public class RuntimeUserGuardian <: BaseGuardianActor {
             }
         }
         if (removed) {
+            // P1-2：Actor 终止时清掉其重试记录。默认/共享策略是长生命周期单例，
+            // 不清理会让 retryHistory 随"失败过又死掉的 Actor"无界累积。
+            cleanupRetryHistory(cell)
             if (let Some(hook) <- topLevelTerminatedHook) {
                 hook(cell)
             }
         }
         notifyTerminationWaiters()
+    }
+
+    /** 移除该 Cell 在其监督策略里的重试记录（仅一对一/rest-for-one 有按 Actor 的记录） */
+    private func cleanupRetryHistory(cell: SimpleUserActorRef): Unit {
+        let key = cell.path.toString()
+        let strategy = synchronized(guardianLock) {
+            supervisionStrategies.get(key) ?? defaultSupervisionStrategy
+        }
+        match (strategy) {
+            case s: OneForOneStrategy => s.removeRetryInfo(cell)
+            case s: RestForOneStrategy => s.removeRetryInfo(cell)
+            case _ => ()
+        }
     }
 
     /** 运行时注册：顶层 Actor 自行停止时回调，用于清理注册表和计数 */

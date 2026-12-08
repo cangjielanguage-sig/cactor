@@ -295,6 +295,13 @@ func loadEventSourced<E, S>(pid: String, journal: EventStore, snapshots: Option<
         }
     }
     let highest = journal.highestSequenceNr(pid)
+    // 反向缺口：快照序号领先于日志最高序号（日志被截断 / 误删 / 回滚）时，下面的循环 from>to 为空、
+    // 末尾的 expected<=highest 也不触发 → 误判恢复成功，此后 append 期望序号永远高于日志最高序号，
+    // 持续 JournalConflictException → 监督重启热循环。显式拒绝，与经典线同一语义。
+    if (highest < from) {
+        throw PersistenceException(
+            "${pid} 的快照序号 ${from} 领先于日志最高序号 ${highest}：日志被截断或回滚，拒绝带缺失事件恢复")
+    }
     let events = ArrayList<E>()
     // 序号必须从快照之后连续到最高序号：缺口说明事件被删除了却没有覆盖它们的快照（例如快照丢失），
     // 此时拒绝恢复——带着少了一段事件的状态继续运行比停下来更糟

@@ -143,6 +143,79 @@ public class ShardingRebalanceTest {
         a.cluster.leave()
         b.cluster.leave()
     }
+
+    /**
+     * P0-3：再平衡把分片迁到"非 rendezvous 哈希宿主"后，发给源节点的消息必须落到**目标宿主**，
+     * 源节点不得为这些实体再建实例（否则归属抖动、实体双建）。
+     *
+     * 路由与托管判定必须同源：修复前 routeNow 只看哈希，会把已迁走的分片当成本节点拥有，
+     * 在移交尚未完成时直接把实体建在源节点。修复后统一走 ownerOfShard（覆盖 → 持久化 → 哈希）。
+     */
+    @TestCase
+    public func rebalancedShardRoutesToTargetHost(): Unit {
+        let a = CNode("rb3-a")
+        let b = CNode("rb3-b")
+        a.join([a.addr()], RB_FAST)
+        b.join([a.addr()], RB_FAST)
+        @Expect(awaitCondition(RB_WAIT, { => allUp2([a, b], 2) }), true)
+
+        let manualOnly = ShardingSettings.defaults().withRebalance(RebalancePolicy.disabled())
+        let ra = ClusterSharding(a.cluster, a.kit.system, a.remote, "rb3", 8, { id => RbEntity(id) }, manualOnly)
+        let rb = ClusterSharding(b.cluster, b.kit.system, b.remote, "rb3", 8, { id => RbEntity(id) }, manualOnly)
+        @Expect(awaitAllAcquired([ra, rb], 8, RB_WAIT), true)
+
+        // 探测：给每个分片各找一个实体 id，投一条探针，观察哪些分片由 a 承载
+        let idForShard = HashMap<Int64, String>()
+        var i: Int64 = 0
+        while (idForShard.size < 8) {
+            let id = "rb3-probe-${i}"
+            let sh = shardOf(id, 8)
+            if (!idForShard.contains(sh)) { idForShard[sh] = id }
+            i += 1
+        }
+        for ((_, id) in idForShard) { ra.tell(id, StringMessage("probe")) }
+        @Expect(awaitCondition(RB_WAIT, { =>
+            var total: Int64 = 0
+            for ((_, c) in ra.shardLoad()) { total += c }
+            total > 0
+        }), true)
+
+        // 选一个由 a 承载（即哈希宿主 == a）的分片 S。
+        // 仓颉的 lambda 不能捕获可变局部变量，故用单元素不可变数组承载。
+        let shardCell = Array<Int64>(1, repeat: -1)
+        for ((sh, c) in ra.shardLoad()) {
+            if (c > 0) { shardCell[0] = sh; break }
+        }
+        let targetShard = shardCell[0]
+        @Expect(targetShard >= 0, true)
+
+        // 强制把 S 迁到 b：此后 S 的归属由覆盖表决定，不再是哈希
+        ra.rebalanceShard(targetShard, b.address())
+        @Expect(awaitCondition(RB_WAIT, { =>
+            ra.loadedOverrideOf(targetShard) == Some(b.address()) &&
+            rb.loadedOverrideOf(targetShard) == Some(b.address())
+        }), true)
+
+        // 找出映射到 S 的一批新实体 id，通过源节点 a 的 region 投递
+        let freshIds = ArrayList<String>()
+        var j: Int64 = 0
+        while (freshIds.size < 20) {
+            let id = "rb3-fresh-${j}"
+            if (shardOf(id, 8) == targetShard) { freshIds.add(id) }
+            j += 1
+        }
+        for (id in freshIds) { ra.tell(id, StringMessage("hi")) }
+
+        // 新实体必须全部落在目标宿主 b 上，且 a 上 S 的实体数最终归零（含探针实体随移交停止）
+        @Expect(awaitCondition(RB_WAIT, { =>
+            (ra.shardLoad()[targetShard] ?? 0) == 0 && (rb.shardLoad()[targetShard] ?? 0) >= 20
+        }), true)
+
+        ra.stop()
+        rb.stop()
+        a.cluster.leave()
+        b.cluster.leave()
+    }
 }
 
 func totalLoad(region: ClusterSharding): Int64 {

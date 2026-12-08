@@ -527,6 +527,24 @@ public class TypedPersistenceTest {
     }
 
     @TestCase
+    func snapshotAheadOfJournalFailsRecovery(): Unit {
+        // P0-4（typed 线）：快照 seq=20 领先日志最高序号 10（日志被截断 / 回滚）。
+        // 修复前 from>to 循环为空 → 静默恢复；修复后发 RecoveryFailed 并停止。
+        let pid = tpPid("snap-ahead")
+        let journal = MemoryEventStore()
+        journal.append(pid, Array<Event>(10, { i => BasicEvent("s${i + 1}", pid, "Added", "1") }), 0)
+        let snaps = MemorySnapshotStore()
+        snaps.saveSnapshot(BasicSnapshot(pid.id, 20, "20|false"))
+        let kit = ActorTestKit("tp-snap-ahead")
+        let rec = EventRecorder()
+        kit.system.typed().actorOf(tpCounter("snap-ahead", journal, rec).withSnapshots(snaps, tpCodec).behavior(),
+            "snap-ahead")
+        @Expect(rec.await("recovery-failed", TP_T), true)
+        @Expect(awaitCondition(TP_T, { => kit.system.lookup("/user/snap-ahead").isNone() }), true)
+        kit.shutdown()
+    }
+
+    @TestCase
     func journalGapWithoutCoveringSnapshotFailsRecovery(): Unit {
         // 事件 1..30，≤ 20 已删除，却没有快照覆盖它们：恢复必须失败，而不是从 21 开始算出少了一段的状态
         let pid = tpPid("gap")

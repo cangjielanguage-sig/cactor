@@ -27,7 +27,7 @@ public class ClusterFaultInjectionTest {
         let transport = BlackholeTransport(TcpTransport(NetworkAddress("127.0.0.1", 0)))
         let kit = ActorTestKit("fault-routes")
         let mgmt = ManagementServer(kit.system, "127.0.0.1", 0)
-        attachFaultInjectionRoutes(mgmt, transport)
+        attachFaultInjectionRoutes(mgmt, transport, enabled: true)
         mgmt.start()
         let port = mgmt.port()
         @Expect(port > 0, true)

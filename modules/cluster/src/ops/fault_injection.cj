@@ -44,9 +44,14 @@ public func faultInjectionJson(transport: BlackholeTransport): String {
  * 端点本身不会校验调用方地址——绑定 127.0.0.1 是调用方（`ManagementServer` 构造参数）的责任。
  */
 public func attachFaultInjectionRoutes(mgmt: ManagementServer, transport: BlackholeTransport,
-    allowAll!: Bool = true): ManagementServer {
+    allowAll!: Bool = true, enabled!: Bool = false): ManagementServer {
+    // 只读端点始终可用（排障观测）；会改变网络行为的端点默认关闭，需显式 enabled=true（P1-11）。
+    // 此前端点挂上即可被任意调用方一键黑洞全部出站，生产误开等同自毁。
     mgmt.addRoute("/cluster/faults", "application/json", { => faultInjectionJson(transport) })
     mgmt.addQueryRoute("/cluster/blackhole", "text/plain", { raw =>
+        if (!enabled) {
+            return "故障注入端点未启用：需以 enabled=true 挂载（且只应在运维/测试环境）\n"
+        }
         let target = queryParam(raw, "addr")
         match (target) {
             case None => "缺少参数 addr=host:port（或 addr=*）\n"
@@ -65,6 +70,9 @@ public func attachFaultInjectionRoutes(mgmt: ManagementServer, transport: Blackh
         }
     })
     mgmt.addQueryRoute("/cluster/heal", "text/plain", { raw =>
+        if (!enabled) {
+            return "故障注入端点未启用：需以 enabled=true 挂载（且只应在运维/测试环境）\n"
+        }
         let target = queryParam(raw, "addr")
         match (target) {
             case None =>

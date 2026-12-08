@@ -89,6 +89,26 @@ public class ClassicRecoveryGapTest {
     }
 
     @TestCase
+    func snapshotAheadOfJournalFailsRecovery(): Unit {
+        // P0-4：快照序号 10 领先日志最高序号 5（日志被截断 / 回滚到旧备份）。
+        // 修复前：from>to 循环为空 + expected<=highest 不触发 → 静默"恢复成功"，此后每次 append 都冲突。
+        // 修复后：显式拒绝，且错误信息点出两个序号，便于分辨"数据损坏"与"配置错误"。
+        let events = MemoryEventStore()
+        let snaps = MemorySnapshotStore()
+        seedLedger(events, 5)
+        snaps.saveSnapshot(BasicSnapshot("gap-ledger", 10, "10"))
+        let completions = AtomicInt64(0)
+        let failure = recoverFailure(GapLedger(events, snaps, completions))
+        @Expect(failure.isSome(), true)
+        if (let Some(e) <- failure) {
+            @Expect(e.message.contains("领先"), true)
+            @Expect(e.message.contains("10"), true)
+            @Expect(e.message.contains("5"), true)
+        }
+        @Expect(completions.load(), 0)
+    }
+
+    @TestCase
     func gapInsideReplayFailsRecovery(): Unit {
         // 没有快照却删掉了 1..3：重放从 4 开始，缺口在重放过程中被发现
         let events = MemoryEventStore()

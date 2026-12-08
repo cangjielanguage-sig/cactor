@@ -8,7 +8,8 @@ package cactor_runtime
 import std.sync.*
 import std.time.*
 import cactor_foundation.logging.{Logging}
-import cactor_core.actor.{Actor, ActorRef, Props, ActorSystemView, PoisonPill, isAffinityWorkerThread, ActorScheduler, RealTimeScheduler}
+import cactor_core.actor.{Actor, ActorRef, Props, ActorSystemView, PoisonPill, isAffinityWorkerThread, ActorScheduler, RealTimeScheduler,
+    UnsupportedContextException}
 import cactor_core.message.{Message}
 import cactor_core.system.{ActorSystem, ActorSystemSettings}
 import cactor_runtime.guardian.{RuntimeSystemGuardian, RuntimeUserGuardian, SimpleUserActorRef, isActorThread}
@@ -178,11 +179,11 @@ public class CActorRuntime {
             let created = userGuardian.createUserActor(props, name)
             // 3. 注册到Actor注册表
             actorRegistry.register(created, Some("/user"))
+            // 4. 生命周期登记也放进同一把锁：与 onTopLevelTerminated 的注销互斥，
+            // 否则"创建后立即终止"时注销可能先于登记执行，随后这里又登记进去 → 死条目永久残留（P1-4）
+            lifecycleManager.registerActor(created)
             created
         }
-
-        // 4. 注册到生命周期管理器
-        lifecycleManager.registerActor(actorRef)
 
         // 监督由 Actor Cell 与用户 Guardian 完成，这里不再向 SupervisionManager 逐个登记
         // （旧实现登记后从不注销，创建再停止的 Actor 会一直占用内存）
@@ -292,13 +293,14 @@ public class CActorRuntime {
     }
 
     /**
-     * 恢复Actor
+     * 恢复Actor。
+     *
+     * 运行时没有"挂起 Actor"的能力（也没有对应的 suspend API），因此"恢复"无从谈起。
+     * 此前这里只打一条 debug 日志，调用者会误以为恢复成功（P1-5，空实现冒充可用 API）。
+     * 现在显式报错，让误用立刻暴露，而不是静默无效。
      */
     public func resumeActor(actorRef: ActorRef): Unit {
-        runtimeLog.debug("恢复Actor: ${actorRef.path.toString()}")
-
-        // 简化实现：记录恢复操作
-        
+        throw UnsupportedContextException("resumeActor: 运行时不支持挂起/恢复 Actor（${actorRef.path.toString()}）")
     }
 
     /**
@@ -738,6 +740,8 @@ internal func settingsFromRuntimeConfig(systemName: String, config: CActorRuntim
         .withMaxActors(config.maxActors)
         .withActorMemoryBudget(config.actorMemoryBudgetBytes)
         .withDefaultMailbox(config.mailboxConfig.name)
+        // 保留已注入的时间源：否则 getSettings() 回读时丢失虚拟时钟，注入静默失效（P1-6）
+        .withScheduler(config.scheduler)
 }
 
 /** 由不可变设置构造运行时配置（预算走 C1；邮箱按名称选择无界 / 有界默认容量） */
@@ -753,7 +757,9 @@ internal func runtimeConfigFromSettings(settings: ActorSystemSettings): CActorRu
         true,
         false,
         maxActors: settings.maxActors,
-        actorMemoryBudgetBytes: settings.actorMemoryBudgetBytes
+        actorMemoryBudgetBytes: settings.actorMemoryBudgetBytes,
+        // 沿用 settings 的时间源：否则 RuntimeActorSystem(settings) 永远用真实时钟，注入的虚拟时钟失效（P1-6）
+        scheduler: settings.scheduler
     )
 }
 

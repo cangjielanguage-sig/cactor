@@ -54,6 +54,14 @@ let overflowLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5)
 // 编码失败通常是某个类型漏注册编解码器，同一类型会反复出现：同样每 5 分钟逐条记前 10 条
 let encodeFailureLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5)
 
+/**
+ * 把对端提供的不可信文本压成单行，防止通过换行 / 制表符伪造日志行（P1-16）。
+ * 只做控制字符替换，不改动可见内容，日志可读性不受影响。
+ */
+func sanitizeLogText(text: String): String {
+    text.replace("\r", " ").replace("\n", " ").replace("\t", " ")
+}
+
 const SYS_NAME: String = "$sys"
 const REMOTE_PREFIX: String = "remote://"
 
@@ -1024,7 +1032,8 @@ public class RemotingCore {
         }
         synchronized(lock) {
             match (lastHelloMac.get(peer)) {
-                case Some(m) => m == echoed
+                // 常量时间比较：避免按字节提前返回泄露 MAC 前缀（P1-15，与 :1001 的签名比较一致）
+                case Some(m) => constantTimeEquals(m.toArray(), echoed.toArray())
                 case None => false
             }
         }
@@ -1032,7 +1041,7 @@ public class RemotingCore {
 
     func rejectHandshake(reason: String): Option<(Array<UInt8>, String)> {
         handshakesRejected.fetchAdd(1)
-        overflowLog.tryLog({ text => log_remoting.warn(text) }, { => "拒绝握手：${reason}" })
+        overflowLog.tryLog({ text => log_remoting.warn(text) }, { => "拒绝握手：${sanitizeLogText(reason)}" })
         None<(Array<UInt8>, String)>
     }
 
@@ -1124,7 +1133,7 @@ public class RemotingCore {
             case Some(d) => "，${d} 后允许同一实例重新握手"
             case None => ""
         }
-        log_remoting.warn("隔离远程节点 ${addrText}${match (uid) { case Some(u) => "#${u}" case None => "（启动标识未知）" }}：${reason}；丢弃 ${dropped} 条未确认消息${span}")
+        log_remoting.warn("隔离远程节点 ${addrText}${match (uid) { case Some(u) => "#${u}" case None => "（启动标识未知）" }}：${sanitizeLogText(reason)}；丢弃 ${dropped} 条未确认消息${span}")
         let t = manager().transportInternal()
         if (let Some(u) <- uid) {
             t.closeInboundFrom(quarantineKey(addrText, u)) |> ignoreCount
@@ -1154,7 +1163,7 @@ public class RemotingCore {
         }
         match (current) {
             case Some(u) where u == uid => quarantineAddress(addrText, reason)
-            case _ => log_remoting.info("隔离 ${quarantineKey(addrText, uid)}（${reason}）：该地址当前不是这个实例，只阻止它再连入")
+            case _ => log_remoting.info("隔离 ${quarantineKey(addrText, uid)}（${sanitizeLogText(reason)}）：该地址当前不是这个实例，只阻止它再连入")
         }
     }
 
@@ -1255,6 +1264,11 @@ public class RemotingCore {
     func start(): Unit {
         if (!running.compareAndSwap(false, true)) {
             return
+        }
+        // P1-12：节点间认证默认关闭，且此前没有任何启动告警。这里显式提示，避免"以为开了认证"。
+        if (settings.secureCookie.isNone() && settings.transportSecurity.isNone()) {
+            log_remoting.warn("远程节点认证未配置（无共享密钥 secureCookie、无 TransportSecurity/TLS）：" +
+                "任何能连上本端口的客户端都可完成 \$sys 握手并向已暴露的 Actor 投递消息。生产环境务必配置其一。")
         }
         spawn {
             reliableLoop()
@@ -2302,10 +2316,10 @@ public class RemotingCore {
                     case Some(info) =>
                         goAwayReceived.fetchAdd(1)
                         lastGoAwayValue = Some(info)
-                        log_remoting.warn("收到对端 GoAway：${info}")
-                    case None => log_remoting.debug("非法的 GoAway 控制消息: ${text}")
+                        log_remoting.warn("收到对端 GoAway：${sanitizeLogText("${info}")}")
+                    case None => log_remoting.debug("非法的 GoAway 控制消息: ${sanitizeLogText(text)}")
                 }
-            case _ => log_remoting.debug("未知的远程控制消息: ${text}")
+            case _ => log_remoting.debug("未知的远程控制消息: ${sanitizeLogText(text)}")
         }
     }
 }

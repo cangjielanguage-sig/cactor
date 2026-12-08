@@ -185,20 +185,19 @@ public class StateMachineActor <: Actor {
      * 处理消息
      */
     public func receive(message: Message, context: ActorContext): MessageResult {
-        if (message.messageType() == "ProcessEvent") {
-            // 只记录消息类型，不驱动状态转换（状态机能力以 @StateMachine 宏为准）
-            log_state_machine_actor.debug("处理ProcessEvent消息")
+        // ProcessEventMessage 是 struct，载荷只能通过类型下转取到；只按 messageType() 匹配会丢掉事件
+        if (let Some(m) <- (message as ProcessEventMessage)) {
+            handleProcessEvent(m.event, context)
             return MessageResult.Handled
         } else if (message.messageType() == "GetCurrentState") {
-            // 只记录当前状态到日志，未向发送方回发 CurrentStateResponse
-            log_state_machine_actor.debug("当前状态: ${currentStateId}")
+            context.reply(CurrentStateResponse(currentStateId))
             return MessageResult.Handled
         } else if (message.messageType() == "GetStatistics") {
-            // 只记录统计到日志，未向发送方回发 StatisticsResponse
-            log_state_machine_actor.debug("统计信息: ${statistics.getSummary()}")
+            context.reply(StatisticsResponse(statistics))
             return MessageResult.Handled
         } else if (message.messageType() == "Reset") {
             handleReset(context)
+            context.reply(ResetCompleteResponse())
             return MessageResult.Handled
         } else {
             log_state_machine_actor.debug("未知消息类型: ${message.messageType()}")
@@ -223,31 +222,31 @@ public class StateMachineActor <: Actor {
             if (result.isSuccess()) {
                 // 更新当前状态
                 currentStateId = result.targetStateId
-                
+
                 // 更新统计信息
                 statistics.recordSuccessfulTransition(result.executionTime)
-                
-                // 记录状态变更
-                log_state_machine_actor.debug("状态变更通知: ${oldState} -> ${currentStateId} (${result.executionTime}ns)")
-                
+
+                // 回发状态变更：调用方靠这条响应确认转换真的生效了
+                context.reply(StateChangedResponse(oldState, currentStateId, result.executionTime))
+
                 log_state_machine_actor.debug("状态转换成功: ${oldState} -> ${currentStateId} (${result.executionTime}ns)")
-                
+
             } else {
                 // 记录失败的转换
                 statistics.recordFailedTransition(result.executionTime)
-                
-                // 记录转换失败
-                log_state_machine_actor.error("转换失败通知: ${result.errorMessage}")
-                
+
+                // 回发失败原因：否则调用方只能靠超时判断失败
+                context.reply(TransitionFailedResponse(result.errorMessage))
+
                 log_state_machine_actor.error("状态转换失败: ${result.errorMessage}")
             }
-            
+
         } catch (e: Exception) {
             let executionTime = DateTime.now().toUnixTimeStamp().toNanoseconds() - startTime
             statistics.recordFailedTransition(executionTime)
-            
-            log_state_machine_actor.error("转换异常通知: ${e.message}")
-            
+
+            context.reply(TransitionFailedResponse(e.message))
+
             log_state_machine_actor.error("状态转换异常: ${e.message}")
         }
     }
