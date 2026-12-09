@@ -602,6 +602,11 @@ cactor_core.message :: PongMessage.public func getOriginalId(): Int64
 cactor_core.message :: PongMessage.public func messageType(): String
 cactor_core.message :: PongMessage.public func timestamp(): Int64
 cactor_core.message :: PongMessage.public init(originalId: Int64)
+cactor_core.message :: ProcessDeadLetterSink.public static func current(): Option<(Message, String)->Unit>
+cactor_core.message :: ProcessDeadLetterSink.public static func publish(message: Message, path: String): Bool
+cactor_core.message :: ProcessDeadLetterSink.public static func register(sink: (Message, String)->Unit): Int64
+cactor_core.message :: ProcessDeadLetterSink.public static func reset(): Unit
+cactor_core.message :: ProcessDeadLetterSink.public static func unregister(token: Int64): Unit
 cactor_core.message :: RemoteMessageSender.public func sendToRemoteActor(remoteAddress: NetworkAddress, targetActor: String, message: Message, sender: Option<String>): Unit
 cactor_core.message :: RemoteMessageSender.public func start(): Unit
 cactor_core.message :: RemoteMessageSender.public func stop(): Unit
@@ -666,6 +671,7 @@ cactor_core.message :: public class NetworkMessageException <: Exception
 cactor_core.message :: public class NetworkMessageSerializer
 cactor_core.message :: public class NetworkMessageTransport
 cactor_core.message :: public class NetworkMessageTransportFactory
+cactor_core.message :: public class ProcessDeadLetterSink
 cactor_core.message :: public class RemoteMessageSender
 cactor_core.message :: public class TracedMessage <: Message
 cactor_core.message :: public class UnsupportedWireFormatException <: DeserializationException

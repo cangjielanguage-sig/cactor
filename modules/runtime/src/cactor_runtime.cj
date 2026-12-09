@@ -10,7 +10,7 @@ import std.time.*
 import cactor_foundation.logging.{Logging}
 import cactor_core.actor.{Actor, ActorRef, Props, ActorSystemView, PoisonPill, isAffinityWorkerThread, ActorScheduler, RealTimeScheduler,
     UnsupportedContextException}
-import cactor_core.message.{Message}
+import cactor_core.message.{Message, ProcessDeadLetterSink}
 import cactor_core.system.{ActorSystem, ActorSystemSettings}
 import cactor_runtime.guardian.{RuntimeSystemGuardian, RuntimeUserGuardian, SimpleUserActorRef, isActorThread}
 import cactor_runtime.system.{HighPerformanceActorSystemConfig, SystemStats, MonitorStats, DispatcherStats}
@@ -69,6 +69,9 @@ public class CActorRuntime {
     private let creationLock: Mutex
     // 协调关闭：由本实例持有（E34，旧实现按系统名放在静态表里，闭包永不释放，同名系统还会共享任务）
     private let coordinatedShutdown: CoordinatedShutdown
+    // 进程级死信 sink 的注销 token（P1-17）：remote 层在同层无法依赖 runtime，经 core 的注册点桥接；
+    // 本系统启动时注册、关闭时注销，使独立使用 remote 的部署默认把丢消息送进本系统死信
+    private var deadLetterSinkToken: Option<Int64> = None<Int64>
 
     // 配置
     private let config: CActorRuntimeConfig
@@ -109,6 +112,7 @@ public class CActorRuntime {
         this.nameSequence = AtomicInt64(0)
         this.creationLock = Mutex()
         this.coordinatedShutdown = CoordinatedShutdown(systemName)
+        this.deadLetterSinkToken = None<Int64>
     }
 
     /**
@@ -132,6 +136,11 @@ public class CActorRuntime {
 
             // 注册 CoordinatedShutdown 阶段任务（只注册一次）
             registerCoordinatedShutdownTasks()
+
+            // P1-17：注册进程级死信 sink，让远程层丢弃的可靠消息默认进入本系统死信
+            // （remote 与 runtime 同层不能互相依赖，经由 core 的 ProcessDeadLetterSink 桥接）
+            let guardian = userGuardian
+            deadLetterSinkToken = Some<Int64>(ProcessDeadLetterSink.register({ m, p => guardian.publishDeadLetter(m, p) }))
 
             // D1 扩展点：作为插件 / AI 接入的宿主，启动时实例化并初始化
             initializeExtensions()
@@ -477,6 +486,11 @@ public class CActorRuntime {
         // 最后释放运行时资源：此时已没有存活的用户 Actor。
         // G2-2：HighPerformanceActorSystem / runtime MailboxFactory 不再构造，无需关闭。
         cs.registerTask(CoordinatedShutdown.PhaseSystemTerminate, "runtime-resources", { =>
+            // P1-17：注销进程级死信 sink，避免关闭后仍把消息投给已停止的 guardian
+            if (let Some(token) <- this.deadLetterSinkToken) {
+                ProcessDeadLetterSink.unregister(token)
+                this.deadLetterSinkToken = None<Int64>
+            }
             runtimeLog.info("CActorRuntime 已停止: ${systemName}")
         })
     }

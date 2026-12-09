@@ -1768,7 +1768,13 @@ public class RemotingCore {
             ArrayList<(DroppedMessageEvent) -> Unit>(droppedListeners)
         }
         if (listeners.isEmpty()) {
-            // P1-17：无人订阅时不再完全静默——限速告警一次，让独立使用远程模块的部署也能发现丢消息
+            // P1-17：没有显式 onDropped 时，优先交给 runtime 注册的进程级死信 sink
+            // （经 core.ProcessDeadLetterSink 桥接，remote 与 runtime 同层无需互相依赖）
+            if (ProcessDeadLetterSink.publish(message, target)) {
+                return
+            }
+            // 也没有 sink（例如未启动 ActorSystem 的纯 remote 部署）：不再完全静默，
+            // 限速告警一次，让部署能发现丢消息
             droppedWarn.tryLog({ text => log_remoting.warn(text) },
                 { => "可靠消息被放弃且无死信订阅者（${sanitizeLogText(target)}）：${sanitizeLogText(reason)}；如需转发到系统死信请用 remote.onDropped" })
             return
