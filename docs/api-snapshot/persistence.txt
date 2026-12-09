@@ -122,10 +122,12 @@ cactor_persistence :: DurableStateStore.func upsert(persistenceId: String, revis
 cactor_persistence :: DurableSubscription.public func isActive(): Bool
 cactor_persistence :: DurableSubscription.public func unsubscribe(): Unit
 cactor_persistence :: DurableSubscription.public prop subscriptionName: String
+cactor_persistence :: DurableTopic.public func deleteIdempotencyKey(idempotencyKey: String): Bool
 cactor_persistence :: DurableTopic.public func highestSequenceNr(): Int64
 cactor_persistence :: DurableTopic.public func history(fromSeq: Int64): Array<(Int64, String)>
+cactor_persistence :: DurableTopic.public func idempotentSeq(idempotencyKey: String): Option<Int64>
 cactor_persistence :: DurableTopic.public func offsetOf(name: String, offsets: DurableStateStore): Int64
-cactor_persistence :: DurableTopic.public func publish(payload: String): Int64
+cactor_persistence :: DurableTopic.public func publish(payload: String, idempotencyKey!: String = ""): Int64
 cactor_persistence :: DurableTopic.public func replay(name: String, offsets: DurableStateStore, handler: (Int64, String)->Unit, fromSeq!: Int64 = 0): Int64
 cactor_persistence :: DurableTopic.public func subscribe(name: String, offsets: DurableStateStore, handler: (Int64, String)->Unit, fromSeq!: Int64 = 0): DurableSubscription
 cactor_persistence :: DurableTopic.public init(topic: String, store: DurableStateStore, retention!: Int64 = 0)

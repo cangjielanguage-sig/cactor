@@ -161,4 +161,46 @@ public class DurableTopicTest {
         @Expect(subB.isActive(), false)
         subA.unsubscribe()
     }
+
+    /** P2-7：同一幂等键重复发布只产生一条消息，返回首次序号，不重复投递 */
+    @TestCase
+    public func idempotencyKeyDedupesPublish(): Unit {
+        let store = MemoryDurableStateStore()
+        let offsets = MemoryDurableStateStore()
+        let topic = DurableTopic("orders", store)
+        let got = ArrayList<String>()
+        let sub = topic.subscribe("s", offsets, { seq, payload => got.add("${seq}:${payload}") })
+        let first = topic.publish("order-1", idempotencyKey: "k1")
+        @Expect(first, 1)
+        // 同键重放：返回首次序号，不新增消息、不再投递
+        let again = topic.publish("order-1", idempotencyKey: "k1")
+        @Expect(again, 1)
+        @Expect(topic.highestSequenceNr(), 1)
+        @Expect(got.size, 1)
+        @Expect(topic.idempotentSeq("k1"), Some(1))
+        // 不同键正常新增
+        let second = topic.publish("order-2", idempotencyKey: "k2")
+        @Expect(second, 2)
+        @Expect(got.size, 2)
+        // 不带键的发布不参与去重
+        @Expect(topic.publish("order-3"), 3)
+        // 删除幂等键后，同键视为新消息
+        @Expect(topic.deleteIdempotencyKey("k1"), true)
+        @Expect(topic.idempotentSeq("k1"), None<Int64>)
+        @Expect(topic.publish("order-1-again", idempotencyKey: "k1"), 4)
+        sub.unsubscribe()
+    }
+
+    /** P2-7：幂等映射持久化——新主题实例（同一存储）仍认得已发布的键 */
+    @TestCase
+    public func idempotencySurvivesTopicReopen(): Unit {
+        let store = MemoryDurableStateStore()
+        let topic = DurableTopic("persist-idem", store)
+        @Expect(topic.publish("a", idempotencyKey: "req-42"), 1)
+        // 新实例指向同一存储：同键重放仍返回 1，不产生新消息
+        let reopened = DurableTopic("persist-idem", store)
+        @Expect(reopened.publish("a", idempotencyKey: "req-42"), 1)
+        @Expect(reopened.highestSequenceNr(), 1)
+        @Expect(reopened.idempotentSeq("req-42"), Some(1))
+    }
 }
