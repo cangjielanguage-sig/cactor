@@ -236,6 +236,7 @@ cactor_persistence :: FileSnapshotStore.public func getSnapshot(actorId: String,
 cactor_persistence :: FileSnapshotStore.public func saveSnapshot(snapshot: Snapshot): Unit
 cactor_persistence :: FileSnapshotStore.public init(basePath: String)
 cactor_persistence :: FileSnapshotStore.public init(basePath: String, keep: Int64)
+cactor_persistence :: FileSnapshotStore.public init(basePath: String, keep: Int64, crossProcessLock!: Bool)
 cactor_persistence :: Future.func get(): T
 cactor_persistence :: Future.func isCompleted(): Bool
 cactor_persistence :: Future.func onComplete(callback: (T)->Unit): Unit

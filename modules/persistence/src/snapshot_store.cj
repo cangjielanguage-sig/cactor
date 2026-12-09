@@ -4,9 +4,14 @@ import std.collection.*
 import std.time.*
 import std.sync.*
 import std.fs.*
+import cactor_foundation.hashing.{crc32}
 import cactor_foundation.logging.{Logger, Logging}
 
 let log_snapshot_store: Logger = Logging.logger("cactor_persistence.snapshot_store")
+
+// 快照文件格式 v2（P2-6）：8 字节魔数 + 若干 [4 字节长度][4 字节 CRC32(负载)][负载] 记录。
+// 旧文件（无魔数）按 v1 格式 [4 字节长度][负载] 读取，向后兼容；首次保存时迁移为 v2。
+let SNAPSHOT_MAGIC: Array<UInt8> = "CASNAP02".toArray()
 
 // 快照接口
 public interface Snapshot {
@@ -165,20 +170,34 @@ public class MemorySnapshotStore <: SnapshotStore {
  *
  * - 每个 Actor 一个快照文件：<basePath>/<hex(actorId)>.snapshots，保留最新 keep 个
  * - 写入采用“写临时文件 + fsync + rename 覆盖 + 目录 fsync”，任何时刻文件要么是旧版本要么是新版本，返回时已落盘
+ * - 记录级 CRC（P2-6 v2 格式）：读到 CRC 不符/长度越界的记录即视为残缺并停止；
+ *   尾部残缺记 WARN，中间损坏（残缺之后仍有完整记录）抛 `PersistenceCorruptionException`，不静默丢已确认快照
+ * - 跨进程读改写：saveSnapshot / deleteSnapshotsTo 在同一目录的文件锁内完成（复用 `acquireDurableLock`），
+ *   两个进程共享目录时不会互相覆盖对方的快照
  */
 public class FileSnapshotStore <: SnapshotStore {
     private let basePath: String
     private let mutex: Mutex
     private let keep: Int64
+    private let crossProcessLock: Bool
 
     public init(basePath: String) {
         this(basePath, 5)
     }
 
     public init(basePath: String, keep: Int64) {
+        this(basePath, keep, crossProcessLock: true)
+    }
+
+    /**
+     * @param crossProcessLock 读改写是否持同目录文件锁（默认开启）。共享目录多进程写必须开启；
+     *   单进程独占目录可关闭以减少一次文件锁开销。
+     */
+    public init(basePath: String, keep: Int64, crossProcessLock!: Bool) {
         this.basePath = basePath
         this.mutex = Mutex()
         this.keep = if (keep < 1) { 1 } else { keep }
+        this.crossProcessLock = crossProcessLock
         ensureDirectory(basePath)
     }
 
@@ -186,47 +205,80 @@ public class FileSnapshotStore <: SnapshotStore {
         "${basePath}/${safeFileName(actorId)}.snapshots"
     }
 
+    /** 跨进程读改写锁路径（同目录，扩展名不以 .snapshots 结尾） */
+    private func lockPathOf(actorId: String): String {
+        "${basePath}/${safeFileName(actorId)}.snaplock"
+    }
+
+    private func withFileLock<T>(actorId: String, body: () -> T): T {
+        if (!crossProcessLock) {
+            return body()
+        }
+        let p = lockPathOf(actorId)
+        let owner = acquireDurableLock(p)
+        try {
+            body()
+        } finally {
+            releaseDurableLock(p, owner)
+        }
+    }
+
     public func saveSnapshot(snapshot: Snapshot): Unit {
         synchronized(mutex) {
-            let all = ArrayList<Snapshot>(readAll(snapshot.getActorId()))
-            insertSnapshotBySeq(all, snapshot)
-            let start = if (all.size > keep) { all.size - keep } else { 0 }
-            writeAll(snapshot.getActorId(), all.toArray()[start..])
+            withFileLock(snapshot.getActorId(), { =>
+                let all = ArrayList<Snapshot>(readAll(snapshot.getActorId()))
+                insertSnapshotBySeq(all, snapshot)
+                let start = if (all.size > keep) { all.size - keep } else { 0 }
+                writeAll(snapshot.getActorId(), all.toArray()[start..])
+            })
         }
     }
 
     public func deleteSnapshotsTo(actorId: String, maxSequenceNr: Int64): Unit {
         synchronized(mutex) {
-            let all = readAll(actorId)
-            let rest = ArrayList<Snapshot>()
-            for (sn in all) {
-                if (sn.getSequenceNumber() > maxSequenceNr) {
-                    rest.add(sn)
+            withFileLock(actorId, { =>
+                let all = readAll(actorId)
+                let rest = ArrayList<Snapshot>()
+                for (sn in all) {
+                    if (sn.getSequenceNumber() > maxSequenceNr) {
+                        rest.add(sn)
+                    }
                 }
-            }
-            if (rest.size == all.size) {
-                return
-            }
-            if (rest.isEmpty()) {
-                let path = snapshotPath(actorId)
-                if (exists(path)) {
-                    remove(path)
+                if (rest.size == all.size) {
+                    return
                 }
-            } else {
-                writeAll(actorId, rest.toArray())
-            }
+                if (rest.isEmpty()) {
+                    let path = snapshotPath(actorId)
+                    if (exists(path)) {
+                        remove(path)
+                    }
+                } else {
+                    writeAll(actorId, rest.toArray())
+                }
+            })
         }
     }
 
     private func writeAll(actorId: String, snapshots: Array<Snapshot>): Unit {
-        let out = ArrayList<UInt8>()
+        let out = ArrayList<UInt8>(SNAPSHOT_MAGIC)
         for (sn in snapshots) {
-            out.add(all: RecordWriter()
+            let payload = RecordWriter()
                 .putString(sn.getActorId())
                 .putString(sn.getStateData())
                 .putInt64(sn.getSequenceNumber())
                 .putInt64(sn.getTimestamp())
-                .toRecord())
+                .payload()
+            // [4 字节长度][4 字节 CRC32][负载]：读到 CRC 不符即判定残缺/损坏
+            out.add(UInt8((payload.size >> 24) & 0xFF))
+            out.add(UInt8((payload.size >> 16) & 0xFF))
+            out.add(UInt8((payload.size >> 8) & 0xFF))
+            out.add(UInt8(payload.size & 0xFF))
+            let crc = Int64(crc32(payload))
+            out.add(UInt8((crc >> 24) & 0xFF))
+            out.add(UInt8((crc >> 16) & 0xFF))
+            out.add(UInt8((crc >> 8) & 0xFF))
+            out.add(UInt8(crc & 0xFF))
+            out.add(all: payload)
         }
         // 临时文件 fsync → rename → 目录 fsync（B7：此前不 fsync，断电后可能丢掉新快照甚至留下空文件）
         writeFileAtomically(snapshotPath(actorId), out.toArray(), true)
@@ -264,21 +316,106 @@ public class FileSnapshotStore <: SnapshotStore {
             return Array<Snapshot>()
         }
         let content = File.readFrom(path)
-        let (records, consumed) = splitRecords(content)
-        if (consumed < Int64(content.size)) {
-            // 残缺尾部此前被 splitRecords 静默丢弃（P2-6）：可能正是最新一份快照，必须让运维看见
-            log_snapshot_store.warn("快照文件 ${path} 尾部残缺 ${content.size - consumed} 字节，已忽略残缺尾部（可能丢失最新快照）")
-        }
         let result = ArrayList<Snapshot>()
-        for (payload in records) {
-            let r = RecordReader(payload)
-            let owner = r.getString()
-            let state = r.getString()
-            let seq = r.getInt64()
-            let ts = r.getInt64()
-            insertSnapshotBySeq(result, BasicSnapshot(owner, seq, state, ts))
+        if (hasSnapshotMagic(content)) {
+            readV2(path, content, result)
+        } else {
+            readV1(path, content, result)
         }
         result.toArray()
+    }
+
+    private func hasSnapshotMagic(content: Array<UInt8>): Bool {
+        if (content.size < SNAPSHOT_MAGIC.size) {
+            return false
+        }
+        for (i in 0..SNAPSHOT_MAGIC.size) {
+            if (content[i] != SNAPSHOT_MAGIC[i]) {
+                return false
+            }
+        }
+        true
+    }
+
+    /**
+     * v2：8 字节魔数后是 [长度][CRC][负载]；CRC 不符或长度越界即停止。
+     * 若失败记录之后还能找到完整记录，说明是中间损坏（不是尾部残缺）——拒绝静默截断，抛异常。
+     */
+    private func readV2(path: String, content: Array<UInt8>, result: ArrayList<Snapshot>): Unit {
+        var pos = SNAPSHOT_MAGIC.size
+        let end = content.size
+        while (pos + 8 <= end) {
+            let len = bigEndianU32(content, pos)
+            let expectedCrc = bigEndianU32(content, pos + 4)
+            let start = pos + 8
+            if (len < 0 || start + len > end) {
+                if (hasCompleteRecordAfter(content, start)) {
+                    throw PersistenceCorruptionException(
+                        "快照文件 ${path} 在偏移 ${pos} 处记录长度越界，其后仍有完整记录：拒绝截断，请人工处理")
+                }
+                reportTornTail(path, content.size - pos)
+                return
+            }
+            if (Int64(crc32(content, start, start + len)) != expectedCrc) {
+                if (hasCompleteRecordAfter(content, start + len)) {
+                    throw PersistenceCorruptionException(
+                        "快照文件 ${path} 在偏移 ${pos} 处 CRC 校验失败，其后仍有完整记录：拒绝截断，请人工处理")
+                }
+                reportTornTail(path, content.size - pos)
+                return
+            }
+            appendSnapshot(content[start..start + len], result)
+            pos = start + len
+        }
+        if (pos < end) {
+            reportTornTail(path, content.size - pos)
+        }
+    }
+
+    /** v1（无魔数）：[4 字节长度][负载]，无 CRC；保留向后兼容 */
+    private func readV1(path: String, content: Array<UInt8>, result: ArrayList<Snapshot>): Unit {
+        let (records, consumed) = splitRecords(content)
+        if (consumed < Int64(content.size)) {
+            reportTornTail(path, content.size - consumed)
+        }
+        for (payload in records) {
+            appendSnapshot(payload, result)
+        }
+    }
+
+    /** 从 from 起能否再解析出一条完整记录（用于区分"尾部残缺"与"中间损坏"） */
+    private func hasCompleteRecordAfter(content: Array<UInt8>, from: Int64): Bool {
+        var q = from
+        while (q + 8 <= content.size) {
+            let len = bigEndianU32(content, q)
+            let start = q + 8
+            if (len <= 0 || start + len > content.size) {
+                q++
+                continue
+            }
+            if (Int64(crc32(content, start, start + len)) == bigEndianU32(content, q + 4)) {
+                return true
+            }
+            q++
+        }
+        false
+    }
+
+    private func bigEndianU32(data: Array<UInt8>, pos: Int64): Int64 {
+        (Int64(data[pos]) << 24) | (Int64(data[pos + 1]) << 16) | (Int64(data[pos + 2]) << 8) | Int64(data[pos + 3])
+    }
+
+    private func reportTornTail(path: String, bytes: Int64): Unit {
+        log_snapshot_store.warn("快照文件 ${path} 尾部残缺 ${bytes} 字节，已忽略残缺尾部（可能丢失最新快照）")
+    }
+
+    private func appendSnapshot(payload: Array<UInt8>, result: ArrayList<Snapshot>): Unit {
+        let r = RecordReader(payload)
+        let owner = r.getString()
+        let state = r.getString()
+        let seq = r.getInt64()
+        let ts = r.getInt64()
+        insertSnapshotBySeq(result, BasicSnapshot(owner, seq, state, ts))
     }
 }
 
