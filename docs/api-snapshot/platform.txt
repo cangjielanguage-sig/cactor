@@ -277,6 +277,7 @@ cactor_platform.exec :: public class SupervisedCall<T>
 cactor_platform.exec :: public class SupervisedCallFailedException <: Exception
 cactor_platform.exec :: public class SupervisedCallTimeoutException <: Exception
 cactor_platform.exec :: public enum IsolationLevel
+cactor_platform.kv :: DDataKvStore.public func counterValue(key: String): Int64
 cactor_platform.kv :: DDataKvStore.public func delete(key: String): Bool
 cactor_platform.kv :: DDataKvStore.public func get(key: String): Option<String>
 cactor_platform.kv :: DDataKvStore.public func getMajority(key: String, timeout!: Duration): Option<String>
@@ -296,6 +297,7 @@ cactor_platform.kv :: FileKvStore.public init(basePath: String)
 cactor_platform.kv :: FileKvStore.public init(basePath: String, lease: Lease)
 cactor_platform.kv :: FileKvStore.public init(store: DurableStateStore)
 cactor_platform.kv :: KvReadConsistencyException.public init(message: String)
+cactor_platform.kv :: KvStore.func counterValue(key: String): Int64
 cactor_platform.kv :: KvStore.func delete(key: String): Bool
 cactor_platform.kv :: KvStore.func get(key: String): Option<String>
 cactor_platform.kv :: KvStore.func getMajority(key: String, timeout!: Duration): Option<String>
@@ -375,10 +377,12 @@ cactor_platform.limit :: RateLimitPolicy.public let limit: Int64
 cactor_platform.limit :: RateLimitPolicy.public let maxKeys: Int64
 cactor_platform.limit :: RateLimitPolicy.public let windowMillis: Int64
 cactor_platform.limit :: RateLimitPolicy.public static func strict(): RateLimitPolicy
+cactor_platform.limit :: RateLimiter.public func isShared(): Bool
 cactor_platform.limit :: RateLimiter.public func policyValue(): RateLimitPolicy
+cactor_platform.limit :: RateLimiter.public func prune(store: KvStore, nowMillis: Int64): Int64
 cactor_platform.limit :: RateLimiter.public func trackedKeys(): Int64
 cactor_platform.limit :: RateLimiter.public func tryAcquire(key: String): RateLimitDecision
-cactor_platform.limit :: RateLimiter.public init(policy: RateLimitPolicy, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
+cactor_platform.limit :: RateLimiter.public init(policy: RateLimitPolicy, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()}, sharedStore!: Option<KvStore>= None, sharedPrefix!: String = "")
 cactor_platform.limit :: SharedQuota.public func pruneBefore(nowMillis: Int64): Int64
 cactor_platform.limit :: SharedQuota.public func scopeUsed(tenantId: String, scopeId: String): Int64
 cactor_platform.limit :: SharedQuota.public func tenantUsed(tenantId: String): Int64

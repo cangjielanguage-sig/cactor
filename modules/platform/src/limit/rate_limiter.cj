@@ -13,8 +13,10 @@
 package cactor_platform.limit
 
 import std.collection.*
+import std.convert.*
 import std.sync.*
 import std.time.*
+import cactor_platform.kv.{KvStore}
 
 /** 限流决策：allowed=false 时 retryAfterMillis 给出建议等待时间（入口转成 Retry-After） */
 public struct RateLimitDecision {
@@ -99,15 +101,27 @@ public class RateLimiter {
     private let lock = Mutex()
     private let windows = HashMap<String, RateWindow>()
     private var lastSweep: Int64 = 0
+    // 可选的共享 KV 后端（P2-9）：配置后计数落在共享存储，多实例/多节点共享同一份额度；
+    // 同时用"两桶加权滑动窗口"消除固定窗口在边界处的 2 倍突发
+    private let sharedStore: Option<KvStore>
+    private let sharedPrefix: String
 
     /**
      * @param clock 毫秒时钟；默认取系统墙钟。测试注入虚拟时钟即可验证窗口恢复
+     * @param sharedStore 可选共享 KV（如 `DDataKvStore`）：把计数放到共享存储，让多实例共享额度
+     * @param sharedPrefix 共享计数的键前缀（不同入口/环境隔离）
      */
     public init(policy: RateLimitPolicy,
-        clock!: () -> Int64 = { => DateTime.now().toUnixTimeStamp().toMilliseconds() }) {
+        clock!: () -> Int64 = { => DateTime.now().toUnixTimeStamp().toMilliseconds() },
+        sharedStore!: Option<KvStore> = None, sharedPrefix!: String = "ratelimit") {
         this.policy = policy
         this.clock = clock
         this.lastSweep = clock()
+        this.sharedStore = sharedStore
+        if (sharedPrefix.isEmpty() || sharedPrefix.contains("|")) {
+            throw IllegalArgumentException("限流共享前缀不能为空或包含 '|': ${sharedPrefix}")
+        }
+        this.sharedPrefix = sharedPrefix
     }
 
     /** 当前策略（诊断用；字段名 policy 与方法名不能重名，故叫 policyValue） */
@@ -115,8 +129,21 @@ public class RateLimiter {
         policy
     }
 
+    /** 是否使用共享后端（诊断） */
+    public func isShared(): Bool {
+        sharedStore.isSome()
+    }
+
     /** 记一次调用并判定是否放行；拒绝时给出建议等待毫秒数 */
     public func tryAcquire(key: String): RateLimitDecision {
+        match (sharedStore) {
+            case Some(store) => tryAcquireShared(store, key)
+            case None => tryAcquireLocal(key)
+        }
+    }
+
+    /** 进程内固定窗口（旧实现，保 1.x 行为） */
+    private func tryAcquireLocal(key: String): RateLimitDecision {
         let now = clock()
         synchronized(lock) {
             sweepIfNeeded(now)
@@ -139,6 +166,60 @@ public class RateLimiter {
             w.count++
             RateLimitDecision(true, 0)
         }
+    }
+
+    /**
+     * 共享后端 + 两桶加权滑动窗口（P2-9）。
+     *
+     * 为什么两桶：固定窗口在窗口边界允许"上一窗口末尾 + 下一窗口开头"合计 2×limit 次突发。
+     * 这里把当前窗口计数与上一窗口计数按"当前窗口已过去比例"加权：`previous * (1 - elapsed/窗口) + current`，
+     * 等价于对最近一个窗口做滑动估计，边界突发被平滑到约 1×limit。
+     *
+     * 一致性与原子性边界：先 `incr` 再判定、超限时 `incr(-1)` 补偿。DData 的 PNCounter 是多主最终一致，
+     * 并发极端场景下可能短暂略超上限、或不同实例看到略不同的和（不会永久漂移）；需要严格全局语义应接强一致 KV。
+     * 键必须包含共享前缀，避免与其它业务计数冲突；过期桶由调用方经 `prune(KvStore, nowMillis)` 回收。
+     */
+    private func tryAcquireShared(store: KvStore, key: String): RateLimitDecision {
+        let now = clock()
+        let window = policy.windowMillis
+        let bucket = now / window
+        let currentKey = "${sharedPrefix}/${key}#${bucket}"
+        let previousKey = "${sharedPrefix}/${key}#${bucket - 1}"
+        let used = store.incr(currentKey, 1)
+        let previous = store.counterValue(previousKey)
+        let elapsed = now % window
+        // 剩余权重 = 上一窗口还"影响"当前估计的比例（向下取整到整数计数，避免频繁小写入抖动）
+        let carried = previous - (previous * elapsed) / window
+        let estimate = carried + used
+        if (estimate > policy.limit) {
+            store.incr(currentKey, -1)
+            let retry = window - elapsed
+            return RateLimitDecision(false, if (retry < 0) { 0 } else { retry })
+        }
+        RateLimitDecision(true, 0)
+    }
+
+    /**
+     * 回收早于 `nowMillis` 所在窗口的共享计数桶（过期桶不再参与估计）。
+     * 仅在使用共享后端时有效；建议由定时任务周期调用，避免键无界增长。返回删除的键数。
+     */
+    public func prune(store: KvStore, nowMillis: Int64): Int64 {
+        let window = policy.windowMillis
+        let oldestBucket = nowMillis / window - 1
+        var removed: Int64 = 0
+        for (k in store.list("${sharedPrefix}/")) {
+            let hashIndex = k.lastIndexOf("#")
+            if (let Some(i) <- hashIndex) {
+                if (let Some(b) <- Int64.tryParse(k[(i + 1)..])) {
+                    if (b < oldestBucket) {
+                        if (store.delete(k)) {
+                            removed++
+                        }
+                    }
+                }
+            }
+        }
+        removed
     }
 
     /** 当前跟踪的调用方数量（测试与诊断） */

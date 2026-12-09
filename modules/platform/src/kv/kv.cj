@@ -41,6 +41,20 @@ public interface KvStore {
     func list(prefix: String): Array<String>
     /** 原子加：返回加完之后的值（跨节点为 PNCounter 合并值） */
     func incr(key: String, delta: Int64): Int64
+
+    /**
+     * 读计数器当前值（与 incr 同一键空间）。默认实现按 `get` 的数值解析（File/Memory 的 incr 写的就是数值）；
+     * DData 覆写为读 PNCounter（它的 `incr` 与 `get` 分属两个键空间）。
+     */
+    func counterValue(key: String): Int64 {
+        match (get(key)) {
+            case Some(v) => match (Int64.tryParse(v)) {
+                case Some(n) => n
+                case None => 0
+            }
+            case None => 0
+        }
+    }
 }
 
 /**
@@ -123,6 +137,11 @@ public class DDataKvStore <: KvStore {
         // incrementCounter 内部走同步 update（等待 Replicator Actor 应用本次增量），因此随后的
         // counterValue 一定包含这次写入；不会出现"加完立刻读还是旧值"。
         replicator.incrementCounter(counterKey(key), delta)
+        replicator.counterValue(counterKey(key))
+    }
+
+    /** 读 PNCounter 当前值（与 incr 同一键空间） */
+    public func counterValue(key: String): Int64 {
         replicator.counterValue(counterKey(key))
     }
 }

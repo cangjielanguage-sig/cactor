@@ -9,6 +9,7 @@ package cactor_tests.unit.platform.limit
 import std.collection.*
 import std.unittest.*
 import std.unittest.testmacro.*
+import cactor_platform.kv.{MemoryKvStore}
 import cactor_platform.limit.*
 
 /** 可手动推进的毫秒时钟（测试注入，避免 sleep） */
@@ -95,5 +96,61 @@ public class RateLimiterTest {
             zeroKeys = true
         }
         @Expect(zeroKeys, true)
+    }
+
+    /** P2-9：共享后端——两个 limiter 实例共用同一 KV（模拟多实例），额度共享、超限一致 */
+    @TestCase
+    public func sharedBackendEnforcesAcrossInstances(): Unit {
+        let clock = ManualClock(10_000)
+        let kv = MemoryKvStore()
+        let a = RateLimiter(RateLimitPolicy(3, 1_000), clock: { => clock.read() }, sharedStore: Some(kv))
+        let b = RateLimiter(RateLimitPolicy(3, 1_000), clock: { => clock.read() }, sharedStore: Some(kv))
+        @Expect(a.isShared(), true)
+        // 同一窗口内两次经 a、一次经 b：合计 3 次放行
+        @Expect(a.tryAcquire("k").allowed, true)
+        @Expect(a.tryAcquire("k").allowed, true)
+        @Expect(b.tryAcquire("k").allowed, true)
+        // 第 4 次（任一实例）被拒：额度是全局共享的
+        @Expect(b.tryAcquire("k").allowed, false)
+        @Expect(a.tryAcquire("k").allowed, false)
+    }
+
+    /** P2-9：两桶加权滑动窗口——窗口边界不再允许 2×limit 突发 */
+    @TestCase
+    public func slidingWindowSmoothsBoundaryBurst(): Unit {
+        let clock = ManualClock(0)
+        let kv = MemoryKvStore()
+        let limiter = RateLimiter(RateLimitPolicy(4, 1_000), clock: { => clock.read() }, sharedStore: Some(kv))
+        // 第一个窗口用满 4 次
+        for (_ in 0..4) {
+            @Expect(limiter.tryAcquire("k").allowed, true)
+        }
+        @Expect(limiter.tryAcquire("k").allowed, false)
+        // 跨到下一窗口极早期：上一窗口 4 次几乎全额计入估计，这里应几乎全部拒绝（固定窗口旧实现会再放 4 次）
+        clock.advance(1_000)
+        var allowedAtBoundary = 0
+        for (_ in 0..4) {
+            if (limiter.tryAcquire("k").allowed) {
+                allowedAtBoundary++
+            }
+        }
+        @Expect(allowedAtBoundary <= 1, true)
+        // 过了整个窗口后恢复
+        clock.advance(1_000)
+        @Expect(limiter.tryAcquire("k").allowed, true)
+    }
+
+    /** P2-9：prune 回收过期桶，键数不随窗口无限增长 */
+    @TestCase
+    public func pruneRemovesExpiredSharedBuckets(): Unit {
+        let clock = ManualClock(0)
+        let kv = MemoryKvStore()
+        let limiter = RateLimiter(RateLimitPolicy(10, 1_000), clock: { => clock.read() }, sharedStore: Some(kv))
+        limiter.tryAcquire("k1")
+        limiter.tryAcquire("k2")
+        @Expect(kv.list("ratelimit/").size >= 2, true)
+        clock.advance(5_000)
+        let removed = limiter.prune(kv, clock.read())
+        @Expect(removed >= 2, true)
     }
 }
