@@ -19,6 +19,8 @@
  */
 package cactor_platform.limit
 
+import std.convert.*
+import std.time.*
 import cactor_platform.kv.{KvStore}
 
 /** 单层配额：windowMillis 内最多 limit 次 */
@@ -77,8 +79,8 @@ public class SharedQuota {
      * @param keyPrefix 计数键前缀（不同业务/环境隔离）
      * @param clock 毫秒时钟；测试注入虚拟时钟即可验证窗口恢复（不 sleep）
      */
-    public init(store: KvStore, tenantPolicy: QuotaPolicy, scopePolicy: QuotaPolicy,
-        keyPrefix!: String = "quota", clock!: () -> Int64) {
+    public init(store: KvStore, tenantPolicy!: QuotaPolicy, scopePolicy!: QuotaPolicy,
+        keyPrefix!: String = "quota", clock!: () -> Int64 = { => DateTime.now().toUnixTimeStamp().toMilliseconds() }) {
         if (keyPrefix.isEmpty() || keyPrefix.contains("|")) {
             throw IllegalArgumentException("配额键前缀不能为空或包含 '|': ${keyPrefix}")
         }
@@ -122,7 +124,11 @@ public class SharedQuota {
         tight
     }
 
-    /** 当前窗口内租户层已用次数 */
+    /**
+     * 当前窗口内租户层已用次数（诊断用）。
+     * 注意：DData 的 `incr` 落在独立的 PNCounter 键、`get` 读的是 LWWMap，二者键空间不同，
+     * 故 DData 下这里返回 0；请以 `tryAcquire` 返回的 `used` 为准。File/Memory 实现有效。
+     */
     public func tenantUsed(tenantId: String): Int64 {
         match (store.get(bucketKey("tenant", tenantId, tenantPolicy.windowMillis, clock()))) {
             case Some(v) => parseCount(v)
@@ -130,7 +136,7 @@ public class SharedQuota {
         }
     }
 
-    /** 当前窗口内某会话/代理层已用次数 */
+    /** 当前窗口内某会话/代理层已用次数（诊断；DData 下返回 0，原因同 `tenantUsed`） */
     public func scopeUsed(tenantId: String, scopeId: String): Int64 {
         match (store.get(bucketKey("scope", "${tenantId}/${scopeId}", scopePolicy.windowMillis, clock()))) {
             case Some(v) => parseCount(v)

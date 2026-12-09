@@ -13,6 +13,10 @@ cactor_platform.auth :: InMemoryTokenRevocation.public func isRevoked(tokenId: S
 cactor_platform.auth :: InMemoryTokenRevocation.public func revoke(tokenId: String): Unit
 cactor_platform.auth :: InMemoryTokenRevocation.public func size(): Int64
 cactor_platform.auth :: InMemoryTokenRevocation.public init()
+cactor_platform.auth :: KvTokenRevocation.public func isRevoked(tokenId: String): Bool
+cactor_platform.auth :: KvTokenRevocation.public func revoke(tokenId: String): Unit
+cactor_platform.auth :: KvTokenRevocation.public func size(): Int64
+cactor_platform.auth :: KvTokenRevocation.public init(store: KvStore, keyPrefix!: String = "")
 cactor_platform.auth :: ScopedToken.public func allows(op: AccessOp): Bool
 cactor_platform.auth :: ScopedToken.public func covers(targetPath: String): Bool
 cactor_platform.auth :: ScopedToken.public func expired(nowMillis: Int64, toleranceMillis!: Int64 = 0): Bool
@@ -37,6 +41,7 @@ cactor_platform.auth :: TokenRevocation.func isRevoked(tokenId: String): Bool
 cactor_platform.auth :: TokenRevocation.func revoke(tokenId: String): Unit
 cactor_platform.auth :: public class AuthGate
 cactor_platform.auth :: public class InMemoryTokenRevocation <: TokenRevocation
+cactor_platform.auth :: public class KvTokenRevocation <: TokenRevocation
 cactor_platform.auth :: public class ScopedToken
 cactor_platform.auth :: public class ScopedTokenAuthorizer <: TokenAuthorizer
 cactor_platform.auth :: public enum AccessOp
@@ -352,6 +357,14 @@ cactor_platform.lifecycle :: public class ClusterSleepRegistry
 cactor_platform.lifecycle :: public class SleepRegistry
 cactor_platform.lifecycle :: public class SleepableHandle
 cactor_platform.lifecycle :: public enum SleepPolicy
+cactor_platform.limit :: QuotaDecision.public init(allowed: Bool, used: Int64, limit: Int64, retryAfterMillis: Int64)
+cactor_platform.limit :: QuotaDecision.public let allowed: Bool
+cactor_platform.limit :: QuotaDecision.public let limit: Int64
+cactor_platform.limit :: QuotaDecision.public let retryAfterMillis: Int64
+cactor_platform.limit :: QuotaDecision.public let used: Int64
+cactor_platform.limit :: QuotaPolicy.public init(limit: Int64, windowMillis: Int64)
+cactor_platform.limit :: QuotaPolicy.public let limit: Int64
+cactor_platform.limit :: QuotaPolicy.public let windowMillis: Int64
 cactor_platform.limit :: RateLimitDecision.public init(allowed: Bool, retryAfterMillis: Int64)
 cactor_platform.limit :: RateLimitDecision.public let allowed: Bool
 cactor_platform.limit :: RateLimitDecision.public let retryAfterMillis: Int64
@@ -366,8 +379,16 @@ cactor_platform.limit :: RateLimiter.public func policyValue(): RateLimitPolicy
 cactor_platform.limit :: RateLimiter.public func trackedKeys(): Int64
 cactor_platform.limit :: RateLimiter.public func tryAcquire(key: String): RateLimitDecision
 cactor_platform.limit :: RateLimiter.public init(policy: RateLimitPolicy, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
+cactor_platform.limit :: SharedQuota.public func pruneBefore(nowMillis: Int64): Int64
+cactor_platform.limit :: SharedQuota.public func scopeUsed(tenantId: String, scopeId: String): Int64
+cactor_platform.limit :: SharedQuota.public func tenantUsed(tenantId: String): Int64
+cactor_platform.limit :: SharedQuota.public func tryAcquire(tenantId: String, scopeId: String, amount!: Int64 = 1): QuotaDecision
+cactor_platform.limit :: SharedQuota.public init(store: KvStore, tenantPolicy!: QuotaPolicy, scopePolicy!: QuotaPolicy, keyPrefix!: String = "", clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
 cactor_platform.limit :: public class RateLimitExceededException <: Exception
 cactor_platform.limit :: public class RateLimiter
+cactor_platform.limit :: public class SharedQuota
+cactor_platform.limit :: public struct QuotaDecision
+cactor_platform.limit :: public struct QuotaPolicy
 cactor_platform.limit :: public struct RateLimitDecision
 cactor_platform.limit :: public struct RateLimitPolicy
 cactor_platform.matchmaker :: LobbyInfo.public func isFull(): Bool
