@@ -7,6 +7,7 @@
 protected package cactor_runtime.guardian
 
 import std.collection.*
+import std.sync.*
 import cactor_core.actor.{Actor, ActorRef, Props, ActorPath, SimpleActorFactory}
 import cactor_core.message.{Message, MessageResult}
 import cactor_core.context.{ActorContext}
@@ -197,26 +198,34 @@ public class SimpleSystemActorRef <: ActorRef {
     private let actorName: String
     private let actor: Actor
     private let actorPath: ActorPath
-    
+    // P2-11：此前直接调 actor.receive 且无任何串行化，多线程并发 tell 会让同一个系统 Actor 的处理
+    // 在多个线程上重入（非线程安全状态被并发读写）。这里用可重入锁串行化投递，至少恢复"同一 Actor
+    // 一次只处理一条消息"的语义；完整的邮箱/监督/生命周期仍待接 ActorCell（更大重构，顺延）。
+    private let deliveryLock = Mutex()
+
     public init(name: String, actor: Actor, path: ActorPath) {
         this.actorName = name
         this.actor = actor
         this.actorPath = path
     }
-    
+
     public prop path: ActorPath {
         get() { actorPath }
     }
-    
+
     public func tell(message: Message): Unit {
-        // 简化实现：直接调用Actor的receive方法
-        let context = SimpleSystemActorContext(this)
-        actor.receive(message, context)
+        // 串行化投递：Cangjie 的 Mutex 可重入，self.tell 内联投递不会自锁
+        synchronized(deliveryLock) {
+            let context = SimpleSystemActorContext(this)
+            actor.receive(message, context)
+        }
     }
-    
+
     public func tell(message: Message, sender: Option<String>): Unit {
-        let context = SimpleSystemActorContext(this, sender)
-        actor.receive(message, context)
+        synchronized(deliveryLock) {
+            let context = SimpleSystemActorContext(this, sender)
+            actor.receive(message, context)
+        }
     }
     
     public func equals(other: ActorRef): Bool {
