@@ -9,10 +9,12 @@
  * 保证范围（必须读）：
  *   - MemoryFencingTokenStore / FileFencingTokenStore 的"检查 token + 执行写入"在同一把进程内锁里完成：
  *     经由同一个 FencingTokenStore 实例的写者（同一进程内的新旧实例、或部署成单独存储服务时的所有客户端）严格互斥。
- *   - FileFencingTokenStore 把最大 token 持久化（原子替换 + fsync），进程重启后不回退；但多个进程直接共享同一目录时，
- *     文件系统不提供"比较 token 后写数据"的跨进程原子操作，检查与写入之间仍有窗口。此时仍能拒绝"新持有者写过之后
- *     才开始的旧写入"，但不能拒绝与新持有者写入交错的那一次；严格的跨宿主保证需要存储本身支持条件写
- *     （数据库事务、对象存储的条件 PUT 等），实现 FencingTokenStore 接到那里即可。
+ *   - FileFencingTokenStore 把最大 token 持久化（原子替换 + fsync），进程重启后不回退。
+ *   - 跨进程（P2-8）：`crossProcessLock`（默认开启）时，"读最大 token → 比较 → 写 token 文件 → 执行写入"整段
+ *     持同目录文件锁（link(2) 原子创建 + 到期认领，复用 durable_state 的实现），多个进程直接共享同一目录时也串行。
+ *     锁的 ttl 是 5 s、临界区只是一次小文件读写 + 用户写入，正常远短于 ttl；进程若在临界区内停顿超过 ttl，
+ *     接管者会进入——这种极端情况仍需存储侧条件写（数据库事务、对象存储条件 PUT）才能完全排除。
+ *     关闭该开关时退回旧行为：只保证进程内互斥，跨进程仍有交错窗口。
  *   - 读操作不受 fencing 约束。
  */
 package cactor_persistence
@@ -107,20 +109,35 @@ public class FileFencingTokenStore <: FencingTokenStore {
     private let dir: String
     private let lock: Mutex
     private let sync: Bool
+    // 跨进程条件写（P2-8）：开启时"读最大 token → 比较 → 写 token → 执行写入"持同目录文件锁
+    private let crossProcessLock: Bool
 
     public init(directory: String) {
         this(directory, sync: true)
     }
 
     public init(directory: String, sync!: Bool) {
+        this(directory, sync: sync, crossProcessLock: true)
+    }
+
+    /**
+     * @param crossProcessLock 是否让检查+写入跨进程串行（默认开启）。共享目录多进程写必须开启；
+     *   单进程独占目录可关闭以减少一次文件锁开销（退回旧行为）。
+     */
+    public init(directory: String, sync!: Bool, crossProcessLock!: Bool) {
         this.dir = directory
         this.lock = fenceDirLock(directory)
         this.sync = sync
+        this.crossProcessLock = crossProcessLock
         ensureDirectory(directory)
     }
 
     private func pathOf(resource: String): String {
         "${dir}/${safeFileName(resource)}.fence"
+    }
+
+    private func resourceLockPath(resource: String): String {
+        "${dir}/${safeFileName(resource)}.fence.lock"
     }
 
     private func readHighest(resource: String): Int64 {
@@ -140,21 +157,47 @@ public class FileFencingTokenStore <: FencingTokenStore {
 
     public func fenced(resource: String, token: Int64, write: () -> Unit): Unit {
         synchronized(lock) {
-            let seen = readHighest(resource)
-            if (token < seen) {
-                throw StaleFencingTokenException(resource, token, seen)
+            if (!crossProcessLock) {
+                fencedChecked(resource, token, write)
+                return
             }
-            if (token > seen) {
-                // 先落盘新的最大值再写数据：崩溃在两者之间只会多拒绝旧写者，不会放行
-                writeFileAtomically(pathOf(resource), RecordWriter().putString(resource).putInt64(token).toRecord(), sync)
+            // 跨进程：检查 token + 写 token 文件 + 写入整段持文件锁，挡住另一个进程同资源的写者
+            let p = resourceLockPath(resource)
+            let owner = acquireDurableLock(p)
+            try {
+                fencedChecked(resource, token, write)
+            } finally {
+                releaseDurableLock(p, owner)
             }
-            write()
         }
+    }
+
+    /** 已持有进程内锁（及可选的跨进程锁）：读最大值、比较、落盘新 token、执行写入 */
+    private func fencedChecked(resource: String, token: Int64, write: () -> Unit): Unit {
+        let seen = readHighest(resource)
+        if (token < seen) {
+            throw StaleFencingTokenException(resource, token, seen)
+        }
+        if (token > seen) {
+            // 先落盘新的最大值再写数据：崩溃在两者之间只会多拒绝旧写者，不会放行
+            writeFileAtomically(pathOf(resource), RecordWriter().putString(resource).putInt64(token).toRecord(), sync)
+        }
+        write()
     }
 
     public func highestToken(resource: String): Int64 {
         synchronized(lock) {
-            readHighest(resource)
+            if (!crossProcessLock) {
+                return readHighest(resource)
+            }
+            // 读也持锁：避免读到另一个进程正在原子替换的中间态（readHighest 本身已按完整记录解析，持锁只为与写者对齐）
+            let p = resourceLockPath(resource)
+            let owner = acquireDurableLock(p)
+            try {
+                readHighest(resource)
+            } finally {
+                releaseDurableLock(p, owner)
+            }
         }
     }
 }
