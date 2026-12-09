@@ -448,9 +448,12 @@ cactor_platform.matchmaker :: public class MatchTicket
 cactor_platform.matchmaker :: public class Matchmaker
 cactor_platform.matchmaker :: public enum MatchResult
 cactor_platform.matchmaker :: public struct LobbyOutcome
+cactor_platform.mcp :: McpCallContext.public func cancel(): Unit
 cactor_platform.mcp :: McpCallContext.public func expired(): Bool
+cactor_platform.mcp :: McpCallContext.public func isCancellationRequested(): Bool
 cactor_platform.mcp :: McpCallContext.public func remaining(): Duration
 cactor_platform.mcp :: McpCallContext.public init(toolName: String, timeout: Duration)
+cactor_platform.mcp :: McpCallContext.public init(toolName: String, timeout: Duration, cancellation: Option<AskCancellationToken>)
 cactor_platform.mcp :: McpCallContext.public prop toolName: String
 cactor_platform.mcp :: McpHttpResponse.public init(status: UInt16, body: String, retryAfterMillis!: Int64 = 0)
 cactor_platform.mcp :: McpHttpResponse.public let body: String

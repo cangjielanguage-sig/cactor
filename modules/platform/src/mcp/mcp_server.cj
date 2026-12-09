@@ -444,6 +444,8 @@ public class McpServer {
         let text = try {
             promise.get(defaultTimeout)
         } catch (e: TypedAskTimeoutException) {
+            // P1-27：超时不只是失败 Promise——置位取消令牌，让工具在可中断点尽快退出，避免产生无效负载
+            ctx.cancel()
             // 超时是执行层错误，不是工具业务失败
             return McpHttpResponse(200u16,
                 rpcError(id, MCP_INTERNAL_ERROR, "工具 ${name} 超时（${defaultTimeout.toMilliseconds()}ms）"))

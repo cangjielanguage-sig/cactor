@@ -15,7 +15,7 @@
 package cactor_platform.mcp
 
 import std.time.*
-import cactor_core.typed.{TypedPromise}
+import cactor_core.typed.{TypedPromise, AskCancellationToken}
 
 /** MCP 协议版本（与主流客户端握手的稳定版本） */
 public let MCP_PROTOCOL_VERSION: String = "2024-11-05"
@@ -41,16 +41,27 @@ public struct ToolDescriptor {
 }
 
 /**
- * 一次工具调用的上下文：工具实现可据此判断剩余预算。
- * 超时由 server 侧统一兜底（provider 即使不检查也不会拖住连接）。
+ * 一次工具调用的上下文：工具实现可据此判断剩余预算，并在长循环/可中断点检查取消。
+ * 超时由 server 侧统一兜底（provider 即使不检查也不会拖住连接）；超时发生时 server 会
+ * `cancel()` 本上下文的取消令牌（P1-27），工具应据此尽快退出，避免产生无效负载。
  */
 public class McpCallContext {
     private let toolNameValue: String
     private let deadlineValue: MonoTime
+    private let cancellationToken: AskCancellationToken
 
     public init(toolName: String, timeout: Duration) {
+        this(toolName, timeout, Some(AskCancellationToken()))
+    }
+
+    /** server 内部用：把外部取消令牌（如请求取消）接入本次调用 */
+    public init(toolName: String, timeout: Duration, cancellation: Option<AskCancellationToken>) {
         this.toolNameValue = toolName
         this.deadlineValue = MonoTime.now() + timeout
+        this.cancellationToken = match (cancellation) {
+            case Some(t) => t
+            case None => AskCancellationToken()
+        }
     }
 
     public prop toolName: String {
@@ -64,6 +75,16 @@ public class McpCallContext {
 
     public func expired(): Bool {
         remaining() <= Duration.Zero
+    }
+
+    /** 是否已被取消（超时或请求方主动取消） */
+    public func isCancellationRequested(): Bool {
+        cancellationToken.isCancellationRequested()
+    }
+
+    /** 取消本次调用（server 超时时调用；重复取消无副作用）。工具可在可中断点检查 isCancellationRequested */
+    public func cancel(): Unit {
+        cancellationToken.cancel()
     }
 }
 
