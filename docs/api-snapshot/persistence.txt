@@ -225,6 +225,7 @@ cactor_persistence :: FileFencingTokenStore.public func fenced(resource: String,
 cactor_persistence :: FileFencingTokenStore.public func highestToken(resource: String): Int64
 cactor_persistence :: FileFencingTokenStore.public init(directory: String)
 cactor_persistence :: FileFencingTokenStore.public init(directory: String, sync!: Bool)
+cactor_persistence :: FileFencingTokenStore.public init(directory: String, sync!: Bool, crossProcessLock!: Bool)
 cactor_persistence :: FileLease.public func latestIssuedToken(): Int64
 cactor_persistence :: FileLease.public init(directory: String, settings: LeaseSettings)
 cactor_persistence :: FileLease.public init(directory: String, settings: LeaseSettings, wallClock!: ()->Int64, monoClock!: ()->Int64, sync!: Bool)
