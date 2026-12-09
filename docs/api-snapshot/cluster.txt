@@ -520,10 +520,11 @@ cactor_cluster.membership :: ShardingSettings.public func withLease(leases: Shar
 cactor_cluster.membership :: ShardingSettings.public func withLeaseRetry(min: Duration, max: Duration): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public func withPassivation(idle: Duration): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public func withRebalance(policy: RebalancePolicy): ShardingSettings
+cactor_cluster.membership :: ShardingSettings.public func withRequireLease(enabled: Bool): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public func withRole(role: String): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public func withStateStore(s: DurableStateStore): ShardingSettings
 cactor_cluster.membership :: ShardingSettings.public func withoutLease(): ShardingSettings
-cactor_cluster.membership :: ShardingSettings.public init(bufferSize: Int64, passivateAfter: Option<Duration>, rememberEntities: Option<Replicator>, rebalance!: RebalancePolicy = RebalancePolicy(), acquireWarnAfter!: Duration = Duration.second * 10, lease!: Option<ShardLeases>= None<ShardLeases>, leaseRetryMin!: Duration = Duration.millisecond * 200, leaseRetryMax!: Duration = Duration.second * 5, allocation!: ShardAllocationStrategy = RendezvousAllocation(), role!: Option<String>= None<String>, store!: Option<DurableStateStore>= None<DurableStateStore>)
+cactor_cluster.membership :: ShardingSettings.public init(bufferSize: Int64, passivateAfter: Option<Duration>, rememberEntities: Option<Replicator>, rebalance!: RebalancePolicy = RebalancePolicy(), acquireWarnAfter!: Duration = Duration.second * 10, lease!: Option<ShardLeases>= None<ShardLeases>, leaseRetryMin!: Duration = Duration.millisecond * 200, leaseRetryMax!: Duration = Duration.second * 5, allocation!: ShardAllocationStrategy = RendezvousAllocation(), role!: Option<String>= None<String>, store!: Option<DurableStateStore>= None<DurableStateStore>, requireLease!: Bool = false)
 cactor_cluster.membership :: ShardingSettings.public let acquireWarnAfter: Duration
 cactor_cluster.membership :: ShardingSettings.public let allocation: ShardAllocationStrategy
 cactor_cluster.membership :: ShardingSettings.public let bufferSize: Int64
@@ -533,6 +534,7 @@ cactor_cluster.membership :: ShardingSettings.public let leaseRetryMin: Duration
 cactor_cluster.membership :: ShardingSettings.public let passivateAfter: Option<Duration>
 cactor_cluster.membership :: ShardingSettings.public let rebalance: RebalancePolicy
 cactor_cluster.membership :: ShardingSettings.public let rememberEntities: Option<Replicator>
+cactor_cluster.membership :: ShardingSettings.public let requireLease: Bool
 cactor_cluster.membership :: ShardingSettings.public let role: Option<String>
 cactor_cluster.membership :: ShardingSettings.public let store: Option<DurableStateStore>
 cactor_cluster.membership :: ShardingSettings.public static func defaults(): ShardingSettings

@@ -406,6 +406,24 @@ public class ShardingLeaseTest {
         plain.stop()
         closeAll(nodes)
     }
+
+    /**
+     * P1-7：严格租约模式。开启 requireLease 而未配置租约时构造即失败（避免非对称分区下双激活）；
+     * 配置租约后可通过，且 requireLease 在链式 withXxx 中保留。
+     */
+    @TestCase
+    public func requireLeaseFailsFastWithoutLease(): Unit {
+        @ExpectThrows[IllegalArgumentException](ShardingSettings.defaults().withRequireLease(true))
+
+        let store = InMemoryLeaseStore()
+        let leases = slLeases(store, "A", Duration.second * 10, Duration.second)
+        let strict = ShardingSettings.defaults().withLease(leases).withRequireLease(true)
+        @Expect(strict.requireLease, true)
+        // 链式变换后仍保留严格模式
+        @Expect(strict.withBufferSize(64).withRole("shard-host").requireLease, true)
+        // 默认关闭
+        @Expect(ShardingSettings.defaults().requireLease, false)
+    }
 }
 
 func entityInShard(sh: Int64): String {

@@ -318,6 +318,12 @@ public class ShardingSettings {
     public let lease: Option<ShardLeases>
     public let leaseRetryMin: Duration
     public let leaseRetryMax: Duration
+    /**
+     * 严格租约模式（P1-7，默认 false）：为 true 时**必须**配置分片租约，否则构造即抛错。
+     * 生产部署应显式开启，避免非对称分区下许可式移交瞬间完成而旧宿主仍在托管导致双激活。
+     * 默认关闭以保持 1.x 行为（不强制改现有部署）。
+     */
+    public let requireLease: Bool
     /** 分片分配策略（默认 rendezvous；见 ShardAllocationStrategy） */
     public let allocation: ShardAllocationStrategy
     /**
@@ -339,12 +345,17 @@ public class ShardingSettings {
         leaseRetryMax!: Duration = Duration.second * 5,
         allocation!: ShardAllocationStrategy = RendezvousAllocation(),
         role!: Option<String> = None<String>,
-        store!: Option<DurableStateStore> = None<DurableStateStore>) {
+        store!: Option<DurableStateStore> = None<DurableStateStore>,
+        requireLease!: Bool = false) {
         if (bufferSize <= 0) {
             throw IllegalArgumentException("缓冲区大小必须为正数: ${bufferSize}")
         }
         if (passivateAfter.isSome() && rememberEntities.isSome()) {
             throw IllegalArgumentException("remember-entities 与自动钝化不能同时开启")
+        }
+        if (requireLease && lease.isNone()) {
+            throw IllegalArgumentException("requireLease 已开启但未配置分片租约：请用 withLease(...) 提供租约，" +
+                "否则非对称分区下许可式移交可能瞬间完成而旧宿主仍在托管，造成同一分片双激活")
         }
         this.bufferSize = bufferSize
         this.passivateAfter = passivateAfter
@@ -363,6 +374,7 @@ public class ShardingSettings {
         this.allocation = allocation
         this.role = role
         this.store = store
+        this.requireLease = requireLease
     }
 
     public static func defaults(): ShardingSettings {
@@ -384,7 +396,17 @@ public class ShardingSettings {
         store: Option<DurableStateStore>): ShardingSettings {
         ShardingSettings(bufferSize, passivateAfter, rememberEntities, rebalance: rebalance,
             acquireWarnAfter: acquireWarnAfter, lease: lease, leaseRetryMin: leaseRetryMin, leaseRetryMax: leaseRetryMax,
-            allocation: allocation, role: role, store: store)
+            allocation: allocation, role: role, store: store, requireLease: this.requireLease)
+    }
+
+    /**
+     * 开启/关闭严格租约模式（P1-7）。开启时若未配置租约，构造会立即抛 IllegalArgumentException。
+     * 生产部署建议 `ShardingSettings...withLease(...).withRequireLease(true)`。
+     */
+    public func withRequireLease(enabled: Bool): ShardingSettings {
+        ShardingSettings(bufferSize, passivateAfter, rememberEntities, rebalance: rebalance,
+            acquireWarnAfter: acquireWarnAfter, lease: lease, leaseRetryMin: leaseRetryMin, leaseRetryMax: leaseRetryMax,
+            allocation: allocation, role: role, store: store, requireLease: enabled)
     }
 
     /** 换再平衡策略（链式：ShardingSettings.passivating(1.minutes).withRebalance(...)） */
