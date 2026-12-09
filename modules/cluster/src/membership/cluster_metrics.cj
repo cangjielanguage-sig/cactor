@@ -41,6 +41,11 @@ public class ClusterMetrics {
         registry.gauge("cactor_remote_reliable_unacked")
         // P2-17：downing 策略与移交等待此前只在 JSON 端点里，Prometheus 侧不可见
         registry.gauge("cactor_cluster_downing_strategy")
+        // P2-17 扩展：成员按状态分布
+        registry.gauge("cactor_cluster_members_joining")
+        registry.gauge("cactor_cluster_members_leaving")
+        registry.gauge("cactor_cluster_members_exiting")
+        registry.gauge("cactor_cluster_members_down")
     }
 
     /** 挂接分片：之后输出分片托管 / 获取中 / 实体数指标 */
@@ -116,6 +121,21 @@ public class ClusterMetrics {
         writeGauge(sb, "cactor_remote_reliable_unacked", "Reliable messages awaiting acknowledgement", unacked)
         writeGauge(sb, "cactor_cluster_downing_strategy", "Downing strategy code (0 NoDowning, 1 AutoDown, 2 KeepMajority, 3 KeepOldest, 4 StaticQuorum, 5 Custom)", downing)
 
+        // P2-17 扩展：成员按状态分布（此前只有 Up/不可达两个聚合数，看不到 Joining/Leaving/Exiting/Down）
+        let byState = memberCountsByState(snap.members)
+        set("cactor_cluster_members_joining", byState[0])
+        set("cactor_cluster_members_leaving", byState[2])
+        set("cactor_cluster_members_exiting", byState[3])
+        set("cactor_cluster_members_down", byState[4])
+        sb.append("# HELP cactor_cluster_members_by_state Cluster members grouped by MemberStatus\n")
+        sb.append("# TYPE cactor_cluster_members_by_state gauge\n")
+        sb.append("cactor_cluster_members_by_state{state=\"joining\"} ${byState[0]}\n")
+        sb.append("cactor_cluster_members_by_state{state=\"up\"} ${byState[1]}\n")
+        sb.append("cactor_cluster_members_by_state{state=\"leaving\"} ${byState[2]}\n")
+        sb.append("cactor_cluster_members_by_state{state=\"exiting\"} ${byState[3]}\n")
+        sb.append("cactor_cluster_members_by_state{state=\"down\"} ${byState[4]}\n")
+        sb.append("cactor_cluster_members_by_state{state=\"removed\"} ${byState[5]}\n")
+
         match (sharding) {
             case Some(s) =>
                 let (hosted, acquiring, completed) = s.shardStats()
@@ -167,8 +187,26 @@ public class ClusterMetrics {
     }
 }
 
-/** 把 downing 策略映射为稳定的数值编号，供 Prometheus gauge 使用（避免高基数 label） */
-func downingCode(d: DowningStrategy): Int64 {
+/**
+ * 按 MemberStatus 计数，索引固定为 Joining=0 / Up=1 / Leaving=2 / Exiting=3 / Down=4 / Removed=5。
+ * 与 MemberStatus 的声明顺序一致；新增状态时需同步扩展（编译期 match 穷尽会提醒）。
+ */
+func memberCountsByState(members: Array<Member>): Array<Int64> {
+    let counts = Array<Int64>(6, repeat: 0)
+    for (m in members) {
+        match (m.status) {
+            case Joining => counts[0]++
+            case Up => counts[1]++
+            case Leaving => counts[2]++
+            case Exiting => counts[3]++
+            case Down => counts[4]++
+            case Removed => counts[5]++
+        }
+    }
+    counts
+}
+
+/** 把 downing 策略映射为稳定的数值编号，供 Prometheus gauge 使用（避免高基数 label） */func downingCode(d: DowningStrategy): Int64 {
     match (d) {
         case DowningStrategy.NoDowning => 0
         case DowningStrategy.AutoDownAfter(_) => 1

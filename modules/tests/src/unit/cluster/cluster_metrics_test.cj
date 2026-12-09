@@ -96,6 +96,13 @@ public class ClusterMetricsTest {
                 Int64(gaugeOf(metrics, "cactor_cluster_converged")) == 1
             }), true)
 
+            // P2-17 扩展：成员按状态分布（两节点都 Up；其它状态 0）
+            let byState = metrics.renderPrometheus()
+            @Expect(byState.contains("cactor_cluster_members_by_state{state=\"up\"} 2"), true)
+            @Expect(byState.contains("cactor_cluster_members_by_state{state=\"down\"} 0"), true)
+            @Expect(Int64(gaugeOf(metrics, "cactor_cluster_members_joining")), 0)
+            @Expect(Int64(gaugeOf(metrics, "cactor_cluster_members_down")), 0)
+
             // 隔离对端：quarantine 指标立即反映
             nodes[0].remote.quarantine(nodes[1].addr(), "metrics-test")
             let after = metrics.renderPrometheus()
