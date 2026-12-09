@@ -220,7 +220,7 @@ cactor_persistence :: FileEventStore.public func persistenceIds(): Array<String>
 cactor_persistence :: FileEventStore.public func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope>
 cactor_persistence :: FileEventStore.public func saveEvent(event: Event): Unit
 cactor_persistence :: FileEventStore.public init(basePath: String)
-cactor_persistence :: FileEventStore.public init(basePath: String, fsync!: Bool, maxOpenFiles!: Int64 = 256)
+cactor_persistence :: FileEventStore.public init(basePath: String, fsync!: Bool, maxOpenFiles!: Int64 = 256, crossProcessLock!: Bool = false)
 cactor_persistence :: FileFencingTokenStore.public func fenced(resource: String, token: Int64, write: ()->Unit): Unit
 cactor_persistence :: FileFencingTokenStore.public func highestToken(resource: String): Int64
 cactor_persistence :: FileFencingTokenStore.public init(directory: String)

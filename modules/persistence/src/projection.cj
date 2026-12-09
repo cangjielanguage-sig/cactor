@@ -48,16 +48,25 @@ public class Projection {
      */
     public func runOnce(tag: String): Int64 {
         synchronized(lock) {
-            let offsets = loadOffsets()
+            // 每个 persistenceId 的已处理序号按"每标识一个键"记录（见 offsetOf 注释），
+            // 本方法内用局部缓存避免同一标识重复读存储
+            let cache = HashMap<String, Int64>()
             var applied: Int64 = 0
             for (env in journal.currentEventsByTag(tag)) {
-                let seen = offsets.get(env.persistenceId) ?? 0
+                let seen = match (cache.get(env.persistenceId)) {
+                    case Some(v) => v
+                    case None =>
+                        let v = readOffset(env.persistenceId)
+                        cache[env.persistenceId] = v
+                        v
+                }
                 if (env.sequenceNr > seen) {
                     applyFn(env)
-                    offsets[env.persistenceId] = env.sequenceNr
-                    // 每条事件后立即落盘偏移：把"已 apply 未记偏移"的崩溃窗口压到一条事件，
-                    // 使重放最多重复一条而不是整批（P1-19）。apply 需幂等，见文件头说明。
-                    saveOffsets(offsets)
+                    // 每条事件后立即落盘**该标识自己的偏移键**（P2-5 写放大修复）：
+                    // 此前每应用一条就把整张偏移表重写成一个大 blob（O(标识数) 次写），
+                    // 事件多时写放大严重；改为单键 O(1) 写，同时仍满足 P1-19 的"崩溃最多重放一条"。
+                    saveOne(env.persistenceId, env.sequenceNr)
+                    cache[env.persistenceId] = env.sequenceNr
                     applied++
                 }
             }
@@ -68,6 +77,16 @@ public class Projection {
     /** 清除全部偏移（读模型由调用方清空/重建），之后 `runOnce` 会从头重放 */
     public func reset(): Unit {
         synchronized(lock) {
+            // 删除全部"每标识偏移键"
+            for (id in offsetStore.persistenceIds()) {
+                if (id.startsWith(pidKeyPrefix())) {
+                    let rev = offsetStore.revisionOf(id)
+                    if (rev > 0) {
+                        offsetStore.delete(id, rev)
+                    }
+                }
+            }
+            // 同时清空旧版 blob（兼容仍按 blob 读取的实例/迁移期）
             saveOffsets(HashMap<String, Int64>())
         }
     }
@@ -75,8 +94,34 @@ public class Projection {
     /** 某持久化标识已处理到的序号（0 表示从未处理） */
     public func offsetOf(persistenceId: String): Int64 {
         synchronized(lock) {
-            loadOffsets().get(persistenceId) ?? 0
+            readOffset(persistenceId)
         }
+    }
+
+    /** 每标识偏移键的前缀（用于 reset 时清理） */
+    private func pidKeyPrefix(): String {
+        "${offsetKey}/"
+    }
+
+    private func pidKey(persistenceId: String): String {
+        "${pidKeyPrefix()}${persistenceId}"
+    }
+
+    /** 读某标识的偏移：优先新格式的单键，缺失时回退旧版 blob（向后兼容） */
+    private func readOffset(persistenceId: String): Int64 {
+        match (offsetStore.get(pidKey(persistenceId))) {
+            case Some(r) => match (Int64.tryParse(r.state)) {
+                case Some(v) => v
+                case None => 0
+            }
+            case None => loadOffsets().get(persistenceId) ?? 0
+        }
+    }
+
+    /** 只写某标识自己的偏移键（O(1)） */
+    private func saveOne(persistenceId: String, seq: Int64): Unit {
+        let key = pidKey(persistenceId)
+        offsetStore.upsert(key, offsetStore.revisionOf(key) + 1, "${seq}")
     }
 
     private func loadOffsets(): HashMap<String, Int64> {

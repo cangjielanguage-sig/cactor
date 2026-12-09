@@ -265,8 +265,11 @@ public class MemoryEventStore <: EventStore {
  *   fsync = false 时只保证进程崩溃（kill -9）不丢，不保证断电不丢
  * - 常驻追加句柄，超过 maxOpenFiles 个时关闭最近最少使用的（关闭前把未落盘的写入 fsync）
  * - 同一进程里可以对同一目录建多个存储实例（例如模拟重启）：追加前用进程内版本号判断是否被别的实例改过，
- *   改过就重新扫描。注意这是**进程内**检测，不覆盖跨进程并发写：两个进程同时写同一标识会让序号校验发现
- *   冲突（JournalConflictException）。跨进程写需外部串行化（日志层尚未内置跨进程锁，见 docs/plan/20261208.md P1-20）
+ *   改过就重新扫描。这只是**进程内**检测，不覆盖跨进程并发写。
+ * - 跨进程写安全（P1-20/P1-21）：默认关闭。共享同一目录的多进程写者需 `crossProcessLock: true`，
+ *   此时读写临界区持同目录文件锁（link(2) 原子创建 + 到期认领）并在锁内按磁盘大小/删除水位重载，
+ *   使"读最高序号 → 校验 → 写"跨进程串行、压缩替换 inode 后其他实例的追加句柄重新对齐新文件。
+ *   未开启时跨进程并发写会因序号校验而抛 JournalConflictException，压缩期间也可能丢一次写入。
  */
 // 进程内目录扫描次数：回归测试据此证明 persistenceIds() 不再是每次调用都扫目录
 let persistenceIdScanCounter = AtomicInt64(0)
@@ -275,6 +278,9 @@ public class FileEventStore <: EventStore {
     private let basePath: String
     private let sync: Bool
     private let maxOpenFiles: Int64
+    // 跨进程写安全（P1-20/P1-21）：开启后每次读写临界区持同目录文件锁并在锁内按磁盘状态重载。
+    // 默认关闭以保持 1.x 热路径（追加不 stat、不取锁）；共享目录多进程写必须显式开启。
+    private let crossProcessLock: Bool
     private let mutex: Mutex
     private let journals = HashMap<String, JournalFile>()
     private let openHandles = AtomicInt64(0)
@@ -287,10 +293,12 @@ public class FileEventStore <: EventStore {
         this(basePath, fsync: true, maxOpenFiles: 256)
     }
 
-    public init(basePath: String, fsync!: Bool, maxOpenFiles!: Int64 = 256) {
+    public init(basePath: String, fsync!: Bool, maxOpenFiles!: Int64 = 256,
+        crossProcessLock!: Bool = false) {
         this.basePath = basePath
         this.sync = fsync
         this.maxOpenFiles = max(1, maxOpenFiles)
+        this.crossProcessLock = crossProcessLock
         this.mutex = Mutex()
         ensureDirectory(basePath)
     }
@@ -304,7 +312,7 @@ public class FileEventStore <: EventStore {
             match (journals.get(id)) {
                 case Some(j) => j
                 case None =>
-                    let j = JournalFile(id, journalPath(id), basePath, sync, openHandles)
+                    let j = JournalFile(id, journalPath(id), basePath, sync, openHandles, crossProcessLock)
                     journals[id] = j
                     j
             }

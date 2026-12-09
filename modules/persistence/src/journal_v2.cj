@@ -339,6 +339,10 @@ class JournalFile {
     let path: String
     private let dir: String
     private let sync: Bool
+    // 跨进程写安全（P1-20/P1-21）：开启后每次读写临界区先取同一目录上的文件锁，
+    // 并在锁内按磁盘大小/删除水位重载，保证"读最高序号 → 校验 → 写"跨进程串行、
+    // 以及压缩替换 inode 后其他进程的追加句柄能重新指向新文件。默认关闭以保持 1.x 热路径。
+    private let crossProcessLock: Bool
     private let openHandles: AtomicInt64
     let lock = Mutex()
     private let syncLock = Mutex()
@@ -359,12 +363,14 @@ class JournalFile {
     private var syncedGen: Int64 = 0
     var lastUse: Int64 = 0
 
-    init(persistenceId: String, path: String, dir: String, sync: Bool, openHandles: AtomicInt64) {
+    init(persistenceId: String, path: String, dir: String, sync: Bool, openHandles: AtomicInt64,
+        crossProcessLock: Bool) {
         this.persistenceId = persistenceId
         this.path = path
         this.dir = dir
         this.sync = sync
         this.openHandles = openHandles
+        this.crossProcessLock = crossProcessLock
     }
 
     func hasOpenHandle(): Bool {
@@ -372,6 +378,37 @@ class JournalFile {
     }
 
     // ---- 以下 private 函数都在 lock 内调用 ----
+
+    /** 跨进程写锁路径：与数据文件同目录，扩展名不以 .journal 结尾，不会被 persistenceIds 扫到 */
+    private func crossLockPath(): String {
+        "${path}.wlock"
+    }
+
+    /** 删除水位快照；标记损坏时返回 -1（触发重载，由 reload 抛出真正的损坏异常） */
+    private func peekDeleteMarker(): Int64 {
+        try {
+            readDeleteMarker()
+        } catch (_: Exception) {
+            -1
+        }
+    }
+
+    /**
+     * 跨进程模式：在文件锁内按磁盘实际状态刷新缓存（P1-20/P1-21）。
+     * 进程内版本号只覆盖本进程其他实例；别的进程追加或压缩（rename 替换 inode）后，
+     * 本实例缓存的大小/最高序号/删除水位会陈旧。以"磁盘大小 + 删除水位"与缓存不一致为信号重扫描，
+     * 使下一次 append 的期望序号校验基于最新内容，且压缩后追加句柄重新指向新文件。
+     * 调用方必须已持有 lock 与跨进程写锁。
+     */
+    private func refreshIfChanged(): Unit {
+        let disk = diskSize()
+        let marker = peekDeleteMarker()
+        if (loaded && disk == length && marker == deletedTo) {
+            return
+        }
+        reload(disk)
+        seenVersion = journalVersionOf(path)
+    }
 
     private func diskSize(): Int64 {
         journalStatCounter.fetchAdd(1)
@@ -506,57 +543,87 @@ class JournalFile {
         }
     }
 
+    /**
+     * 在本实例的 lock 内执行临界区；跨进程模式还持有同目录文件锁，并在真正执行前刷新缓存。
+     * 保证跨进程的"读最高序号 → 校验 → 写"是串行的，且压缩替换文件后能重新对齐磁盘。
+     */
+    private func withDiskLock<T>(body: () -> T): T {
+        if (!crossProcessLock) {
+            return body()
+        }
+        let p = crossLockPath()
+        let owner = acquireDurableLock(p)
+        try {
+            refreshIfChanged()
+            body()
+        } finally {
+            releaseDurableLock(p, owner)
+        }
+    }
+
     // ---- 对外操作 ----
 
     func highestSequenceNr(): Int64 {
         synchronized(lock) {
-            ensureLoaded()
-            highestSeq
+            withDiskLock({ =>
+                if (!crossProcessLock) {
+                    ensureLoaded()
+                }
+                highestSeq
+            })
         }
     }
 
     /** 追加；expectedSeq 为 None 时不校验（旧的 saveEvent 语义）。返回追加后的最高序号，返回时已落盘（sync 时） */
     func append(events: Array<Event>, expectedSeq: Option<Int64>): Int64 {
-        let (myGen, newHighest, created) = synchronized(lock) {
-            ensureLoaded()
-            if (let Some(exp) <- expectedSeq) {
-                if (exp != highestSeq) {
-                    throw JournalConflictException(persistenceId, exp, highestSeq)
+        let (myGen, newHighest, created, noop) = synchronized(lock) {
+            withDiskLock({ =>
+                if (!crossProcessLock) {
+                    ensureLoaded()
                 }
-            }
-            if (events.isEmpty()) {
-                return highestSeq
-            }
-            let buf = ArrayList<UInt8>()
-            let created = length == 0
-            if (created) {
-                let header = journalHeader(deletedTo, persistenceId)
-                headerEnd = header.size
-                buf.add(all: header)
-            }
-            var seq = highestSeq
-            for (e in events) {
-                seq++
-                buf.add(all: encodeJournalRecord(seq, e))
-            }
-            let bytes = buf.toArray()
-            try {
-                let f = openHandle()
-                f.write(bytes)
-                f.flush()
-            } catch (e: Exception) {
-                // 可能留下半条记录：下次使用时按尾部残缺重新扫描
-                loaded = false
-                closeHandle()
-                throw PersistenceException("写入日志 ${path} 失败", e)
-            }
-            highestSeq = seq
-            length += bytes.size
-            writeGen++
-            lastUse = journalUseTick.fetchAdd(1)
-            // 本实例已是最新：同步版本号，下一次 ensureLoaded 不必 stat
-            seenVersion = bumpJournalVersion(path)
-            (writeGen, seq, created)
+                if (let Some(exp) <- expectedSeq) {
+                    if (exp != highestSeq) {
+                        throw JournalConflictException(persistenceId, exp, highestSeq)
+                    }
+                }
+                if (events.isEmpty()) {
+                    // 空追加不写；用 noop 标记，避免在闭包里 return 影响返回类型
+                    return (Int64(0), highestSeq, false, true)
+                }
+                let buf = ArrayList<UInt8>()
+                let created = length == 0
+                if (created) {
+                    let header = journalHeader(deletedTo, persistenceId)
+                    headerEnd = header.size
+                    buf.add(all: header)
+                }
+                var seq = highestSeq
+                for (e in events) {
+                    seq++
+                    buf.add(all: encodeJournalRecord(seq, e))
+                }
+                let bytes = buf.toArray()
+                try {
+                    let f = openHandle()
+                    f.write(bytes)
+                    f.flush()
+                } catch (e: Exception) {
+                    // 可能留下半条记录：下次使用时按尾部残缺重新扫描
+                    loaded = false
+                    closeHandle()
+                    throw PersistenceException("写入日志 ${path} 失败", e)
+                }
+                highestSeq = seq
+                length += bytes.size
+                writeGen++
+                lastUse = journalUseTick.fetchAdd(1)
+                // 本实例已是最新：同步版本号，下一次 ensureLoaded 不必 stat
+                seenVersion = bumpJournalVersion(path)
+                (writeGen, seq, created, false)
+            })
+        }
+        if (noop) {
+            return newHighest
         }
         if (sync) {
             groupSync(myGen)
@@ -606,12 +673,19 @@ class JournalFile {
     }
 
     func replay(fromSeq: Int64, toSeq: Int64): Array<EventEnvelope> {
-        let (content, start, end) = synchronized(lock) {
-            ensureLoaded()
-            if (length == 0 || fromSeq > highestSeq || toSeq <= deletedTo || fromSeq > toSeq) {
-                return Array<EventEnvelope>()
-            }
-            (File.readFrom(path), headerEnd, length)
+        let (content, start, end, empty) = synchronized(lock) {
+            withDiskLock({ =>
+                if (!crossProcessLock) {
+                    ensureLoaded()
+                }
+                if (length == 0 || fromSeq > highestSeq || toSeq <= deletedTo || fromSeq > toSeq) {
+                    return (Array<UInt8>(), Int64(0), Int64(0), true)
+                }
+                (File.readFrom(path), headerEnd, length, false)
+            })
+        }
+        if (empty) {
+            return Array<EventEnvelope>()
         }
         // 已删事件可能仍物理存在（deleteTo 只写删除水位），从水位之后开始解码
         decodeRange(content, start, min(end, content.size), max(fromSeq, deletedTo + 1), toSeq, path)
@@ -627,15 +701,19 @@ class JournalFile {
     func deleteTo(toSeq: Int64): Unit {
         synchronized(syncLock) {
             synchronized(lock) {
-                ensureLoaded()
-                let upTo = min(toSeq, highestSeq)
-                if (upTo <= deletedTo) {
-                    return
-                }
-                writeDeleteMarker(upTo)
-                deletedTo = upTo
-                seenVersion = bumpJournalVersion(path)
-                compactIfNeeded()
+                withDiskLock({ =>
+                    if (!crossProcessLock) {
+                        ensureLoaded()
+                    }
+                    let upTo = min(toSeq, highestSeq)
+                    if (upTo <= deletedTo) {
+                        return
+                    }
+                    writeDeleteMarker(upTo)
+                    deletedTo = upTo
+                    seenVersion = bumpJournalVersion(path)
+                    compactIfNeeded()
+                })
             }
         }
     }
@@ -686,25 +764,27 @@ class JournalFile {
     func deleteAll(): Unit {
         synchronized(syncLock) {
             synchronized(lock) {
-                closeHandle()
-                if (exists(path)) {
-                    remove(path)
-                    if (sync) {
-                        syncDirectory(dir)
+                withDiskLock({ =>
+                    closeHandle()
+                    if (exists(path)) {
+                        remove(path)
+                        if (sync) {
+                            syncDirectory(dir)
+                        }
                     }
-                }
-                // 先删数据文件再删标记：中间崩溃时下次打开看到"无数据文件 + 有标记"会清掉标记，不会复活事件
-                if (exists(deleteMarkerPath())) {
-                    remove(deleteMarkerPath())
-                    if (sync) {
-                        syncDirectory(dir)
+                    // 先删数据文件再删标记：中间崩溃时下次打开看到"无数据文件 + 有标记"会清掉标记，不会复活事件
+                    if (exists(deleteMarkerPath())) {
+                        remove(deleteMarkerPath())
+                        if (sync) {
+                            syncDirectory(dir)
+                        }
                     }
-                }
-                highestSeq = 0
-                deletedTo = 0
-                length = 0
-                loaded = true
-                seenVersion = bumpJournalVersion(path)
+                    highestSeq = 0
+                    deletedTo = 0
+                    length = 0
+                    loaded = true
+                    seenVersion = bumpJournalVersion(path)
+                })
             }
         }
     }
