@@ -365,6 +365,50 @@ public class JournalV2Test {
     }
 
     /**
+     * P2-5：标签查询剪枝。多标识、部分带标签的场景下，currentEventsByTag 只读带该标签的日志
+     * （读取字节数可观测，远小于全量扫描）；内存存储走同一接口结果一致；
+     * deleteTo 后标签可见事件随删除水位变化。
+     */
+    @TestCase
+    func tagQueryIsPrunedAcrossIds(): Unit {
+        let dir = freshDir("tag-prune")
+        let store = FileEventStore(dir, fsync: false)
+        // 10 个标识各 20 条事件，只有 p3/p7 带 "hot" 标签
+        for (p in 0..10) {
+            let pid = "p${p}"
+            let batch = ArrayList<Event>()
+            for (i in 0..20) {
+                let e = BasicEvent("${pid}-${i}", pid, "T", "x", 1000 + i)
+                if (p == 3 || p == 7) {
+                    batch.add(e.withTags(["hot"]))
+                } else {
+                    batch.add(e)
+                }
+            }
+            store.append(pid, batch.toArray(), 0)
+        }
+        let reopened = FileEventStore(dir)
+        let before = journalReplayBytes.load()
+        let hot = ReadJournal(reopened).currentEventsByTag("hot")
+        let readBytes = journalReplayBytes.load() - before
+        @Expect(hot.size, 40)
+        @Expect(hot[0].persistenceId, "p3")
+        // 剪枝生效：只读了 p3/p7 两个日志（各 20 条小事件），远小于全部 10 个日志
+        @Expect(readBytes < 40 * 200, true)
+        // 内存存储的索引走同一接口，结果一致
+        let mem = MemoryEventStore()
+        mem.append("m1", [BasicEvent("m1a", "m1", "T", "x", 1).withTags(["hot"])], 0)
+        mem.append("m2", [BasicEvent("m2a", "m2", "T", "x", 2)], 0)
+        let memHot = ReadJournal(mem).currentEventsByTag("hot")
+        @Expect(memHot.size, 1)
+        @Expect(memHot[0].persistenceId, "m1")
+        // p3 的标签事件全部被 deleteTo 后：只剩 p7 的 20 条
+        reopened.deleteTo("p3", 20)
+        @Expect(ReadJournal(FileEventStore(dir)).currentEventsByTag("hot").size, 20)
+        remove(dir, recursive: true)
+    }
+
+    /**
      * P2-5：replay 不再整文件读入——大日志只读 fromSeq 附近的一段，读取字节数远小于文件大小。
      * 同时校验稀疏锚点路径的结果与整读一致（序号连续、内容对应）。
      */

@@ -173,6 +173,7 @@ cactor_persistence :: EventStore.func deleteTo(persistenceId: String, toSeq: Int
 cactor_persistence :: EventStore.func getEvents(actorId: String): Array<Event>
 cactor_persistence :: EventStore.func getEventsAfter(actorId: String, timestamp: Int64): Array<Event>
 cactor_persistence :: EventStore.func highestSequenceNr(persistenceId: String): Int64
+cactor_persistence :: EventStore.func idsForTag(tag: String): Option<Array<String>>
 cactor_persistence :: EventStore.func persistenceIds(): Array<String>
 cactor_persistence :: EventStore.func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope>
 cactor_persistence :: EventStore.func saveEvent(event: Event): Unit
@@ -217,6 +218,7 @@ cactor_persistence :: FileEventStore.public func deleteTo(persistenceId: String,
 cactor_persistence :: FileEventStore.public func getEvents(actorId: String): Array<Event>
 cactor_persistence :: FileEventStore.public func getEventsAfter(actorId: String, timestamp: Int64): Array<Event>
 cactor_persistence :: FileEventStore.public func highestSequenceNr(persistenceId: String): Int64
+cactor_persistence :: FileEventStore.public func idsForTag(tag: String): Option<Array<String>>
 cactor_persistence :: FileEventStore.public func openFileCount(): Int64
 cactor_persistence :: FileEventStore.public func persistenceIds(): Array<String>
 cactor_persistence :: FileEventStore.public func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope>
@@ -269,6 +271,7 @@ cactor_persistence :: MemoryEventStore.public func deleteTo(persistenceId: Strin
 cactor_persistence :: MemoryEventStore.public func getEvents(actorId: String): Array<Event>
 cactor_persistence :: MemoryEventStore.public func getEventsAfter(actorId: String, timestamp: Int64): Array<Event>
 cactor_persistence :: MemoryEventStore.public func highestSequenceNr(persistenceId: String): Int64
+cactor_persistence :: MemoryEventStore.public func idsForTag(tag: String): Option<Array<String>>
 cactor_persistence :: MemoryEventStore.public func persistenceIds(): Array<String>
 cactor_persistence :: MemoryEventStore.public func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope>
 cactor_persistence :: MemoryEventStore.public func saveEvent(event: Event): Unit

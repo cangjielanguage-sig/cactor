@@ -244,15 +244,18 @@ struct JournalScan {
     let tornTail: Bool
     // 每 SCAN_INDEX_STRIDE 条一个 (序号, 记录起始偏移)；用于 replay 时 seek 到附近而不是整读
     let anchors: Array<(Int64, Int64)>
+    // P2-5：标签 -> 拥有该标签的最高序号（供跨标识标签查询剪枝）
+    let tagHighest: HashMap<String, Int64>
 
     init(deletedTo: Int64, highestSeq: Int64, headerEnd: Int64, validLength: Int64, tornTail: Bool,
-        anchors: Array<(Int64, Int64)>) {
+        anchors: Array<(Int64, Int64)>, tagHighest: HashMap<String, Int64>) {
         this.deletedTo = deletedTo
         this.highestSeq = highestSeq
         this.headerEnd = headerEnd
         this.validLength = validLength
         this.tornTail = tornTail
         this.anchors = anchors
+        this.tagHighest = tagHighest
     }
 }
 
@@ -270,6 +273,8 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
     let end = content.size
     let anchors = ArrayList<(Int64, Int64)>()
     var sinceAnchor: Int64 = 0
+    // P2-5：标签索引（与扫描同一次遍历顺带建立，无额外 IO）
+    let tagHighest = HashMap<String, Int64>()
     while (pos < end) {
         match (recordAt(content, pos, end)) {
             case Some((seq, next)) =>
@@ -290,6 +295,15 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
                 if (sinceAnchor >= SCAN_INDEX_STRIDE) {
                     sinceAnchor = 0
                 }
+                // P2-5：解码负载里的标签（scanJournal 只在加载时跑一次，解码开销可接受）
+                let payload = content[pos + RECORD_HEADER_SIZE..pos + RECORD_HEADER_SIZE + recordPayloadLen(content, pos)]
+                let env = decodeJournalPayload(payload)
+                for (t in env.event.getTags()) {
+                    let cur = tagHighest.get(t) ?? 0
+                    if (seq > cur) {
+                        tagHighest[t] = seq
+                    }
+                }
                 lastSeq = seq
                 if (seq > highest) {
                     highest = seq
@@ -304,7 +318,7 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
                     }
                     q++
                 }
-                return JournalScan(deletedTo, highest, headerEnd, pos, true, anchors.toArray())
+                return JournalScan(deletedTo, highest, headerEnd, pos, true, anchors.toArray(), tagHighest)
         }
     }
     // 有物理记录却都早于删除水位：删除水位声称删掉的事件从未存在，按损坏处理（否则后续 append 会制造空洞）
@@ -312,7 +326,12 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
         throw PersistenceCorruptionException(
             "日志 ${path} 的删除水位 ${deletedTo} 超过最后一条记录 ${lastSeq}，拒绝继续")
     }
-    JournalScan(deletedTo, highest, headerEnd, pos, false, anchors.toArray())
+    JournalScan(deletedTo, highest, headerEnd, pos, false, anchors.toArray(), tagHighest)
+}
+
+/** 记录的负载长度（recordAt 已验证 CRC，这里只重读长度字段） */
+func recordPayloadLen(content: Array<UInt8>, pos: Int64): Int64 {
+    getU32(content, pos)
 }
 
 /** v1 日志（无文件头，[长度][eventId, actorId, eventType, eventData, ts]）转为 v2 内容，序号按位置从 1 编号 */
@@ -386,6 +405,9 @@ class JournalFile {
     private var syncedGen: Int64 = 0
     // P2-5：稀疏锚点（每 SCAN_INDEX_STRIDE 条一个 (序号, 偏移)），replay 时据此 seek 到 fromSeq 附近
     private var anchors: Array<(Int64, Int64)> = Array<(Int64, Int64)>()
+    // P2-5：标签 -> 拥有该标签的最高序号（首次按需全量扫描本文件建立，之后随追加维护）。
+    // 记"最高序号"而非布尔：deleteTo 后若最高带标签序号 ≤ 删除水位，可确定该标签已无事件，从索引剔除。
+    private var tagHighest = HashMap<String, Int64>()
     var lastUse: Int64 = 0
 
     init(persistenceId: String, path: String, dir: String, sync: Bool, openHandles: AtomicInt64,
@@ -491,6 +513,7 @@ class JournalFile {
         headerEnd = 0
         length = 0
         anchors = Array<(Int64, Int64)>()
+        tagHighest = HashMap<String, Int64>()
         syncedGen = writeGen
         if (disk == 0) {
             // 数据文件不存在 = 日志已被整体删除；遗留的删除标记一并清掉，下次创建从序号 1 开始
@@ -539,6 +562,7 @@ class JournalFile {
         headerEnd = scan.headerEnd
         length = scan.validLength
         anchors = scan.anchors
+        tagHighest = scan.tagHighest
         loaded = true
     }
 
@@ -601,6 +625,18 @@ class JournalFile {
         }
     }
 
+    /** P2-5：本日志是否可能拥有带 tag 的可见事件（保守：true 表示"可能有"，false 表示"确定没有"） */
+    func hasTag(tag: String): Bool {
+        synchronized(lock) {
+            withDiskLock({ =>
+                if (!crossProcessLock) {
+                    ensureLoaded()
+                }
+                tagHighest.contains(tag)
+            })
+        }
+    }
+
     /** 追加；expectedSeq 为 None 时不校验（旧的 saveEvent 语义）。返回追加后的最高序号，返回时已落盘（sync 时） */
     func append(events: Array<Event>, expectedSeq: Option<Int64>): Int64 {
         let (myGen, newHighest, created, noop) = synchronized(lock) {
@@ -634,6 +670,13 @@ class JournalFile {
                         let grown = ArrayList<(Int64, Int64)>(anchors)
                         grown.add((seq, length + buf.size))
                         anchors = grown.toArray()
+                    }
+                    // P2-5：标签索引随追加维护
+                    for (t in e.getTags()) {
+                        let cur = tagHighest.get(t) ?? 0
+                        if (seq > cur) {
+                            tagHighest[t] = seq
+                        }
                     }
                     buf.add(all: encodeJournalRecord(seq, e))
                 }
@@ -808,6 +851,8 @@ class JournalFile {
                     }
                     writeDeleteMarker(upTo)
                     deletedTo = upTo
+                    // P2-5：某标签的最高带标签序号 ≤ 删除水位时，该标签已无可见事件，从索引剔除
+                    tagHighest.removeIf({ _, hi => hi <= upTo })
                     seenVersion = bumpJournalVersion(path)
                     compactIfNeeded()
                 })

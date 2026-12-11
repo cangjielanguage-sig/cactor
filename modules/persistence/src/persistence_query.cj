@@ -134,7 +134,39 @@ public class ReadJournal {
 
     /** 全部标识中带标签 tag 的事件，按（时间戳，标识，序号）排序 */
     public func currentEventsByTag(tag: String): Array<EventEnvelope> {
-        currentEventsWhere({ e => e.getTags().contains(tag) })
+        // P2-5：存储提供标签索引（idsForTag）时先剪枝，避免为找几个标签事件把全部标识全部日志读一遍；
+        // 无索引的自定义存储仍回退为遍历全部标识，语义不变。
+        let out = ArrayList<EventEnvelope>()
+        match (store.idsForTag(tag)) {
+            case Some(ids) =>
+                for (id in ids) {
+                    for (env in store.replay(id, 1, Int64.Max)) {
+                        if (env.event.getTags().contains(tag)) {
+                            out.add(env)
+                        }
+                    }
+                }
+            case None =>
+                // 无索引：回退为遍历全部标识（语义不变，只是慢）
+                for (id in store.persistenceIds()) {
+                    for (env in store.replay(id, 1, Int64.Max)) {
+                        if (env.event.getTags().contains(tag)) {
+                            out.add(env)
+                        }
+                    }
+                }
+        }
+        let arr = out.toArray()
+        sort(arr, lessThan: { a: EventEnvelope, b: EventEnvelope =>
+            if (a.event.getTimestamp() != b.event.getTimestamp()) {
+                a.event.getTimestamp() < b.event.getTimestamp()
+            } else if (a.persistenceId != b.persistenceId) {
+                a.persistenceId < b.persistenceId
+            } else {
+                a.sequenceNr < b.sequenceNr
+            }
+        })
+        arr
     }
 
     private func currentEventsWhere(pred: (Event) -> Bool): Array<EventEnvelope> {

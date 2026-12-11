@@ -88,6 +88,15 @@ public interface EventStore {
         Array<String>()
     }
 
+    /**
+     * 拥有带 tag 事件的持久化标识（P2-5：供 currentEventsByTag 缩小跨标识查询范围，避免全量扫描）。
+     * 返回 None 表示无索引可用，调用方应回退为遍历全部标识（语义不变，只是慢）；
+     * 返回的集合允许偏大（含已删光 tag 事件的标识），过滤仍由查询侧按事件谓词完成——索引只做剪枝，不做裁剪。
+     */
+    func idsForTag(tag: String): Option<Array<String>> {
+        None
+    }
+
     /** 当前最高序号（没有事件时为 0；deleteTo 之后保留） */
     func highestSequenceNr(persistenceId: String): Int64 {
         getEvents(persistenceId).size
@@ -146,6 +155,8 @@ class MemoryJournal {
 public class MemoryEventStore <: EventStore {
     private let journals = HashMap<String, MemoryJournal>()
     private let mutex = Mutex()
+    // P2-5：标签 -> 拥有该标签的标识集合（保存时维护；deleteTo 只删低序号、不删事件内容，集合不变）
+    private let tagOwners = HashMap<String, HashSet<String>>()
 
     public init() {}
 
@@ -164,6 +175,20 @@ public class MemoryEventStore <: EventStore {
             let j = journalOf(event.getActorId())
             j.highest++
             j.entries.add(EventEnvelope(event.getActorId(), j.highest, event))
+            indexTags(j.highest, event)
+        }
+    }
+
+    /** 标签索引维护：带标签的事件所属标识记入 tagOwners（P2-5） */
+    private func indexTags(seq: Int64, event: Event): Unit {
+        for (t in event.getTags()) {
+            match (tagOwners.get(t)) {
+                case Some(set) => set.add(event.getActorId())
+                case None =>
+                    let set = HashSet<String>()
+                    set.add(event.getActorId())
+                    tagOwners[t] = set
+            }
         }
     }
 
@@ -177,6 +202,7 @@ public class MemoryEventStore <: EventStore {
             for (e in events) {
                 j.highest++
                 j.entries.add(EventEnvelope(persistenceId, j.highest, e))
+                indexTags(j.highest, e)
             }
             j.highest
         }
@@ -251,6 +277,21 @@ public class MemoryEventStore <: EventStore {
                 }
             }
             ids.toArray()
+        }
+    }
+
+    /** P2-5：内存存储有精确的标签索引 */
+    public func idsForTag(tag: String): Option<Array<String>> {
+        synchronized(mutex) {
+            match (tagOwners.get(tag)) {
+                case Some(set) =>
+                    let ids = ArrayList<String>()
+                    for (id in set) {
+                        ids.add(id)
+                    }
+                    Some(ids.toArray())
+                case None => Some(Array<String>())
+            }
         }
     }
 
@@ -375,6 +416,18 @@ public class FileEventStore <: EventStore {
 
     public func replay(persistenceId: String, fromSeq: Int64, toSeq: Int64): Array<EventEnvelope> {
         journalOf(persistenceId).replay(fromSeq, toSeq)
+    }
+
+    /** P2-5：标签 -> 拥有该标签的标识。索引按需建：只扫"有可能带该标签"的日志（解析每个文件一次），
+     *  结果缓存在各 JournalFile 内，之后的调用零额外 IO（除跨进程模式按磁盘状态重载）。 */
+    public func idsForTag(tag: String): Option<Array<String>> {
+        let out = ArrayList<String>()
+        for (id in persistenceIds()) {
+            if (journalOf(id).hasTag(tag)) {
+                out.add(id)
+            }
+        }
+        Some(out.toArray())
     }
 
     public func deleteTo(persistenceId: String, toSeq: Int64): Unit {
