@@ -24,6 +24,7 @@ package cactor_persistence
 
 import std.collection.*
 import std.fs.*
+import std.io.{SeekPosition}
 import std.sync.*
 import cactor_foundation.hashing.{crc32}
 import cactor_foundation.logging.{Logger, Logging}
@@ -43,6 +44,14 @@ let DELETE_MARKER_SUFFIX: String = ".del"
 let DELETE_MARKER_MAGIC: String = "CADEL02"
 // 已删记录占比过半且文件超过该大小时，才做一次惰性压缩重写回收空间
 let COMPACT_THRESHOLD_BYTES: Int64 = 256 * 1024
+// P2-5：replay 读放大的修复。每次 replay 都 File.readFrom 整个日志（大日志 + 频繁读恢复 = O(文件大小)）。
+// 每 SCAN_INDEX_STRIDE 条记录记一个 (序号, 偏移) 锚点；replay 时 seek 到 fromSeq 之前的最近锚点，只读一段。
+// 记录是变长的，不能按序号直接算偏移，所以需要稀疏索引；stride 越小越省读、内存越多（每 1024 条一个锚点）。
+// 小于此字节数的日志直接整读（seek 打开文件的开销不划算，也保持小日志的简单路径）。
+let SCAN_INDEX_STRIDE: Int64 = 1024
+let SCAN_INDEX_MIN_BYTES: Int64 = 1024 * 1024
+// 累计"replay 实际读取的字节数"（回归测试据此证明不再整文件读入）
+let journalReplayBytes = AtomicInt64(0)
 
 /**
  * 进程内日志版本号：同一路径的任一 JournalFile（可能属于不同 FileEventStore 实例）写入后递增，
@@ -226,20 +235,24 @@ func recordAt(content: Array<UInt8>, pos: Int64, end: Int64): Option<(Int64, Int
     Some((getI64(content, start), start + len))
 }
 
-/** 扫描结果：deletedTo、最高序号、文件头结束位置、有效长度、是否有残缺尾部 */
+/** 扫描结果：deletedTo、最高序号、文件头结束位置、有效长度、是否有残缺尾部、稀疏锚点 */
 struct JournalScan {
     let deletedTo: Int64
     let highestSeq: Int64
     let headerEnd: Int64
     let validLength: Int64
     let tornTail: Bool
+    // 每 SCAN_INDEX_STRIDE 条一个 (序号, 记录起始偏移)；用于 replay 时 seek 到附近而不是整读
+    let anchors: Array<(Int64, Int64)>
 
-    init(deletedTo: Int64, highestSeq: Int64, headerEnd: Int64, validLength: Int64, tornTail: Bool) {
+    init(deletedTo: Int64, highestSeq: Int64, headerEnd: Int64, validLength: Int64, tornTail: Bool,
+        anchors: Array<(Int64, Int64)>) {
         this.deletedTo = deletedTo
         this.highestSeq = highestSeq
         this.headerEnd = headerEnd
         this.validLength = validLength
         this.tornTail = tornTail
+        this.anchors = anchors
     }
 }
 
@@ -255,6 +268,8 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
     var pos = headerEnd
     var lastSeq: Int64 = 0
     let end = content.size
+    let anchors = ArrayList<(Int64, Int64)>()
+    var sinceAnchor: Int64 = 0
     while (pos < end) {
         match (recordAt(content, pos, end)) {
             case Some((seq, next)) =>
@@ -266,6 +281,14 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
                 } else if (seq != lastSeq + 1) {
                     throw PersistenceCorruptionException(
                         "日志 ${path} 在偏移 ${pos} 处序号不连续：期望 ${lastSeq + 1}，实际 ${seq}")
+                }
+                // 稀疏索引：每条记录起点都可能成为锚点，但只每隔 stride 条记一个
+                if (sinceAnchor == 0) {
+                    anchors.add((seq, pos))
+                }
+                sinceAnchor++
+                if (sinceAnchor >= SCAN_INDEX_STRIDE) {
+                    sinceAnchor = 0
                 }
                 lastSeq = seq
                 if (seq > highest) {
@@ -281,7 +304,7 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
                     }
                     q++
                 }
-                return JournalScan(deletedTo, highest, headerEnd, pos, true)
+                return JournalScan(deletedTo, highest, headerEnd, pos, true, anchors.toArray())
         }
     }
     // 有物理记录却都早于删除水位：删除水位声称删掉的事件从未存在，按损坏处理（否则后续 append 会制造空洞）
@@ -289,7 +312,7 @@ func scanJournal(content: Array<UInt8>, path: String, deletedTo: Int64): Journal
         throw PersistenceCorruptionException(
             "日志 ${path} 的删除水位 ${deletedTo} 超过最后一条记录 ${lastSeq}，拒绝继续")
     }
-    JournalScan(deletedTo, highest, headerEnd, pos, false)
+    JournalScan(deletedTo, highest, headerEnd, pos, false, anchors.toArray())
 }
 
 /** v1 日志（无文件头，[长度][eventId, actorId, eventType, eventData, ts]）转为 v2 内容，序号按位置从 1 编号 */
@@ -361,6 +384,8 @@ class JournalFile {
     // 组提交：写入代数与已落盘代数
     private var writeGen: Int64 = 0
     private var syncedGen: Int64 = 0
+    // P2-5：稀疏锚点（每 SCAN_INDEX_STRIDE 条一个 (序号, 偏移)），replay 时据此 seek 到 fromSeq 附近
+    private var anchors: Array<(Int64, Int64)> = Array<(Int64, Int64)>()
     var lastUse: Int64 = 0
 
     init(persistenceId: String, path: String, dir: String, sync: Bool, openHandles: AtomicInt64,
@@ -465,6 +490,7 @@ class JournalFile {
         deletedTo = 0
         headerEnd = 0
         length = 0
+        anchors = Array<(Int64, Int64)>()
         syncedGen = writeGen
         if (disk == 0) {
             // 数据文件不存在 = 日志已被整体删除；遗留的删除标记一并清掉，下次创建从序号 1 开始
@@ -512,6 +538,7 @@ class JournalFile {
         highestSeq = scan.highestSeq
         headerEnd = scan.headerEnd
         length = scan.validLength
+        anchors = scan.anchors
         loaded = true
     }
 
@@ -600,6 +627,14 @@ class JournalFile {
                 var seq = highestSeq
                 for (e in events) {
                     seq++
+                    // P2-5：新记录也可能成为稀疏锚点（首条必记，之后每 stride 条一个，与 scanJournal 一致）
+                    let due = anchors.isEmpty() ||
+                        seq - anchors[anchors.size - 1][0] >= SCAN_INDEX_STRIDE
+                    if (due) {
+                        let grown = ArrayList<(Int64, Int64)>(anchors)
+                        grown.add((seq, length + buf.size))
+                        anchors = grown.toArray()
+                    }
                     buf.add(all: encodeJournalRecord(seq, e))
                 }
                 let bytes = buf.toArray()
@@ -673,22 +708,84 @@ class JournalFile {
     }
 
     func replay(fromSeq: Int64, toSeq: Int64): Array<EventEnvelope> {
-        let (content, start, end, empty) = synchronized(lock) {
+        // 快照当前状态（锁内），实际读取放到锁外，避免长 IO 阻塞写入
+        let (start, end, empty, seekFrom, snapshotAnchors) = synchronized(lock) {
             withDiskLock({ =>
                 if (!crossProcessLock) {
                     ensureLoaded()
                 }
                 if (length == 0 || fromSeq > highestSeq || toSeq <= deletedTo || fromSeq > toSeq) {
-                    return (Array<UInt8>(), Int64(0), Int64(0), true)
+                    return (Int64(0), Int64(0), true, Int64(0), Array<(Int64, Int64)>())
                 }
-                (File.readFrom(path), headerEnd, length, false)
+                // 已删事件可能仍物理存在（deleteTo 只写删除水位），从水位之后开始解码
+                let effectiveFrom = max(fromSeq, deletedTo + 1)
+                (headerEnd, length, false, anchorOffsetFor(effectiveFrom), anchors)
             })
         }
         if (empty) {
             return Array<EventEnvelope>()
         }
-        // 已删事件可能仍物理存在（deleteTo 只写删除水位），从水位之后开始解码
-        decodeRange(content, start, min(end, content.size), max(fromSeq, deletedTo + 1), toSeq, path)
+        // P2-5：大日志按稀疏锚点 seek 到 fromSeq 之前的最近记录，只读一段；小日志整读
+        let content = readRange(seekFrom, end, end > SCAN_INDEX_MIN_BYTES)
+        // 已删事件可能仍物理存在，从水位之后开始解码
+        decodeRange(content, 0, min(end - seekFrom, content.size), max(fromSeq, deletedTo + 1), toSeq, path)
+    }
+
+    /** 找到序号 ≤ target 的最近锚点偏移；没有锚点时退回文件头（调用方保证 target ≥ deletedTo+1） */
+    private func anchorOffsetFor(target: Int64): Int64 {
+        if (anchors.isEmpty()) {
+            return headerEnd
+        }
+        var best = headerEnd
+        for ((seq, off) in anchors) {
+            if (seq <= target) {
+                best = off
+            } else {
+                break
+            }
+        }
+        best
+    }
+
+    /**
+     * 读取 [from, to) 区间。useSeek 时用随机访问只读这一段（返回内容从 from 开始）；
+     * 否则整文件读入并切出 [from, to)。两种路径都计入 journalReplayBytes 供回归断言。
+     */
+    private func readRange(from: Int64, to: Int64, useSeek: Bool): Array<UInt8> {
+        if (!useSeek || from <= 0) {
+            let all = File.readFrom(path)
+            let hi = min(to, Int64(all.size))
+            if (hi <= from) {
+                return Array<UInt8>()
+            }
+            let slice = all[from..hi]
+            journalReplayBytes.fetchAdd(Int64(slice.size))
+            return slice
+        }
+        let f = File(path, OpenMode.Read)
+        try {
+            f.seek(SeekPosition.Begin(from))
+            var remaining = to - from
+            let out = ArrayList<UInt8>()
+            let buf = Array<UInt8>(64 * 1024, repeat: 0)
+            while (remaining > 0) {
+                let want = if (remaining < Int64(buf.size)) { remaining } else { Int64(buf.size) }
+                let chunk = Array<UInt8>(want, repeat: 0)
+                let n = f.read(chunk)
+                if (n <= 0) {
+                    break
+                }
+                for (i in 0..n) {
+                    out.add(chunk[i])
+                }
+                remaining -= n
+            }
+            let bytes = out.toArray()
+            journalReplayBytes.fetchAdd(Int64(bytes.size))
+            bytes
+        } finally {
+            f.close()
+        }
     }
 
     /**

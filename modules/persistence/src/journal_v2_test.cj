@@ -363,4 +363,42 @@ public class JournalV2Test {
             remove(dir, recursive: true)
         }
     }
+
+    /**
+     * P2-5：replay 不再整文件读入——大日志只读 fromSeq 附近的一段，读取字节数远小于文件大小。
+     * 同时校验稀疏锚点路径的结果与整读一致（序号连续、内容对应）。
+     */
+    @TestCase
+    func replayReadsOnlyRequestedRangeOnLargeJournal(): Unit {
+        let dir = freshDir("replay-range")
+        let store = FileEventStore(dir, fsync: false)
+        let payload = String(Array<Rune>(400, repeat: r'z'))
+        let n: Int64 = 6000
+        // 分批写入，避免单次数组过大
+        var seq: Int64 = 0
+        while (seq < n) {
+            let base = seq
+            let batch = Array<Event>(500, { i: Int64 => BasicEvent("e${base + i}", "big", "T", payload, 1000 + base + i) })
+            seq = store.append("big", batch, base)
+        }
+        let path = journalFileOf(dir, "big")
+        let fileSize = FileInfo(path).size
+        @Expect(fileSize > SCAN_INDEX_MIN_BYTES, true)  // 确保走了 seek 路径
+        // 只读最后 10 条：读取字节数应远小于整个文件
+        let before = journalReplayBytes.load()
+        let tail = store.replay("big", n - 9, n)
+        let readBytes = journalReplayBytes.load() - before
+        @Expect(tail.size, 10)
+        @Expect(tail[0].sequenceNr, n - 9)
+        @Expect(tail[9].sequenceNr, n)
+        // 每次只读一个 stride 内的记录（约 1024 条 × ~430B），远小于 2.5MB+ 的文件
+        @Expect(readBytes < fileSize / 2, true)
+        // 从中间序号起读，内容与序号对应
+        let mid = store.replay("big", 3000, 3005)
+        @Expect(mid.size, 6)
+        @Expect(mid[0].sequenceNr, 3000)
+        @Expect(mid[0].event.getEventId(), "e2999")
+        @Expect(mid[5].event.getEventId(), "e3004")
+        remove(dir, recursive: true)
+    }
 }
