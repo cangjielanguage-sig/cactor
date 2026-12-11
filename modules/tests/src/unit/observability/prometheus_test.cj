@@ -8,7 +8,7 @@ import std.time.*
 import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_core.actor.{Actor, ActorRef, ActorContext}
-import cactor_core.message.{Message, MessageResult, StringMessage}
+import cactor_core.message.{Message, MessageResult, StringMessage, TerminatedMessage}
 import cactor_runtime.{escapePrometheusLabel}
 import cactor_testkit.*
 
@@ -18,7 +18,8 @@ class Sink <: Actor {
     public func receive(message: Message, context: ActorContext): MessageResult {
         match (message) {
             case s: StringMessage where s.getContent() == "boom" => throw Exception("boom")
-            case _ => MessageResult.Handled
+            case _: StringMessage => MessageResult.Handled
+            case _ => MessageResult.Unhandled
         }
     }
 }
@@ -63,5 +64,26 @@ public class PrometheusTest {
     @TestCase
     public func testLabelEscaping(): Unit {
         @Expect(escapePrometheusLabel("a\"b\\c\nd"), "a\\\"b\\\\c\\nd")
+    }
+
+    /**
+     * P2-18：runtime 侧死信 / 未处理消息有 Prometheus 出口。
+     * publishDeadLetter → 死信计数；Actor 返回 Unhandled → 未处理消息计数；两者都出现在指标文本里。
+     */
+    @TestCase
+    public func testDeadLetterAndUnhandledMetrics(): Unit {
+        let kit = ActorTestKit("prom-dl")
+        let before = kit.system.deadLetterCount()
+        kit.system.publishDeadLetter(StringMessage("lost"), "/user/nowhere")
+        @Expect(awaitCondition(Duration.second * 3, { => kit.system.deadLetterCount() > before }), true)
+        // 触发 unhandled：发送一个 Sink 不处理的消息类型（非 StringMessage 的 Message）
+        let a = kit.actorOf({ => Sink() }, "sink")
+        a << TerminatedMessage("/user/sink", "test")
+        @Expect(awaitCondition(Duration.second * 3, { => kit.system.unhandledCount() > 0 }), true)
+        let text = kit.system.metricsText(true)
+        @Expect(text.contains("# TYPE cactor_dead_letters_total counter"), true)
+        @Expect(text.contains("# TYPE cactor_unhandled_messages_total counter"), true)
+        @Expect(lineValue(text, "cactor_dead_letters_total") ?? "", "${before + 1}")
+        kit.shutdown()
     }
 }

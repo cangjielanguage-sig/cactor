@@ -82,6 +82,9 @@ extend CActorRuntime {
         w.metric("cactor_actor_budget_rejections_total", "counter", "Actor creations rejected by the global budget",
             budget.rejections)
         w.metric("cactor_dead_letters_total", "counter", "Messages that could not be delivered", guardian.deadLetterCount())
+        // P2-18：未处理消息（对标 Akka UnhandledMessage，AllDeadLetters 的另一半）此前只有 API、无指标
+        w.metric("cactor_unhandled_messages_total", "counter", "Messages delivered to an actor but not handled (unhandled)",
+            guardian.unhandledCount())
         w.metric("cactor_dispatcher_threads", "gauge", "Worker threads of the default dispatcher", ActorCellDispatcher.getWorkerCount())
         w.metric("cactor_dispatcher_executions_total", "counter", "Actor runs executed by the default dispatcher", ActorCellDispatcher.getExecutedCount())
         w.metric("cactor_dispatcher_queued", "gauge", "Actors waiting in the default dispatcher run queues", ActorCellDispatcher.getQueuedCount())
