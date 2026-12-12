@@ -153,6 +153,11 @@ public struct RemotingSettings {
      * 到期前监视者已收到 Terminated、发往它的未确认可靠消息已丢弃；恢复后需要重新 watchRemote
      */
     public let heartbeatQuarantineFor: Option<Duration>
+    /**
+     * 要求每条连接都出示证书主体（mTLS）。开启后，未加密或单向认证的连接在握手阶段被拒绝，
+     * 共享密钥不再能替代节点身份；可配合 requirePeerSubject(address, subject) 绑定具体地址
+     */
+    public let requirePeerSubject: Bool
 
     public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration,
         resendInterval: Duration, ackInterval: Duration) {
@@ -179,13 +184,17 @@ public struct RemotingSettings {
         maxOutboundReliableChannels!: Int64 = 4096, maxInboundReliableChannels!: Int64 = 4096,
         maxKnownPeers!: Int64 = 4096, maxTotalUnacked!: Int64 = DEFAULT_MAX_TOTAL_UNACKED,
         maxInboundBuffered!: Int64 = DEFAULT_MAX_INBOUND_BUFFERED,
-        heartbeatQuarantineFor!: Option<Duration> = None<Duration>) {
+        heartbeatQuarantineFor!: Option<Duration> = None<Duration>, requirePeerSubject!: Bool = false) {
         if (let Some(d) <- heartbeatQuarantineFor) {
             if (d <= Duration.Zero) {
                 throw IllegalArgumentException("heartbeatQuarantineFor 必须为正数时长: ${d}")
             }
         }
         this.heartbeatQuarantineFor = heartbeatQuarantineFor
+        if (requirePeerSubject && transportSecurity.isNone()) {
+            throw IllegalArgumentException("要求证书主体时必须同时配置传输加密（mTLS）")
+        }
+        this.requirePeerSubject = requirePeerSubject
         if (maxKnownPeers <= 0) {
             throw IllegalArgumentException("已知对端数量上限必须为正数")
         }
@@ -240,7 +249,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /** 设置经典及类型化远程 ask 共用的并发上限，满额不发送 */
@@ -249,7 +258,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: limit,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /** 设置共享密钥，其余不变（集群内所有节点须相同） */
@@ -258,7 +267,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, Some(cookie), transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /** 设置传输加密，其余不变（集群内所有节点须一致：加密节点拒绝明文连接） */
@@ -267,7 +276,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, Some(security), maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /** 不回收去重状态；满额拒绝新通道，已有通道不受影响。 */
@@ -276,7 +285,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: outbound, maxInboundReliableChannels: inbound, maxKnownPeers: maxKnownPeers,
             maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /** 限制身份、出站握手挑战与隔离表；满额不驱逐历史。 */
@@ -285,7 +294,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: limit, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /**
@@ -297,7 +306,7 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: totalUnacked, maxInboundBuffered: inboundBuffered,
-            heartbeatQuarantineFor: heartbeatQuarantineFor)
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: requirePeerSubject)
     }
 
     /**
@@ -309,7 +318,18 @@ public struct RemotingSettings {
             maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
             maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
             maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
-            heartbeatQuarantineFor: Some(duration))
+            heartbeatQuarantineFor: Some(duration), requirePeerSubject: requirePeerSubject)
+    }
+
+    /**
+     * 要求每连接出示证书主体（mTLS）：共享密钥不能替代节点身份。可与 requirePeerSubject 地址绑定叠加
+     */
+    public func withPeerSubjectRequired(): RemotingSettings {
+        RemotingSettings(heartbeatInterval, phiThreshold, acceptableHeartbeatPause, resendInterval, ackInterval,
+            maxUnacked, giveUpAfter, secureCookie, transportSecurity, maxPendingAsks: maxPendingAsks,
+            maxOutboundReliableChannels: maxOutboundReliableChannels, maxInboundReliableChannels: maxInboundReliableChannels,
+            maxKnownPeers: maxKnownPeers, maxTotalUnacked: maxTotalUnacked, maxInboundBuffered: maxInboundBuffered,
+            heartbeatQuarantineFor: heartbeatQuarantineFor, requirePeerSubject: true)
     }
 
     /** 启用 TLS（E65），等同 withTransportSecurity(tls) */

@@ -33,6 +33,7 @@ cactor_remote :: GoAwayReason.| ProtocolError
 cactor_remote :: GoAwayReason.| Shutdown
 cactor_remote :: PeerSession.public func matches(address: String, uid: UInt64): Bool
 cactor_remote :: PeerSession.public let cookieVerified: Bool
+cactor_remote :: PeerSession.public let subject: Option<String>
 cactor_remote :: PeerWireProfile.public func toString(): String
 cactor_remote :: PeerWireProfile.public init(address: String, uid: UInt64, protocolVersion: Int64, capabilities: UInt64, negotiated: Bool, maxFrameBytes!: Int64 = 0, typeIds!: HashMap<String, UInt16>= HashMap<String, UInt16>())
 cactor_remote :: PeerWireProfile.public let address: String
@@ -98,6 +99,7 @@ cactor_remote :: RemoteTls.public func isMutual(): Bool
 cactor_remote :: RemoteTls.public func rejectedPeerCertificates(): Int64
 cactor_remote :: RemoteTls.public func secureInbound(socket: TcpSocket, timeout: Duration): StreamingSocket
 cactor_remote :: RemoteTls.public func secureOutbound(socket: TcpSocket, peer: NetworkAddress, timeout: Duration): StreamingSocket
+cactor_remote :: RemoteTls.public func takePeerSubject(): Option<String>
 cactor_remote :: RemoteTls.public func withoutMutualAuthentication(): RemoteTls
 cactor_remote :: RemoteTls.public static func fromPem(certificateChainPem: String, privateKeyPem: String, trustedCaPem: String): RemoteTls
 cactor_remote :: RemoteTls.public static func fromPemFiles(certificateChainFile: String, privateKeyFile: String, trustedCaFile: String): RemoteTls
@@ -110,13 +112,14 @@ cactor_remote :: RemotingSettings.public func withHeartbeatQuarantine(duration: 
 cactor_remote :: RemotingSettings.public func withLimits(maxUnacked: Int64, giveUpAfter: Duration): RemotingSettings
 cactor_remote :: RemotingSettings.public func withNodeBudget(totalUnacked: Int64, inboundBuffered: Int64): RemotingSettings
 cactor_remote :: RemotingSettings.public func withPeerLimit(limit: Int64): RemotingSettings
+cactor_remote :: RemotingSettings.public func withPeerSubjectRequired(): RemotingSettings
 cactor_remote :: RemotingSettings.public func withSecureCookie(cookie: String): RemotingSettings
 cactor_remote :: RemotingSettings.public func withTls(tls: RemoteTls): RemotingSettings
 cactor_remote :: RemotingSettings.public func withTransportSecurity(security: TransportSecurity): RemotingSettings
 cactor_remote :: RemotingSettings.public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration, resendInterval: Duration, ackInterval: Duration)
 cactor_remote :: RemotingSettings.public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration, resendInterval: Duration, ackInterval: Duration, maxUnacked: Int64, giveUpAfter: Duration)
 cactor_remote :: RemotingSettings.public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration, resendInterval: Duration, ackInterval: Duration, maxUnacked: Int64, giveUpAfter: Duration, secureCookie: Option<String>)
-cactor_remote :: RemotingSettings.public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration, resendInterval: Duration, ackInterval: Duration, maxUnacked: Int64, giveUpAfter: Duration, secureCookie: Option<String>, transportSecurity: Option<TransportSecurity>, maxPendingAsks!: Int64 = 1024, maxOutboundReliableChannels!: Int64 = 4096, maxInboundReliableChannels!: Int64 = 4096, maxKnownPeers!: Int64 = 4096, maxTotalUnacked!: Int64 = DEFAULT_MAX_TOTAL_UNACKED, maxInboundBuffered!: Int64 = DEFAULT_MAX_INBOUND_BUFFERED, heartbeatQuarantineFor!: Option<Duration>= None<Duration>)
+cactor_remote :: RemotingSettings.public init(heartbeatInterval: Duration, phiThreshold: Float64, acceptableHeartbeatPause: Duration, resendInterval: Duration, ackInterval: Duration, maxUnacked: Int64, giveUpAfter: Duration, secureCookie: Option<String>, transportSecurity: Option<TransportSecurity>, maxPendingAsks!: Int64 = 1024, maxOutboundReliableChannels!: Int64 = 4096, maxInboundReliableChannels!: Int64 = 4096, maxKnownPeers!: Int64 = 4096, maxTotalUnacked!: Int64 = DEFAULT_MAX_TOTAL_UNACKED, maxInboundBuffered!: Int64 = DEFAULT_MAX_INBOUND_BUFFERED, heartbeatQuarantineFor!: Option<Duration>= None<Duration>, requirePeerSubject!: Bool = false)
 cactor_remote :: RemotingSettings.public let acceptableHeartbeatPause: Duration
 cactor_remote :: RemotingSettings.public let ackInterval: Duration
 cactor_remote :: RemotingSettings.public let giveUpAfter: Duration
@@ -130,6 +133,7 @@ cactor_remote :: RemotingSettings.public let maxPendingAsks: Int64
 cactor_remote :: RemotingSettings.public let maxTotalUnacked: Int64
 cactor_remote :: RemotingSettings.public let maxUnacked: Int64
 cactor_remote :: RemotingSettings.public let phiThreshold: Float64
+cactor_remote :: RemotingSettings.public let requirePeerSubject: Bool
 cactor_remote :: RemotingSettings.public let resendInterval: Duration
 cactor_remote :: RemotingSettings.public let secureCookie: Option<String>
 cactor_remote :: RemotingSettings.public let transportSecurity: Option<TransportSecurity>
@@ -140,9 +144,12 @@ cactor_remote :: SimpleRemoteManager.public func getLocalAddress(): NetworkAddre
 cactor_remote :: SimpleRemoteManager.public func getReceiver(): SimpleRemoteReceiver
 cactor_remote :: SimpleRemoteManager.public func getSender(): SimpleRemoteSender
 cactor_remote :: SimpleRemoteManager.public func isActive(): Bool
+cactor_remote :: SimpleRemoteManager.public func observedPeerSubject(address: String, uid: UInt64): Option<String>
 cactor_remote :: SimpleRemoteManager.public func registerHandler(actorName: String, handler: (Message)->Unit): Unit
 cactor_remote :: SimpleRemoteManager.public func remoteActorOf(targetAddress: NetworkAddress, actorName: String): RemoteActorRef
+cactor_remote :: SimpleRemoteManager.public func requirePeerSubject(address: String, subject: String): Unit
 cactor_remote :: SimpleRemoteManager.public func requiresCookieSession(): Bool
+cactor_remote :: SimpleRemoteManager.public func requiresPeerSubject(): Bool
 cactor_remote :: SimpleRemoteManager.public func selfUid(): UInt64
 cactor_remote :: SimpleRemoteManager.public func sendControl(targetAddress: NetworkAddress, targetActor: String, message: Message): Unit
 cactor_remote :: SimpleRemoteManager.public func sendMessage(targetAddress: NetworkAddress, targetActor: String, message: Message): Unit

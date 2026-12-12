@@ -716,6 +716,10 @@ cactor_foundation.network :: DatagramReceived.public let payload: Array<UInt8>
 cactor_foundation.network :: DatagramReceived.public let receivedMono: MonoTime
 cactor_foundation.network :: DatagramReceived.public let remote: NetworkAddress
 cactor_foundation.network :: DatagramReceived.public let truncated: Option<Bool>
+cactor_foundation.network :: InboundConnection.public init(id: Int64, peer: Option<String>, subject: Option<String>)
+cactor_foundation.network :: InboundConnection.public let id: Int64
+cactor_foundation.network :: InboundConnection.public let peer: Option<String>
+cactor_foundation.network :: InboundConnection.public let subject: Option<String>
 cactor_foundation.network :: NetworkAddress.public func toString(): String
 cactor_foundation.network :: NetworkAddress.public init(host: String, port: Int32)
 cactor_foundation.network :: NetworkAddress.public let host: String
@@ -768,7 +772,7 @@ cactor_foundation.network :: TcpTransport.public func resetOutbound(address: Net
 cactor_foundation.network :: TcpTransport.public func securedConnectionCount(): Int64
 cactor_foundation.network :: TcpTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
 cactor_foundation.network :: TcpTransport.public func sendPriority(address: NetworkAddress, data: Array<UInt8>): Unit
-cactor_foundation.network :: TcpTransport.public func setConnectionHandler(onFrame: (Int64, Option<String>, Array<UInt8>)->Unit, onClose: (Int64)->Unit): Unit
+cactor_foundation.network :: TcpTransport.public func setConnectionHandler(onFrame: (InboundConnection, Array<UInt8>)->Unit, onClose: (Int64)->Unit): Unit
 cactor_foundation.network :: TcpTransport.public func setDataHandler(handler: (Array<UInt8>)->Unit): Unit
 cactor_foundation.network :: TcpTransport.public func setHandshake(handshake: TransportHandshake): Unit
 cactor_foundation.network :: TcpTransport.public func setMaxFrameBytes(maxBytes: Int64): Unit
@@ -789,13 +793,16 @@ cactor_foundation.network :: TransportFactory.public static func createTcpTransp
 cactor_foundation.network :: TransportFactory.public static func createTransport(protocol: TransportProtocol, address: NetworkAddress): NetworkTransport
 cactor_foundation.network :: TransportFactory.public static func createUdpTransport(address: NetworkAddress): NetworkTransport
 cactor_foundation.network :: TransportHandshake.func accept(hello: Array<UInt8>): Option<(Array<UInt8>, String)>
+cactor_foundation.network :: TransportHandshake.func acceptWithPeer(hello: Array<UInt8>, subject: Option<String>): Option<(Array<UInt8>, String)>
 cactor_foundation.network :: TransportHandshake.func confirm(peer: NetworkAddress, reply: Array<UInt8>): Bool
+cactor_foundation.network :: TransportHandshake.func confirmWithPeer(peer: NetworkAddress, reply: Array<UInt8>, subject: Option<String>): Bool
 cactor_foundation.network :: TransportHandshake.func hello(peer: NetworkAddress): Array<UInt8>
 cactor_foundation.network :: TransportProtocol.| TCP
 cactor_foundation.network :: TransportProtocol.| UDP
 cactor_foundation.network :: TransportSecurity.func describe(): String
 cactor_foundation.network :: TransportSecurity.func secureInbound(socket: TcpSocket, timeout: Duration): StreamingSocket
 cactor_foundation.network :: TransportSecurity.func secureOutbound(socket: TcpSocket, peer: NetworkAddress, timeout: Duration): StreamingSocket
+cactor_foundation.network :: TransportSecurity.func takePeerSubject(): Option<String>
 cactor_foundation.network :: UdpTransport.public func getLocalAddress(): NetworkAddress
 cactor_foundation.network :: UdpTransport.public func isActive(): Bool
 cactor_foundation.network :: UdpTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
@@ -822,6 +829,7 @@ cactor_foundation.network :: public let MAX_FRAME_SIZE: Int64
 cactor_foundation.network :: public let MAX_HANDSHAKE_FRAME: Int64
 cactor_foundation.network :: public let MAX_PENDING_BYTES: Int64
 cactor_foundation.network :: public struct DatagramReceived
+cactor_foundation.network :: public struct InboundConnection
 cactor_foundation.network :: public struct NetworkAddress
 cactor_foundation.network :: public struct NetworkPacket
 cactor_foundation.network :: public struct TcpTransportLimits

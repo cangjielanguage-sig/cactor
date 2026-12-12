@@ -5,7 +5,8 @@
 | 文件 | 内容 |
 |---|---|
 | `ca.pem` / `ca-key.pem` | 测试 CA |
-| `node.pem` / `node-key.pem` | 测试 CA 签发的节点证书（serverAuth + clientAuth，SAN localhost / 127.0.0.1） |
+| `node.pem` / `node-key.pem` | 测试 CA 签发的节点证书（CN=cactor-node，serverAuth + clientAuth，SAN localhost / 127.0.0.1） |
+| `node-b.pem` / `node-b-key.pem` | 同一 CA 签发、CN=cactor-node-b 的证书；用于验证"持有组密钥"不能替代具体节点身份 |
 | `rogue-ca.pem` | 另一个 CA |
 | `rogue.pem` / `rogue-key.pem` | 另一个 CA 签发、主题与 SAN 都与节点证书相同的"冒充"证书（应被拒绝） |
 

@@ -7,6 +7,8 @@
 
 ## [未发布]
 
+- W03 完成身份绑定：`RemotingSettings.withPeerSubjectRequired()` 要求每连接出示 TLS 证书主体，`SimpleRemoteManager.requirePeerSubject(address, subject)` 在启动前绑定地址，`observedPeerSubject()` 供诊断。主体来自本端信任 CA 的校验回调；单向认证或会话恢复拿不到主体时，要求主体的节点拒绝连接。分片重组预算按已认证对端汇总。
+
 - W03 新增 TCP 连接回调、`PeerSession` 和 `exposeWithAdmission`。ddata 校验报文与握手地址和 UID 是否一致。首次入站验证后更换共享密钥须新建远程管理器。启用共享密钥且传输无法提供会话时，ddata 拒绝投递。
 - `SimpleRemoteReceiver` 新增 `configureReassembly`、`reassemblyStats`。原生 TCP 分片按连接隔离，支持跨消息预算、首片超时以及断连和停机回收。
 

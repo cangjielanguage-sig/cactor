@@ -21,6 +21,7 @@ import cactor_core.message.StringMessage
 import cactor_cluster.ddata.*
 import cactor_cluster.membership.*
 import cactor_testkit.*
+import cactor_tests.unit.remote_semantics.{TEST_TLS_CA, TEST_TLS_NODE_CERT, TEST_TLS_NODE_KEY}
 
 let NO_ANTI_ENTROPY = Duration.second * 60
 let PRUNE_WAIT = Duration.second * 15
@@ -491,6 +492,36 @@ public class ReplicatorPruningTest {
             rb.join(a.getLocalAddress())
             rb.incrementCounterWith("ok", 5, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
             @Expect(ra.counterValue("ok"), 5)
+            ra.stop()
+            rb.stop()
+        } finally {
+            b.stop()
+            a.stop()
+            kitB.shutdown()
+            kitA.shutdown()
+        }
+    }
+
+    /** 要求 mTLS 证书主体时，合法副本仍能同步；主体缺失的连接在远程层就进不来 */
+    @TestCase
+    public func tlsSubjectAdmitsReplicaFrames(): Unit {
+        let kitA = ActorTestKit("mtls-a")
+        let kitB = ActorTestKit("mtls-b")
+        let a = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let b = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let tls = RemoteTls.fromPem(TEST_TLS_NODE_CERT, TEST_TLS_NODE_KEY, TEST_TLS_CA)
+        try {
+            for (remote in [a, b]) {
+                remote.configure(RemotingSettings.defaults().withTls(tls).withPeerSubjectRequired())
+                remote.start()
+            }
+            @Expect(a.requiresPeerSubject(), true)
+            let ra = Replicator(kitA.system, a, NO_ANTI_ENTROPY)
+            let rb = Replicator(kitB.system, b, NO_ANTI_ENTROPY)
+            rb.join(a.getLocalAddress())
+            rb.incrementCounterWith("secure", 7, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(ra.counterValue("secure"), 7)
+            @Expect(ra.rejectedReplicaFrames(), 0)
             ra.stop()
             rb.stop()
         } finally {

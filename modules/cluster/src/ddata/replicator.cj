@@ -1015,19 +1015,23 @@ public class Replicator {
         manager.exposeWithAdmission("replicator", actor, { session, message =>
             // 旧传输没有握手上下文时保留已有成员检查。启用共享密钥时禁止缺失上下文。
             let admitted = match (session) {
-                case None => !manager.requiresCookieSession()
+                case None => !manager.requiresCookieSession() && !manager.requiresPeerSubject()
                 case Some(peer) =>
-                    try {
-                        let r = FieldReader((message as StringMessage).getOrThrow().getContent())
-                        if (r.next() != REPLICATOR_PROTOCOL_VERSION) {
-                            false
-                        } else {
-                            r.next()
-                            let address = r.next()
-                            peer.matches(address, UInt64.parse(r.next()))
-                        }
-                    } catch (_: Exception) {
+                    if (manager.requiresPeerSubject() && peer.subject.isNone()) {
                         false
+                    } else {
+                        try {
+                            let r = FieldReader((message as StringMessage).getOrThrow().getContent())
+                            if (r.next() != REPLICATOR_PROTOCOL_VERSION) {
+                                false
+                            } else {
+                                r.next()
+                                let address = r.next()
+                                peer.matches(address, UInt64.parse(r.next()))
+                            }
+                        } catch (_: Exception) {
+                            false
+                        }
                     }
             }
             if (!admitted) { synchronized(s.lock) { s.rejectedFrames++ } }

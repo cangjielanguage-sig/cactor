@@ -228,7 +228,7 @@ class OutboundConnection {
             try {
                 let secured = sec.secureOutbound(sock, address, connectTimeout)
                 s.upgrade(secured)
-                subject = try { sec.peerSubject(secured) } catch (_: Exception) { None<String> }
+                subject = try { sec.takePeerSubject() } catch (_: Exception) { None<String> }
                 counters.securedConnections.fetchAdd(1)
             } catch (e: Exception) {
                 counters.handshakeFailures.fetchAdd(1)

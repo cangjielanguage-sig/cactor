@@ -540,7 +540,12 @@ public class RemotingCore {
     }
 
     func subjectAccepted(address: String, peerKey: String, subject: Option<String>): Bool {
-        synchronized(lock) { subjectAcceptedLocked(address, peerKey, subject) }
+        synchronized(lock) {
+            if (settings.requirePeerSubject && subject.isNone()) {
+                return false
+            }
+            subjectAcceptedLocked(address, peerKey, subject)
+        }
     }
     // 节点级预算满额而丢弃的消息数
     let nodeBudgetDropped = AtomicInt64(0)

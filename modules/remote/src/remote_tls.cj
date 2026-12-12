@@ -33,6 +33,9 @@ import stdx.crypto.common.{Certificate, PrivateKey}
 import stdx.net.tls.{TlsSocket, TlsServerConfig, TlsClientConfig, TlsClientIdentificationMode}
 import stdx.net.tls.common.{CertificateVerifyMode, TlsVersion}
 
+// 握手在校验回调所在线程完成；校验通过时记录对端主体，随后由传输层在同一线程取走
+let VERIFIED_SUBJECT: ThreadLocal<String> = ThreadLocal<String>()
+
 /** 只信任配置的 CA 的证书链校验（两端共用）；失败次数供诊断与测试 */
 class TrustedCaVerifier {
     private let base: VerifyOption
@@ -47,9 +50,15 @@ class TrustedCaVerifier {
 
     /** chain：对端出示的证书链，叶子证书在前 */
     func verify(chain: Array<Certificate>): Bool {
-        let ok = verifyX509(toX509(chain))
+        let certs = toX509(chain)
+        let ok = verifyX509(certs)
         if (!ok) {
             rejected.fetchAdd(1)
+        } else {
+            match (certs[0].subject.commonName) {
+                case Some(cn) => VERIFIED_SUBJECT.set(cn)
+                case None => ()
+            }
         }
         ok
     }
@@ -177,22 +186,15 @@ public class RemoteTls <: TransportSecurity {
     }
 
     /**
-     * 入站 TLS 握手后对端叶子证书的 commonName；单向认证（对端没出示证书）时为 None。
-     * 链校验仍由握手完成，这里只负责把已通过校验的证书主体交给传输层
+     * 取走本线程最近一次握手校验通过的对端主体。只采信本端 CA 校验回调看到的证书：
+     * 仓颉 1.2 的 stdx 未开放 peerCertificate，直接读 certificate 无法区分本端与对端。
+     * 单向认证或会话恢复跳过证书校验时返回 None
      */
-    public func peerSubject(stream: StreamingSocket): Option<String> {
-        let tls = match (stream as TlsSocket) {
-            case Some(t) => t
-            case None => return None<String>
+    public func takePeerSubject(): Option<String> {
+        match (VERIFIED_SUBJECT.get()) {
+            case Some(cn) where cn.isEmpty() => None<String>
+            case other => other
         }
-        let certs = match (tls.peerCertificate) {
-            case Some(c) => c
-            case None => return None<String>
-        }
-        if (certs.isEmpty()) {
-            return None<String>
-        }
-        certs[0].subject.commonName
     }
 
     private static func handshake(t: TlsSocket, timeout: Duration): StreamingSocket {

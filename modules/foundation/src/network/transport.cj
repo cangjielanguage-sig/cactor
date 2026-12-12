@@ -120,10 +120,10 @@ public interface TransportSecurity {
     func describe(): String
 
     /**
-     * secureInbound 返回的流上对端证书的主体（commonName）。没有证书、单向认证或不支持时返回 None，
-     * 调用方必须把 None 当作"身份未知"而不是"已通过"
+     * 取走本线程最近一次加密握手校验通过的对端主体；没有该信息时返回 None。
+     * 只应在 secureOutbound / secureInbound 返回后的同一线程调用，避免把并发握手的主体串到别的连接
      */
-    func peerSubject(stream: StreamingSocket): Option<String> {
+    func takePeerSubject(): Option<String> {
         None<String>
     }
 }

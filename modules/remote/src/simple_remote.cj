@@ -291,14 +291,16 @@ public class SimpleRemoteSender {
 class ChunkBuffer {
     let total: Int64
     let connection: Int64
+    let peer: Option<String>
     let parts = HashMap<Int64, Array<UInt8>>()
     var byteCount: Int64 = 0
     var expiry: Option<Timer> = None
     let deadline: MonoTime
 
-    init(total: Int64, connection: Int64, deadline: MonoTime) {
+    init(total: Int64, connection: Int64, peer: Option<String>, deadline: MonoTime) {
         this.total = total
         this.connection = connection
+        this.peer = peer
         this.deadline = deadline
     }
 
@@ -543,7 +545,8 @@ public class SimpleRemoteReceiver {
             if (chunk.id.size == 0 || chunk.id.size > 512) { rejectedChunks++; return }
             let key = "${connection}:${chunk.id}"
             let existing = reassembly.get(key)
-            let buf = existing ?? ChunkBuffer(chunk.total, connection, MonoTime.now() + assemblyTtl)
+            let peer = RECEIVED_PEER.get()
+            let buf = existing ?? ChunkBuffer(chunk.total, connection, peer, MonoTime.now() + assemblyTtl)
             if (MonoTime.now() >= buf.deadline) {
                 if (existing.isSome()) { discard(key, buf); expiredMessages++ }
                 return
@@ -558,16 +561,23 @@ public class SimpleRemoteReceiver {
                 if (previous != chunk.payload) { discard(key, buf); rejectedChunks++ }
                 return
             }
-            var connectionBytes: Int64 = 0
-            var connectionMessages: Int64 = 0
-            for ((_, pending) in reassembly where pending.connection == connection) {
-                connectionBytes += pending.byteCount
-                connectionMessages++
+            // 已认证对端可能同时开多条连接；预算按对端汇总，未认证连接只能各自计数。
+            var scopeBytes: Int64 = 0
+            var scopeMessages: Int64 = 0
+            for ((_, pending) in reassembly) {
+                let sameScope = match (peer) {
+                    case Some(p) => pending.peer == Some(p)
+                    case None => pending.connection == connection
+                }
+                if (sameScope) {
+                    scopeBytes += pending.byteCount
+                    scopeMessages++
+                }
             }
             let size = chunk.payload.size
-            if ((existing.isNone() && (reassembly.size >= maxPendingMessages || connectionMessages >= 64)) ||
+            if ((existing.isNone() && (reassembly.size >= maxPendingMessages || scopeMessages >= 64)) ||
                 retainedParts >= 16384 || size > maxRetainedBytes - retainedBytes ||
-                size > 2 * MAX_DECOMPRESSED_FRAME - connectionBytes || size > MAX_DECOMPRESSED_FRAME - buf.byteCount) {
+                size > 2 * MAX_DECOMPRESSED_FRAME - scopeBytes || size > MAX_DECOMPRESSED_FRAME - buf.byteCount) {
                 if (existing.isSome()) { discard(key, buf) }
                 rejectedChunks++
                 return
@@ -846,6 +856,24 @@ public class SimpleRemoteManager {
 
     public func requiresCookieSession(): Bool {
         core.currentSettings().secureCookie.isSome()
+    }
+
+    /** 是否要求每条连接出示 TLS 证书主体（mTLS） */
+    public func requiresPeerSubject(): Bool {
+        core.currentSettings().requirePeerSubject
+    }
+
+    /** 绑定某地址必须出示的证书主体（commonName）。须在 start 之前登记，只影响之后的握手 */
+    public func requirePeerSubject(address: String, subject: String): Unit {
+        if (isStarted()) {
+            throw IllegalStateException("证书主体绑定须在 start 之前配置")
+        }
+        core.requirePeerSubject(address, subject)
+    }
+
+    /** 某次握手观察到的证书主体（诊断；地址#启动标识） */
+    public func observedPeerSubject(address: String, uid: UInt64): Option<String> {
+        core.observedSubject(quarantineKey(address, uid))
     }
 
     /** 在最终投递前校验该消息的入站会话，含选择器和可靠重排路径。 */

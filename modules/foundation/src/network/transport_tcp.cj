@@ -421,7 +421,7 @@ public class TcpTransport <: NetworkTransport {
             let ok = try {
                 let secured = sec.secureInbound(client.raw, HANDSHAKE_READ_TIMEOUT)
                 client.upgrade(secured)
-                subject = try { sec.peerSubject(secured) } catch (_: Exception) { None<String> }
+                subject = try { sec.takePeerSubject() } catch (_: Exception) { None<String> }
                 counters.securedConnections.fetchAdd(1)
                 true
             } catch (e: Exception) {
@@ -438,7 +438,7 @@ public class TcpTransport <: NetworkTransport {
             }
         }
         if (let Some(h) <- currentHandshake()) {
-            if (!acceptHandshake(client, reader, h)) {
+            if (!acceptHandshake(client, reader, h, subject)) {
                 counters.handshakeRejected.fetchAdd(1)
                 synchronized(mutex) {
                     inbound.removeIf({ c => refEq(c, client) })
@@ -525,7 +525,7 @@ public class TcpTransport <: NetworkTransport {
         let (handler, callbacks) = synchronized(mutex) { (dataHandler, connectionHandler) }
         try {
             if (let Some(pair) <- callbacks) {
-                pair[0](connection, peer, payload)
+                pair[0](connection, payload)
             } else if (let Some(h) <- handler) {
                 h(payload)
             }
@@ -536,7 +536,8 @@ public class TcpTransport <: NetworkTransport {
     }
 
     /** 入站握手：限时读第一帧交给 accept，通过则回应答帧并登记对端标识 */
-    private func acceptHandshake(client: Channel, reader: FrameReader, h: TransportHandshake): Bool {
+    private func acceptHandshake(client: Channel, reader: FrameReader, h: TransportHandshake,
+        subject: Option<String>): Bool {
         try {
             client.setReadTimeout(HANDSHAKE_READ_TIMEOUT)
             let accepted = match (readFrameLimited(reader, MAX_HANDSHAKE_FRAME)) {
