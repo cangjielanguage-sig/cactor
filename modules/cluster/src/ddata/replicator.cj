@@ -130,16 +130,30 @@ class ReplicatorActor <: Actor {
     private func onGossip(text: String, context: ActorContext): Unit {
         try {
             let r = FieldReader(text)
-            match (r.next()) {
+            if (r.next() != REPLICATOR_PROTOCOL_VERSION) {
+                synchronized(store.lock) { store.rejectedFrames++ }
+                return
+            }
+            let kind = r.next()
+            let from = r.next()
+            let uid = UInt64.parse(r.next())
+            // 在解码值、更新序号或回复前检查一次。成员回调要在 store 锁外读取集群快照。
+            if (let Some(accept) <- synchronized(store.lock) { store.acceptsReplica }) {
+                if (!accept(from, uid)) {
+                    synchronized(store.lock) { store.rejectedFrames++ }
+                    return
+                }
+            }
+            match (kind) {
                 case "S" => onState(r)
-                case "D" => onDigest(r)
-                case "Q" => onRequest(r)
-                case "W" => onReplicaWrite(r)
-                case "WA" => onReplicaAck(r)
-                case "R" => onReplicaRead(r)
-                case "RA" => onReplicaReadAck(r)
-                case "DL" => onDelta(r, context)
-                case "DQ" => onDeltaRequest(r)
+                case "D" => onDigest(r, NetworkAddress.parse(from))
+                case "Q" => onRequest(r, NetworkAddress.parse(from))
+                case "W" => onReplicaWrite(r, NetworkAddress.parse(from))
+                case "WA" => onReplicaAck(r, from)
+                case "R" => onReplicaRead(r, NetworkAddress.parse(from))
+                case "RA" => onReplicaReadAck(r, from)
+                case "DL" => onDelta(r, context, from)
+                case "DQ" => onDeltaRequest(r, NetworkAddress.parse(from))
                 case _ => ()
             }
         } catch (_: Exception) {
@@ -153,6 +167,11 @@ class ReplicatorActor <: Actor {
 
     private func selfAddr(): String {
         manager.getLocalAddress().toString()
+    }
+
+    // 自定义 CRDT 分量名 selfNode 可以跨重启复用，成员准入必须使用本次启动的远程 UID。
+    private func frame(kind: String): FieldWriter {
+        FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put(kind).put(selfAddr()).put(manager.selfUid().toString())
     }
 
     private func onConsistentUpdate(c: ConsistentUpdate, context: ActorContext): Unit {
@@ -178,9 +197,7 @@ class ReplicatorActor <: Actor {
         op.replied.add(selfAddr())
         for (p in peers) { op.targets.add(p.toString()) }
         pendingOps[op.id] = op
-        let w = FieldWriter()
-        w.put("W")
-        w.put(selfAddr())
+        let w = frame("W")
         w.put(op.id)
         w.put(c.key)
         w.sb.append(commit.applied.next.encode())
@@ -206,7 +223,7 @@ class ReplicatorActor <: Actor {
         op.replied.add(selfAddr())
         for (p in peers) { op.targets.add(p.toString()) }
         pendingOps[op.id] = op
-        let text = FieldWriter().put("R").put(selfAddr()).put(op.id).put(c.key).done()
+        let text = frame("R").put(op.id).put(c.key).done()
         for (p in peers) {
             sendTo(p, text)
         }
@@ -214,17 +231,15 @@ class ReplicatorActor <: Actor {
     }
 
     /** 对方的一致性写：合并、应用，回确认 */
-    private func onReplicaWrite(r: FieldReader): Unit {
-        let from = NetworkAddress.parse(r.next())
+    private func onReplicaWrite(r: FieldReader, from: NetworkAddress): Unit {
         let id = r.nextInt()
         let key = r.next()
         let incoming = ReplicatedValue.decodeFrom(r)
         mergeEnvelope(key, incoming, decodeMarkers(r))
-        sendTo(from, FieldWriter().put("WA").put(selfAddr()).put(id).done())
+        sendTo(from, frame("WA").put(id).done())
     }
 
-    private func onReplicaAck(r: FieldReader): Unit {
-        let from = r.next()
+    private func onReplicaAck(r: FieldReader, from: String): Unit {
         let id = r.nextInt()
         if (let Some(op) <- pendingOps.get(id)) {
             // 只认本次写实际发往的节点：非目标节点的确认（伪造 / 过期）直接丢弃（P1-8）
@@ -242,13 +257,10 @@ class ReplicatorActor <: Actor {
     }
 
     /** 对方的一致性读：回送本地值（没有时回空） */
-    private func onReplicaRead(r: FieldReader): Unit {
-        let from = NetworkAddress.parse(r.next())
+    private func onReplicaRead(r: FieldReader, from: NetworkAddress): Unit {
         let id = r.nextInt()
         let key = r.next()
-        let w = FieldWriter()
-        w.put("RA")
-        w.put(selfAddr())
+        let w = frame("RA")
         w.put(id)
         match (synchronized(store.lock) { store.values.get(key) }) {
             case Some(v) =>
@@ -260,8 +272,7 @@ class ReplicatorActor <: Actor {
         sendTo(from, w.done())
     }
 
-    private func onReplicaReadAck(r: FieldReader): Unit {
-        let from = r.next()
+    private func onReplicaReadAck(r: FieldReader, from: String): Unit {
         let id = r.nextInt()
         let op = match (pendingOps.get(id)) {
             case Some(o) => o
@@ -301,8 +312,7 @@ class ReplicatorActor <: Actor {
     }
 
     /** 对方的摘要：把对方缺少或不同的键的值发给它，并请求本节点缺少或不同的键 */
-    private func onDigest(r: FieldReader): Unit {
-        let from = NetworkAddress.parse(r.next())
+    private func onDigest(r: FieldReader, from: NetworkAddress): Unit {
         let n = r.nextInt()
         let theirs = HashMap<String, String>()
         for (_ in 0..n) {
@@ -331,9 +341,7 @@ class ReplicatorActor <: Actor {
             sendTo(from, encodeState(send.toArray()))
         }
         if (!want.isEmpty()) {
-            let w = FieldWriter()
-            w.put("Q")
-            w.put(manager.getLocalAddress().toString())
+            let w = frame("Q")
             w.put(want.size)
             for (k in want) {
                 w.put(k)
@@ -343,8 +351,7 @@ class ReplicatorActor <: Actor {
     }
 
     /** 对方请求的键：回送当前值 */
-    private func onRequest(r: FieldReader): Unit {
-        let from = NetworkAddress.parse(r.next())
+    private func onRequest(r: FieldReader, from: NetworkAddress): Unit {
         let n = r.nextInt()
         let out = ArrayList<(String, ReplicatedValue)>()
         for (_ in 0..n) {
@@ -436,8 +443,7 @@ class ReplicatorActor <: Actor {
 
     /** 编码一组值（锁外：值不可变，见 ReplicaStore 注释） */
     private func encodeState(entries: Array<(String, ReplicatedValue)>): String {
-        let w = FieldWriter()
-        w.put("S")
+        let w = frame("S")
         w.put(entries.size)
         for ((k, v) in entries) {
             w.put(k)
@@ -800,10 +806,8 @@ class ReplicatorActor <: Actor {
     /** 同 encodeDelta，但 pruning 标记由调用方提供（本地更新已在提交锁内取过快照，避免再次取锁） */
     private func encodeDeltaWithMarkers(key: String, seq: Int64, payload: ReplicatedDelta,
         markers: Option<HashMap<String, PruningMarker>>): String {
-        let w = FieldWriter()
-        w.put("DL")
+        let w = frame("DL")
         w.put(selfNode)
-        w.put(selfAddr())
         w.put(key)
         w.put(seq)
         payload.encode(w)
@@ -835,9 +839,8 @@ class ReplicatorActor <: Actor {
      * 来源的增量：整值随时可合并（并把序号补齐到它）；增量只在序号恰好是下一个时应用，
      * 重复的丢弃，断档的不应用、向来源请求整值（1 s 内不重复请求，期间反熵也会补上）
      */
-    private func onDelta(r: FieldReader, context: ActorContext): Unit {
+    private func onDelta(r: FieldReader, context: ActorContext, originAddr: String): Unit {
         let origin = r.next()
-        let originAddr = r.next()
         let key = r.next()
         let seq = r.nextInt()
         let payload = ReplicatedDelta.decodeFrom(r)
@@ -896,7 +899,7 @@ class ReplicatorActor <: Actor {
 
     private func requestFull(gapKey: String, originAddr: String, key: String, context: ActorContext): Unit {
         gapRequested[gapKey] = monotonicNow()
-        sendTo(NetworkAddress.parse(originAddr), FieldWriter().put("DQ").put(selfAddr()).put(key).done())
+        sendTo(NetworkAddress.parse(originAddr), frame("DQ").put(key).done())
         context.timers.startSingleTimer("gap-${gapKey}", GapRetry(gapKey, originAddr, key), Duration.second)
     }
 
@@ -916,8 +919,7 @@ class ReplicatorActor <: Actor {
     }
 
     /** 对方发现了本节点该键的增量断档：回送整值与当前序号 */
-    private func onDeltaRequest(r: FieldReader): Unit {
-        let from = NetworkAddress.parse(r.next())
+    private func onDeltaRequest(r: FieldReader, from: NetworkAddress): Unit {
         let key = r.next()
         if (let Some(v) <- synchronized(store.lock) { store.values.get(key) }) {
             sendTo(from, encodeDelta(key, localSeq.get(key) ?? 0, ReplicatedDelta.Full(v)))
@@ -940,9 +942,7 @@ class ReplicatorActor <: Actor {
         }
         round++
         let target = peers[Int64(rnd.nextUInt64() % UInt64(peers.size))]
-        let w = FieldWriter()
-        w.put("D")
-        w.put(manager.getLocalAddress().toString())
+        let w = frame("D")
         w.put(mine.size)
         for ((k, d) in mine) {
             w.put(k)
@@ -1013,6 +1013,16 @@ public class Replicator {
         let id = selfNode
         this.actor = system.actorOf({ => ReplicatorActor(s, manager, gossipInterval, id, clock) }, actorName)
         manager.exposeActor("replicator", actor)
+    }
+
+    /** 校验入站帧声明的地址与启动 UID。集群绑定自动设置，独立使用默认允许单向同步。 */
+    public func setReplicaAdmission(accept: (String, UInt64) -> Bool): Unit {
+        synchronized(store.lock) { store.acceptsReplica = Some(accept) }
+    }
+
+    /** 因协议版本或成员准入被拒绝的帧数。 */
+    public func rejectedReplicaFrames(): Int64 {
+        synchronized(store.lock) { store.rejectedFrames }
     }
 
     /** 加入对等节点（双方都应 join 对方；只单向 join 时数据只向对方推送） */

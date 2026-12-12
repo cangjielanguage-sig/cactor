@@ -1,5 +1,7 @@
 # CActor 路线图
 
+> 2026-12-12 已完成 P2-19。ddata v3 接入集群成员快照，合并前校验地址与启动 UID。独立副本可配置 `setReplicaAdmission`，通过 `rejectedReplicaFrames()` 观察拒绝次数。升级时需统一协议版本。
+
 > 修订：2026-10-28，基于提交 `d652d59` 的全量代码核对。
 > 本文是项目唯一的路线图；`docs/zh/roadmap.md`、`docs/en/roadmap.md` 只保留指向本文的链接。
 > 设计细节和调研数据见 [docs/plan/20261028.md](docs/plan/20261028.md)（差距分析，R1–R8）、[docs/plan/20261029.md](docs/plan/20261029.md)（HTTP 与 API 重构，P0–P11）、[docs/plan/20261028-performance.md](docs/plan/20261028-performance.md)（性能对比）。本文把这两条计划合并成一条按版本推进的主线，并按代码现状修正了其中已经过时的描述。

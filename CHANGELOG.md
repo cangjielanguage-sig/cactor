@@ -7,6 +7,8 @@
 
 ## [未发布]
 
+- **P2-19，协议不兼容**。ddata v3 为所有帧增加版本、地址和启动 UID。v2 与 v3 不能混部，集群和独立副本均需统一升级。`ClusterReplicatorBinding.bind` 自动校验当前成员，拒绝未知、已 Down、已移除和旧实例的帧。独立副本仍支持单向同步，可通过 `setReplicaAdmission` 配置准入，`rejectedReplicaFrames()` 返回版本及准入拒绝总数。报文声明的身份仍需可信传输保障。
+
 ### 🛡️ 生产就绪度修复（2026-12-08，见 `docs/plan/20261208.md`）
 
 #### 💥 行为变更（需关注）

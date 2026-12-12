@@ -144,6 +144,7 @@ cactor_cluster.ddata :: Replicator.public func putInLWWMap(key: String, mapKey: 
 cactor_cluster.ddata :: Replicator.public func putInLWWMap(key: String, mapKey: String, value: String, timestamp: Int64): Unit
 cactor_cluster.ddata :: Replicator.public func putInMap(key: String, mapKey: String, value: String): Unit
 cactor_cluster.ddata :: Replicator.public func registerValue(key: String): Option<String>
+cactor_cluster.ddata :: Replicator.public func rejectedReplicaFrames(): Int64
 cactor_cluster.ddata :: Replicator.public func removeFromLWWMap(key: String, mapKey: String): Unit
 cactor_cluster.ddata :: Replicator.public func removeFromLWWMap(key: String, mapKey: String, timestamp: Int64): Unit
 cactor_cluster.ddata :: Replicator.public func removeFromMap(key: String, mapKey: String, value: String): Unit
@@ -154,6 +155,7 @@ cactor_cluster.ddata :: Replicator.public func setDeltaPropagation(enabled: Bool
 cactor_cluster.ddata :: Replicator.public func setElements(key: String): Array<String>
 cactor_cluster.ddata :: Replicator.public func setMembership(isLeader: ()->Bool, memberNodes: ()->Array<String>): Unit
 cactor_cluster.ddata :: Replicator.public func setRegister(key: String, value: String): Unit
+cactor_cluster.ddata :: Replicator.public func setReplicaAdmission(accept: (String, UInt64)->Bool): Unit
 cactor_cluster.ddata :: Replicator.public func stats(): (Int64, Int64, Int64)
 cactor_cluster.ddata :: Replicator.public func stop(): Unit
 cactor_cluster.ddata :: Replicator.public func subscribe(key: String, callback: (ReplicatedValue)->Unit): Unit

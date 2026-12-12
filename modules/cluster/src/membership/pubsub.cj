@@ -32,6 +32,15 @@ import cactor_persistence.{DurableStateStore, DurableTopic}
 public class ClusterReplicatorBinding {
     public static func bind(cluster: Cluster, replicator: Replicator): Unit {
         let me = cluster.selfAddress
+        // 直接查当前快照，避免依赖异步 join / leave 通知的先后顺序。Joining 阶段也允许同步。
+        replicator.setReplicaAdmission({ address, uid =>
+            let (view, terminated) = cluster.stateAndTerminated()
+            match (view.member(address)) {
+                case Some(m) => !terminated && address != me && m.uid == uid &&
+                    m.status != MemberStatus.Down && m.status != MemberStatus.Removed
+                case None => false
+            }
+        })
         // pruning（E64）：Leader 发起与执行，等全部未 Down 的成员都见过标记
         // 只在视图收敛时以 Leader 身份发起：未收敛时可能同时有两个节点自认为 Leader，各自发起会让数据被并入两次
         replicator.setMembership({ =>

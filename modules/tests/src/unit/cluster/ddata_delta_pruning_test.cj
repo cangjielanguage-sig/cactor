@@ -17,6 +17,7 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_foundation.network.{NetworkAddress, NetworkTransport, TcpTransport, TransportProtocol, TransportHandshake}
 import cactor_remote.*
+import cactor_core.message.StringMessage
 import cactor_cluster.ddata.*
 import cactor_cluster.membership.*
 import cactor_testkit.*
@@ -461,6 +462,44 @@ public class ReplicatorPruningTest {
         }
         a.shutdown()
         b.shutdown()
+    }
+
+    @TestCase
+    public func clusterAdmissionRejectsOutsiderAndStaleUid(): Unit {
+        let nodes = startCluster(2, "replica-admission", FAST)
+        let outsider = DNode("outside", NO_ANTI_ENTROPY)
+        let a = Replicator(nodes[0].kit.system, nodes[0].remote, NO_ANTI_ENTROPY)
+        let b = Replicator(nodes[1].kit.system, nodes[1].remote, NO_ANTI_ENTROPY, "custom-component")
+        try {
+            @Assert(awaitCondition(CLUSTER_WAIT, { => allUp(nodes, 2) }))
+            ClusterReplicatorBinding.bind(nodes[0].cluster, a)
+            ClusterReplicatorBinding.bind(nodes[1].cluster, b)
+            outsider.rep.join(nodes[0].addr())
+            let failure = consistencyFailure({ =>
+                outsider.rep.incrementCounterWith("outside", 9, WriteConsistency.WriteAll(DA5_SHORT)).get(CONVERGE)
+            })
+            @Expect(failure.isSome())
+            // 同一条 TCP 连接发送旧版整值和同址旧实例的整值，两者都不得触发合并。
+            let target = nodes[1].remote.remoteActorOf(nodes[0].addr(), "replicator")
+            let body = FieldWriter().put(1).put("stale").done() + ReplicatedValue.PNCounterValue(PNCounter()).encode() +
+                FieldWriter().put(0).done()
+            target.tell(StringMessage(FieldWriter().put("S").done() + body))
+            let stale = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(nodes[1].addr().toString())
+                .put((nodes[1].remote.selfUid() ^ 1u64).toString()).done()
+            target.tell(StringMessage(stale + body))
+            // 以拒绝计数确认 DL、W 和两条整值均已处理，避免在消息到达前断言。
+            @Expect(awaitCondition(CONVERGE, { => a.rejectedReplicaFrames() >= 4 }))
+            @Expect(a.get("outside").isNone())
+            @Expect(a.get("stale").isNone())
+            @Expect(a.stats()[2], 0)
+            b.incrementCounterWith("valid", 3, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(a.counterValue("valid"), 3)
+        } finally {
+            outsider.shutdown()
+            a.stop()
+            b.stop()
+            closeAll(nodes)
+        }
     }
 
     /** 集群绑定端到端：节点优雅离开后，Leader 自动清理它的数据，计数不变 */
