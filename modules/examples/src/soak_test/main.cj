@@ -5,7 +5,7 @@
  * 同时运行三类负载，持续给定的秒数：
  *   1. 收发：4 个生产者线程向 200 个顶层 Worker 持续发送消息（在途消息超过 2 万时等待，避免无界积压）；
  *   2. 创建 / 停止：Churn Actor 每 10ms 创建 50 个子 Actor、各发一条消息、再全部停止；
- *   3. 失败重启：约千分之一的消息让 Worker 抛异常，由默认监督策略重启。
+ *   3. 失败重启：约千分之一的消息让 Worker 抛异常，显式允许持续重启，以免故障注入耗尽默认的每分钟 10 次预算。
  * 按固定间隔在完整 GC 后记录存活堆。
  *
  * 自检（不满足时退出码 1）：
@@ -29,7 +29,8 @@ import std.convert.*
 import std.collection.*
 import std.runtime.{gc, getUsedHeapSize}
 import cactor.api.{CActorSystemFactory}
-import cactor_core.actor.{Actor, ActorContext, ActorRef}
+import cactor_core.actor.{Actor, ActorContext, ActorRef, PropsFactory}
+import cactor_core.supervision.DefaultSupervisionStrategy
 import cactor_core.message.{Message, MessageResult, StringMessage}
 
 class Counters {
@@ -134,7 +135,9 @@ main(args: Array<String>): Int64 {
     let interval = Duration.millisecond * max(500, seconds * 1000 / samples)
     let system = CActorSystemFactory.create("soak")
     let c = Counters()
-    let workers = Array<ActorRef>(200, { i => system.actorOf({ => Worker(c) }, "w${i}") })
+    let workerProps = PropsFactory.create<Actor>({ => Worker(c) })
+        .withSupervisorStrategy(DefaultSupervisionStrategy.restartAlways())
+    let workers = Array<ActorRef>(200, { i => system.actorOf(workerProps, "w${i}") })
     let paused = AtomicBool(false)
     let churn = system.actorOf({ => Churn(c, paused) }, "churn")
     let running = AtomicBool(true)
