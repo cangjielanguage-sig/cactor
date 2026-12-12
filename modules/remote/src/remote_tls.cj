@@ -176,6 +176,25 @@ public class RemoteTls <: TransportSecurity {
         handshake(TlsSocket.server(socket, serverConfig: serverConfig), timeout)
     }
 
+    /**
+     * 入站 TLS 握手后对端叶子证书的 commonName；单向认证（对端没出示证书）时为 None。
+     * 链校验仍由握手完成，这里只负责把已通过校验的证书主体交给传输层
+     */
+    public func peerSubject(stream: StreamingSocket): Option<String> {
+        let tls = match (stream as TlsSocket) {
+            case Some(t) => t
+            case None => return None<String>
+        }
+        let certs = match (tls.peerCertificate) {
+            case Some(c) => c
+            case None => return None<String>
+        }
+        if (certs.isEmpty()) {
+            return None<String>
+        }
+        certs[0].subject.commonName
+    }
+
     private static func handshake(t: TlsSocket, timeout: Duration): StreamingSocket {
         try {
             t.handshake(timeout: timeout) |> ignoreHandshakeResult

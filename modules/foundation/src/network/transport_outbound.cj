@@ -222,10 +222,13 @@ class OutboundConnection {
             return false
         }
         let s = Channel(sock)
+        var subject = None<String>
         // 加密握手先于应用层握手：身份与鉴权帧只在加密流上传输
         if (let Some(sec) <- securityOf()) {
             try {
-                s.upgrade(sec.secureOutbound(sock, address, connectTimeout))
+                let secured = sec.secureOutbound(sock, address, connectTimeout)
+                s.upgrade(secured)
+                subject = try { sec.peerSubject(secured) } catch (_: Exception) { None<String> }
                 counters.securedConnections.fetchAdd(1)
             } catch (e: Exception) {
                 counters.handshakeFailures.fetchAdd(1)
@@ -242,7 +245,7 @@ class OutboundConnection {
                 let reply = readFrameLimited(FrameReader(s), MAX_HANDSHAKE_FRAME)
                 s.setReadTimeout(None)
                 match (reply) {
-                    case Some(r) => h.confirm(address, r)
+                    case Some(r) => h.confirmWithPeer(address, r, subject)
                     case None => false
                 }
             } catch (e: Exception) {

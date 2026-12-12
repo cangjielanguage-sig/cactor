@@ -264,7 +264,7 @@ func parseChannelPrefix(prefix: String): Option<(String, UInt64)> {
 
 class InChannel {
     var expected: Int64 = 1
-    let buffer = HashMap<Int64, (ReliableEnvelope, String, Option<String>)>()
+    let buffer = HashMap<Int64, (ReliableEnvelope, String, Option<String>, Option<String>)>()
     var duplicates: Int64 = 0
 }
 
@@ -355,6 +355,11 @@ class RemoteHandshake <: TransportHandshake {
     }
 
     public func accept(hello: Array<UInt8>): Option<(Array<UInt8>, String)> {
+        acceptWithPeer(hello, None<String>)
+    }
+
+    /** 带 TLS 对端证书主体。主体与配置的地址要求不符时拒绝，不进入成员或 CRDT 状态 */
+    public func acceptWithPeer(hello: Array<UInt8>, subject: Option<String>): Option<(Array<UInt8>, String)> {
         let parts = String.fromUtf8(hello).split("|")
         if (parts.size != 7 || parts[0] != HELLO_KIND || parts[1] != HANDSHAKE_VERSION) {
             return core.rejectHandshake("非法的握手帧")
@@ -373,6 +378,9 @@ class RemoteHandshake <: TransportHandshake {
         if (let Some(reason) <- core.wireRejection(addr, wire)) {
             return core.rejectHandshake(reason)
         }
+        if (!core.subjectAccepted(addr, quarantineKey(addr, uid), subject)) {
+            return core.rejectHandshake("${addr} 的连接证书主体与配置不符")
+        }
         if (!core.admitPeer(addr, uid, inbound: true)) {
             return core.rejectHandshake("${addr}#${uid} 已被隔离或对端状态容量已满")
         }
@@ -384,6 +392,11 @@ class RemoteHandshake <: TransportHandshake {
     }
 
     public func confirm(peer: NetworkAddress, reply: Array<UInt8>): Bool {
+        confirmWithPeer(peer, reply, None<String>)
+    }
+
+    /** 带服务端证书主体；与配置要求不符时不确认连接 */
+    public func confirmWithPeer(peer: NetworkAddress, reply: Array<UInt8>, subject: Option<String>): Bool {
         let parts = String.fromUtf8(reply).split("|")
         if (parts.size != 7 || parts[0] != HELLO_ACK_KIND || parts[1] != HANDSHAKE_VERSION) {
             core.rejectHandshake("${peer.toString()} 的握手应答非法") |> ignoreRejected
@@ -401,6 +414,10 @@ class RemoteHandshake <: TransportHandshake {
         }
         if (let Some(reason) <- core.wireRejection(peer.toString(), wire)) {
             core.rejectHandshake(reason) |> ignoreRejected
+            return false
+        }
+        if (!core.subjectAccepted(peer.toString(), quarantineKey(peer.toString(), uid), subject)) {
+            core.rejectHandshake("${peer.toString()} 的证书主体与配置不符") |> ignoreRejected
             return false
         }
         if (!core.admitPeer(peer.toString(), uid)) {
@@ -487,6 +504,44 @@ public class RemotingCore {
     let gaveUp = AtomicInt64(0)
     let peerRestarts = AtomicInt64(0)
     let handshakesRejected = AtomicInt64(0)
+    // 地址 -> 该地址必须出示的证书主体；以及握手实际看到的 "地址#uid" -> 主体
+    private let expectedSubjects = HashMap<String, String>()
+    private let observedSubjects = HashMap<String, String>()
+
+    /** 登记某地址的 TLS 证书主体。只影响之后的握手；None 表示不要求 */
+    func requirePeerSubject(address: String, subject: String): Unit {
+        if (subject.isEmpty()) {
+            throw IllegalArgumentException("证书主体不能为空")
+        }
+        synchronized(lock) { expectedSubjects[address] = subject }
+    }
+
+    /** 握手时核对本次连接的主体；未配置要求时接受，但仍记录观察值 */
+    private func subjectAcceptedLocked(address: String, peerKey: String, subject: Option<String>): Bool {
+        match (subject) {
+            // 观察值是诊断信息：容量与已知对端一致，满了就不再记录，不能因此拒绝合法连接
+            case Some(s) => if (observedSubjects.contains(peerKey) || observedSubjects.size < settings.maxKnownPeers) {
+                observedSubjects[peerKey] = s
+            }
+            case None => ()
+        }
+        match (expectedSubjects.get(address)) {
+            case Some(expected) =>
+                match (subject) {
+                    case Some(s) => s == expected
+                    case None => false
+                }
+            case None => true
+        }
+    }
+
+    func observedSubject(peerKey: String): Option<String> {
+        synchronized(lock) { observedSubjects.get(peerKey) }
+    }
+
+    func subjectAccepted(address: String, peerKey: String, subject: Option<String>): Bool {
+        synchronized(lock) { subjectAcceptedLocked(address, peerKey, subject) }
+    }
     // 节点级预算满额而丢弃的消息数
     let nodeBudgetDropped = AtomicInt64(0)
     // 因对端启动标识已被隔离而拒绝的旧代信封数
@@ -915,7 +970,8 @@ public class RemotingCore {
         receiver.registerHandler(name, { m: Message, from: Option<String> =>
             if (let Some(check) <- accept) {
                 let session = match (RECEIVED_PEER.get()) {
-                    case Some(key) => Some(PeerSession(key, me.currentSettings().secureCookie.isSome()))
+                    case Some(key) => Some(PeerSession(key, me.currentSettings().secureCookie.isSome(),
+                        RECEIVED_SUBJECT.get()))
                     case None => None<PeerSession>
                 }
                 if (!check(session, m)) { return }
@@ -1603,7 +1659,8 @@ public class RemotingCore {
 
     private func onEnvelope(targetActor: String, e: ReliableEnvelope): Unit {
         let peer = RECEIVED_PEER.get()
-        let deliverable = ArrayList<(ReliableEnvelope, String, Option<String>)>()
+        let subject = RECEIVED_SUBJECT.get()
+        let deliverable = ArrayList<(ReliableEnvelope, String, Option<String>, Option<String>)>()
         let bufferLimit = settings.maxUnacked
         synchronized(lock) {
             // 被隔离的启动标识（对端重启后的旧实例、旧实例的在途信封）一律拒绝：
@@ -1646,7 +1703,7 @@ public class RemotingCore {
                 if (e.seq < ch.expected || ch.buffer.contains(e.seq)) {
                     duplicatesDropped.fetchAdd(1)
                 } else if (e.seq == ch.expected) {
-                    deliverable.add((e, targetActor, peer))
+                    deliverable.add((e, targetActor, peer, subject))
                     ch.expected++
                     while (let Some(next) <- ch.buffer.remove(ch.expected)) {
                         totalInboundBuffered.fetchSub(1)
@@ -1656,7 +1713,7 @@ public class RemotingCore {
                 } else if (ch.buffer.size < bufferLimit &&
                     totalInboundBuffered.load() < settings.maxInboundBuffered) {
                     // 节点级乱序缓冲上限：通道数多时每通道上限挡不住总量
-                    ch.buffer[e.seq] = (e, targetActor, peer)
+                    ch.buffer[e.seq] = (e, targetActor, peer, subject)
                     totalInboundBuffered.fetchAdd(1)
                 }
                 // 乱序缓冲已满时不缓存：发送端会重发，缺口补上后再按序收下
@@ -1664,11 +1721,15 @@ public class RemotingCore {
                 pendingAcks[e.channelId] = (e.replyAddress, ch.expected - 1)
             }
         }
-        for ((d, destination, originalPeer) in deliverable) {
+        for ((d, destination, originalPeer, originalSubject) in deliverable) {
             let from = if (d.senderInfo.isEmpty()) { None<String> } else { Some(d.senderInfo) }
             // 补齐缺口的连接不一定是先前乱序帧的来源。
             RECEIVED_PEER.set(originalPeer)
-            try { receiver.dispatch(destination, d.payload, from) } finally { RECEIVED_PEER.set(peer) }
+            RECEIVED_SUBJECT.set(originalSubject)
+            try { receiver.dispatch(destination, d.payload, from) } finally {
+                RECEIVED_PEER.set(peer)
+                RECEIVED_SUBJECT.set(subject)
+            }
         }
     }
 

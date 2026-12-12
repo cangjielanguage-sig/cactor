@@ -25,7 +25,7 @@ public class TcpTransport <: NetworkTransport {
     private let isRunning: AtomicBool
     private var dataHandler: Option<(Array<UInt8>) -> Unit>
     private let inboundSequence = AtomicInt64(1)
-    private var connectionHandler: Option<((Int64, Option<String>, Array<UInt8>) -> Unit, (Int64) -> Unit)> = None
+    private var connectionHandler: Option<((InboundConnection, Array<UInt8>) -> Unit, (Int64) -> Unit)> = None
     private let mutex: Mutex
     private var server: Option<TcpServerSocket>
     private let outbound: HashMap<String, OutboundConnection>
@@ -194,8 +194,8 @@ public class TcpTransport <: NetworkTransport {
         }
     }
 
-    /** 启动前设置。编号只在当前传输实例中唯一，不能用于认证。 */
-    public func setConnectionHandler(onFrame: (Int64, Option<String>, Array<UInt8>) -> Unit, onClose: (Int64) -> Unit): Unit {
+    /** 启动前设置。编号只在当前传输实例中唯一，不能用于认证；证书主体由安全层给出。 */
+    public func setConnectionHandler(onFrame: (InboundConnection, Array<UInt8>) -> Unit, onClose: (Int64) -> Unit): Unit {
         synchronized(mutex) {
             if (isRunning.load()) { throw IllegalStateException("请在 TCP 启动前设置连接回调") }
             connectionHandler = Some((onFrame, onClose))
@@ -415,10 +415,13 @@ public class TcpTransport <: NetworkTransport {
     private func readLoop(client: Channel): Unit {
         let header = Array<UInt8>(4, repeat: 0)
         let reader = FrameReader(client)
+        var subject = None<String>
         if (let Some(sec) <- currentSecurity()) {
             // 明文连接、证书不通过或握手超时：断开，帧不会交给握手与数据回调
             let ok = try {
-                client.upgrade(sec.secureInbound(client.raw, HANDSHAKE_READ_TIMEOUT))
+                let secured = sec.secureInbound(client.raw, HANDSHAKE_READ_TIMEOUT)
+                client.upgrade(secured)
+                subject = try { sec.peerSubject(secured) } catch (_: Exception) { None<String> }
                 counters.securedConnections.fetchAdd(1)
                 true
             } catch (e: Exception) {
@@ -449,7 +452,7 @@ public class TcpTransport <: NetworkTransport {
         synchronized(mutex) {
             for ((channel, key) in inboundPeers where refEq(channel, client)) { peer = Some(key) }
         }
-        let connection = inboundSequence.fetchAdd(1)
+        let connection = InboundConnection(inboundSequence.fetchAdd(1), peer, subject)
         let callbacks = synchronized(mutex) { connectionHandler }
         try {
             while (isRunning.load()) {
@@ -479,7 +482,7 @@ public class TcpTransport <: NetworkTransport {
                 // 对端在帧中途 RST 或停机关闭 socket 时 read 会抛异常，漏还一次就永久少一帧的预算
                 var delivered = false
                 try {
-                    delivered = readAndDeliver(reader, len, connection, peer)
+                    delivered = readAndDeliver(reader, len, connection)
                 } finally {
                     counters.releaseInboundBytes(len)
                 }
@@ -496,11 +499,11 @@ public class TcpTransport <: NetworkTransport {
             inboundPeers.removeIf({ p => refEq(p[0], client) })
         }
         client.close()
-        if (let Some(pair) <- callbacks) { pair[1](connection) }
+        if (let Some(pair) <- callbacks) { pair[1](connection.id) }
     }
 
     /** 在帧时限内读完负载并交给回调；对端关闭返回 false，超时与 I/O 异常向上抛出以关闭连接 */
-    private func readAndDeliver(reader: FrameReader, len: Int64, connection: Int64, peer: Option<String>): Bool {
+    private func readAndDeliver(reader: FrameReader, len: Int64, connection: InboundConnection): Bool {
         let payload = Array<UInt8>(len, repeat: 0)
         if (len > 0) {
             let deadline = MonoTime.now() + limits.inboundFrameReadTimeout
@@ -537,7 +540,7 @@ public class TcpTransport <: NetworkTransport {
         try {
             client.setReadTimeout(HANDSHAKE_READ_TIMEOUT)
             let accepted = match (readFrameLimited(reader, MAX_HANDSHAKE_FRAME)) {
-                case Some(first) => h.accept(first)
+                case Some(first) => h.acceptWithPeer(first, subject)
                 case None => None<(Array<UInt8>, String)>
             }
             client.setReadTimeout(None)

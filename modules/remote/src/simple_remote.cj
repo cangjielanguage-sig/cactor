@@ -27,15 +27,18 @@ let wireIncompatibleLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5
 // 用线程局部把它交给 deliverLocal，避免改动公开的 registerHandler 签名。
 let RECEIVED_TRACE: ThreadLocal<String> = ThreadLocal<String>()
 let RECEIVED_PEER = ThreadLocal<String>()
+let RECEIVED_SUBJECT = ThreadLocal<String>()
 
-/** 当前入站握手的地址与启动代数。共享密钥只能证明持有组密钥。 */
+/** 当前入站握手声明与安全层身份。共享密钥只证明持有组密钥；证书主体由 TLS 校验后给出。 */
 public struct PeerSession {
     private let key: String
     public let cookieVerified: Bool
+    public let subject: Option<String>
 
-    init(key: String, verified: Bool) {
+    init(key: String, verified: Bool, subject: Option<String>) {
         this.key = key
         this.cookieVerified = verified
+        this.subject = subject
     }
 
     public func matches(address: String, uid: UInt64): Bool {
@@ -365,10 +368,15 @@ public class SimpleRemoteReceiver {
         this.undeliverableCount = AtomicInt64(0)
         this.decodeFailures = AtomicInt64(0)
         if (let Some(tcp) <- (transport as TcpTransport) && !tcp.isActive()) {
-            tcp.setConnectionHandler({ id, peer, data =>
-                let previous = RECEIVED_PEER.get()
-                RECEIVED_PEER.set(peer)
-                try { processFrame(data, true, id) } finally { RECEIVED_PEER.set(previous) }
+            tcp.setConnectionHandler({ connection, data =>
+                let previousPeer = RECEIVED_PEER.get()
+                let previousSubject = RECEIVED_SUBJECT.get()
+                RECEIVED_PEER.set(connection.peer)
+                RECEIVED_SUBJECT.set(connection.subject)
+                try { processFrame(data, true, connection.id) } finally {
+                    RECEIVED_PEER.set(previousPeer)
+                    RECEIVED_SUBJECT.set(previousSubject)
+                }
             }, releaseConnection)
         } else {
             transport.setDataHandler({ data => processFrame(data, true, 0) })

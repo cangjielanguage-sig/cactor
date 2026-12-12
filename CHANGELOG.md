@@ -7,6 +7,9 @@
 
 ## [未发布]
 
+- W03 新增 TCP 连接回调、`PeerSession` 和 `exposeWithAdmission`。ddata 校验报文与握手地址和 UID 是否一致。首次入站验证后更换共享密钥须新建远程管理器。启用共享密钥且传输无法提供会话时，ddata 拒绝投递。
+- `SimpleRemoteReceiver` 新增 `configureReassembly`、`reassemblyStats`。原生 TCP 分片按连接隔离，支持跨消息预算、首片超时以及断连和停机回收。
+
 - W02 新增 `DatagramPort` 和 `DatagramReceived`。`UdpTransport` 按指定 IP 绑定，报告实际绑定端点及数据报来源。`setDataHandler` 与 `setDatagramHandler` 最后注册者生效。空载荷发送明确抛出 `IllegalArgumentException`。外部调用 `stop()` 等待接收回调退出，回调须及时返回。
 
 - **P2-19，协议不兼容**。ddata v3 为所有帧增加版本、地址和启动 UID。v2 与 v3 不能混部，集群和独立副本均需统一升级。`ClusterReplicatorBinding.bind` 自动校验当前成员，拒绝未知、已 Down、已移除和旧实例的帧。独立副本仍支持单向同步，可通过 `setReplicaAdmission` 配置准入，`rejectedReplicaFrames()` 返回版本及准入拒绝总数。报文声明的身份仍需可信传输保障。

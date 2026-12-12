@@ -88,6 +88,19 @@ public interface TransportHandshake {
 
     /** 连接方：校验应答帧；返回 false 时断开，本批帧按连接失败丢弃 */
     func confirm(peer: NetworkAddress, reply: Array<UInt8>): Bool
+
+    /**
+     * 接受方带安全层身份：subject 是 TLS 对端证书主体，未加密或单向认证时为 None。
+     * 默认忽略 subject，看到的仍是旧行为
+     */
+    func acceptWithPeer(hello: Array<UInt8>, subject: Option<String>): Option<(Array<UInt8>, String)> {
+        accept(hello)
+    }
+
+    /** 连接方带服务端证书主体；默认忽略 subject */
+    func confirmWithPeer(peer: NetworkAddress, reply: Array<UInt8>, subject: Option<String>): Bool {
+        confirm(peer, reply)
+    }
 }
 
 /**
@@ -105,6 +118,30 @@ public interface TransportSecurity {
 
     /** 描述（日志与诊断），例如 "TLS 1.3 mTLS" */
     func describe(): String
+
+    /**
+     * secureInbound 返回的流上对端证书的主体（commonName）。没有证书、单向认证或不支持时返回 None，
+     * 调用方必须把 None 当作"身份未知"而不是"已通过"
+     */
+    func peerSubject(stream: StreamingSocket): Option<String> {
+        None<String>
+    }
+}
+
+/** 入站连接在握手完成时的身份信息，只在连接建立时采集一次。 */
+public struct InboundConnection {
+    /** 本地连接编号，只在当前传输实例内唯一 */
+    public let id: Int64
+    /** 握手确认的对端标识（地址#启动标识）；没有握手或失败时为 None */
+    public let peer: Option<String>
+    /** 对端证书主体；未加密、单向认证或安全层无法提供时为 None */
+    public let subject: Option<String>
+
+    public init(id: Int64, peer: Option<String>, subject: Option<String>) {
+        this.id = id
+        this.peer = peer
+        this.subject = subject
+    }
 }
 
 /**
