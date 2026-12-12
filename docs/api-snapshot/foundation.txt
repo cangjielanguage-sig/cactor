@@ -768,6 +768,7 @@ cactor_foundation.network :: TcpTransport.public func resetOutbound(address: Net
 cactor_foundation.network :: TcpTransport.public func securedConnectionCount(): Int64
 cactor_foundation.network :: TcpTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
 cactor_foundation.network :: TcpTransport.public func sendPriority(address: NetworkAddress, data: Array<UInt8>): Unit
+cactor_foundation.network :: TcpTransport.public func setConnectionHandler(onFrame: (Int64, Option<String>, Array<UInt8>)->Unit, onClose: (Int64)->Unit): Unit
 cactor_foundation.network :: TcpTransport.public func setDataHandler(handler: (Array<UInt8>)->Unit): Unit
 cactor_foundation.network :: TcpTransport.public func setHandshake(handshake: TransportHandshake): Unit
 cactor_foundation.network :: TcpTransport.public func setMaxFrameBytes(maxBytes: Int64): Unit

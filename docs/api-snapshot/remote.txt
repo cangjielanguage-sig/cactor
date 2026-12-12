@@ -31,6 +31,8 @@ cactor_remote :: GoAwayReason.public static func parse(text: String): Option<GoA
 cactor_remote :: GoAwayReason.| FrameTooLarge
 cactor_remote :: GoAwayReason.| ProtocolError
 cactor_remote :: GoAwayReason.| Shutdown
+cactor_remote :: PeerSession.public func matches(address: String, uid: UInt64): Bool
+cactor_remote :: PeerSession.public let cookieVerified: Bool
 cactor_remote :: PeerWireProfile.public func toString(): String
 cactor_remote :: PeerWireProfile.public init(address: String, uid: UInt64, protocolVersion: Int64, capabilities: UInt64, negotiated: Bool, maxFrameBytes!: Int64 = 0, typeIds!: HashMap<String, UInt16>= HashMap<String, UInt16>())
 cactor_remote :: PeerWireProfile.public let address: String
@@ -133,12 +135,14 @@ cactor_remote :: RemotingSettings.public let secureCookie: Option<String>
 cactor_remote :: RemotingSettings.public let transportSecurity: Option<TransportSecurity>
 cactor_remote :: RemotingSettings.public static func defaults(): RemotingSettings
 cactor_remote :: SimpleRemoteManager.public func exposeActor(actorName: String, localRef: ActorRef): Unit
+cactor_remote :: SimpleRemoteManager.public func exposeWithAdmission(actorName: String, localRef: ActorRef, accept: (Option<PeerSession>, Message)->Bool): Unit
 cactor_remote :: SimpleRemoteManager.public func getLocalAddress(): NetworkAddress
 cactor_remote :: SimpleRemoteManager.public func getReceiver(): SimpleRemoteReceiver
 cactor_remote :: SimpleRemoteManager.public func getSender(): SimpleRemoteSender
 cactor_remote :: SimpleRemoteManager.public func isActive(): Bool
 cactor_remote :: SimpleRemoteManager.public func registerHandler(actorName: String, handler: (Message)->Unit): Unit
 cactor_remote :: SimpleRemoteManager.public func remoteActorOf(targetAddress: NetworkAddress, actorName: String): RemoteActorRef
+cactor_remote :: SimpleRemoteManager.public func requiresCookieSession(): Bool
 cactor_remote :: SimpleRemoteManager.public func selfUid(): UInt64
 cactor_remote :: SimpleRemoteManager.public func sendControl(targetAddress: NetworkAddress, targetActor: String, message: Message): Unit
 cactor_remote :: SimpleRemoteManager.public func sendMessage(targetAddress: NetworkAddress, targetActor: String, message: Message): Unit
@@ -149,6 +153,7 @@ cactor_remote :: SimpleRemoteManager.public func typedRemoteActorOf<T>(targetAdd
 cactor_remote :: SimpleRemoteManager.public func unexposeActor(actorName: String): Unit
 cactor_remote :: SimpleRemoteManager.public init(localAddress: NetworkAddress, protocol: TransportProtocol)
 cactor_remote :: SimpleRemoteManager.public init(transport: NetworkTransport)
+cactor_remote :: SimpleRemoteReceiver.public func configureReassembly(bytes: Int64, messages: Int64, ttl: Duration): Unit
 cactor_remote :: SimpleRemoteReceiver.public func dispatch(targetActor: String, message: Message, sender: Option<String>): Unit
 cactor_remote :: SimpleRemoteReceiver.public func getCompressedFrameCount(): Int64
 cactor_remote :: SimpleRemoteReceiver.public func getDecodeFailures(): Int64
@@ -161,6 +166,7 @@ cactor_remote :: SimpleRemoteReceiver.public func getWireIncompatibleCount(): In
 cactor_remote :: SimpleRemoteReceiver.public func handlerCount(): Int64
 cactor_remote :: SimpleRemoteReceiver.public func hasHandler(actorName: String): Bool
 cactor_remote :: SimpleRemoteReceiver.public func isActive(): Bool
+cactor_remote :: SimpleRemoteReceiver.public func reassemblyStats(): (Int64, Int64, Int64, Int64)
 cactor_remote :: SimpleRemoteReceiver.public func registerHandler(actorName: String, handler: (Message)->Unit): Unit
 cactor_remote :: SimpleRemoteReceiver.public func registerHandler(actorName: String, handler: (Message, Option<String>)->Unit): Unit
 cactor_remote :: SimpleRemoteReceiver.public func setInterceptor(f: (NetworkMessage)->Bool): Unit
@@ -274,6 +280,7 @@ cactor_remote :: public let MAX_DECOMPRESSED_FRAME: Int64
 cactor_remote :: public let REPLY_ENTRY_IDLE_TTL_MS: Int64
 cactor_remote :: public struct DroppedMessageEvent <: ToString
 cactor_remote :: public struct GoAwayInfo <: ToString
+cactor_remote :: public struct PeerSession
 cactor_remote :: public struct PeerWireProfile <: ToString
 cactor_remote :: public struct ReliableBudgetUsage
 cactor_remote :: public struct ReliableChannelStats

@@ -1012,7 +1012,27 @@ public class Replicator {
         let actorName = "replicator-${selfNode.replace("/", "_").replace(":", "_").replace("#", "_")}"
         let id = selfNode
         this.actor = system.actorOf({ => ReplicatorActor(s, manager, gossipInterval, id, clock) }, actorName)
-        manager.exposeActor("replicator", actor)
+        manager.exposeWithAdmission("replicator", actor, { session, message =>
+            // 旧传输没有握手上下文时保留已有成员检查。启用共享密钥时禁止缺失上下文。
+            let admitted = match (session) {
+                case None => !manager.requiresCookieSession()
+                case Some(peer) =>
+                    try {
+                        let r = FieldReader((message as StringMessage).getOrThrow().getContent())
+                        if (r.next() != REPLICATOR_PROTOCOL_VERSION) {
+                            false
+                        } else {
+                            r.next()
+                            let address = r.next()
+                            peer.matches(address, UInt64.parse(r.next()))
+                        }
+                    } catch (_: Exception) {
+                        false
+                    }
+            }
+            if (!admitted) { synchronized(s.lock) { s.rejectedFrames++ } }
+            admitted
+        })
     }
 
     /** 校验入站帧声明的地址与启动 UID。集群绑定自动设置，独立使用默认允许单向同步。 */

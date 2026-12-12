@@ -264,7 +264,7 @@ func parseChannelPrefix(prefix: String): Option<(String, UInt64)> {
 
 class InChannel {
     var expected: Int64 = 1
-    let buffer = HashMap<Int64, ReliableEnvelope>()
+    let buffer = HashMap<Int64, (ReliableEnvelope, String, Option<String>)>()
     var duplicates: Int64 = 0
 }
 
@@ -365,7 +365,7 @@ class RemoteHandshake <: TransportHandshake {
             case None => return core.rejectHandshake("握手中的启动标识非法")
         }
         let body = "${parts[0]}|${parts[1]}|${addr}|${uidText}|${tsText}|${parts[5]}"
-        if (!core.verifyMac(body, mac, tsText)) {
+        if (!core.verifyInbound(body, mac, tsText)) {
             return core.rejectHandshake("来自 ${addr} 的握手鉴权失败")
         }
         // 鉴权之后再看协议版本：未鉴权的帧不值得记录版本拒绝原因
@@ -434,6 +434,15 @@ public class RemotingCore {
     let receiver: SimpleRemoteReceiver
     private var managerValue: Option<SimpleRemoteManager> = None<SimpleRemoteManager>
     private var settings: RemotingSettings = RemotingSettings.defaults()
+    private var inboundVerified = false
+
+    func verifyInbound(body: String, mac: String, timestamp: String): Bool {
+        synchronized(lock) {
+            if (!verifyMac(body, mac, timestamp)) { return false }
+            inboundVerified = true
+            true
+        }
+    }
     private let lock = Mutex()
     private let running = AtomicBool(false)
     private let incarnation: UInt64
@@ -543,6 +552,10 @@ public class RemotingCore {
 
     func configure(s: RemotingSettings): Unit {
         synchronized(lock) {
+            // 允许先绑定随机端口再配置，但不能把已通过明文握手的连接升级成已认证会话。
+            if (inboundVerified && s.secureCookie != settings.secureCookie) {
+                throw IllegalStateException("首次入站验证后修改共享密钥需要新建远程管理器")
+            }
             // 缩容不能靠删除序号/去重状态完成，必须在覆盖旧设置前拒绝。
             if (outChannels.size > s.maxOutboundReliableChannels || inChannels.size > s.maxInboundReliableChannels) {
                 throw IllegalArgumentException("可靠通道预算不能低于已保留的通道数量")
@@ -888,6 +901,10 @@ public class RemotingCore {
     // ---------------- 暴露与发送方 ----------------
 
     func expose(name: String, ref: ActorRef): Unit {
+        exposeWithAdmission(name, ref, None)
+    }
+
+    func exposeWithAdmission(name: String, ref: ActorRef, accept: Option<(Option<PeerSession>, Message) -> Bool>): Unit {
         if (name.contains("|")) {
             throw IllegalArgumentException("暴露的名称不能包含 '|': ${name}")
         }
@@ -895,7 +912,16 @@ public class RemotingCore {
             exposed[name] = ref
         }
         let me = this
-        receiver.registerHandler(name, { m: Message, from: Option<String> => me.deliverLocal(ref, m, from) })
+        receiver.registerHandler(name, { m: Message, from: Option<String> =>
+            if (let Some(check) <- accept) {
+                let session = match (RECEIVED_PEER.get()) {
+                    case Some(key) => Some(PeerSession(key, me.currentSettings().secureCookie.isSome()))
+                    case None => None<PeerSession>
+                }
+                if (!check(session, m)) { return }
+            }
+            me.deliverLocal(ref, m, from)
+        })
     }
 
     func unexpose(name: String): Unit {
@@ -1576,7 +1602,8 @@ public class RemotingCore {
     }
 
     private func onEnvelope(targetActor: String, e: ReliableEnvelope): Unit {
-        let deliverable = ArrayList<ReliableEnvelope>()
+        let peer = RECEIVED_PEER.get()
+        let deliverable = ArrayList<(ReliableEnvelope, String, Option<String>)>()
         let bufferLimit = settings.maxUnacked
         synchronized(lock) {
             // 被隔离的启动标识（对端重启后的旧实例、旧实例的在途信封）一律拒绝：
@@ -1619,7 +1646,7 @@ public class RemotingCore {
                 if (e.seq < ch.expected || ch.buffer.contains(e.seq)) {
                     duplicatesDropped.fetchAdd(1)
                 } else if (e.seq == ch.expected) {
-                    deliverable.add(e)
+                    deliverable.add((e, targetActor, peer))
                     ch.expected++
                     while (let Some(next) <- ch.buffer.remove(ch.expected)) {
                         totalInboundBuffered.fetchSub(1)
@@ -1629,7 +1656,7 @@ public class RemotingCore {
                 } else if (ch.buffer.size < bufferLimit &&
                     totalInboundBuffered.load() < settings.maxInboundBuffered) {
                     // 节点级乱序缓冲上限：通道数多时每通道上限挡不住总量
-                    ch.buffer[e.seq] = e
+                    ch.buffer[e.seq] = (e, targetActor, peer)
                     totalInboundBuffered.fetchAdd(1)
                 }
                 // 乱序缓冲已满时不缓存：发送端会重发，缺口补上后再按序收下
@@ -1637,9 +1664,11 @@ public class RemotingCore {
                 pendingAcks[e.channelId] = (e.replyAddress, ch.expected - 1)
             }
         }
-        for (d in deliverable) {
+        for ((d, destination, originalPeer) in deliverable) {
             let from = if (d.senderInfo.isEmpty()) { None<String> } else { Some(d.senderInfo) }
-            receiver.dispatch(targetActor, d.payload, from)
+            // 补齐缺口的连接不一定是先前乱序帧的来源。
+            RECEIVED_PEER.set(originalPeer)
+            try { receiver.dispatch(destination, d.payload, from) } finally { RECEIVED_PEER.set(peer) }
         }
     }
 

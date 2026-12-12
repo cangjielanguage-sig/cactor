@@ -465,6 +465,43 @@ public class ReplicatorPruningTest {
     }
 
     @TestCase
+    public func cookieSessionBindsReplicaFrames(): Unit {
+        let kitA = ActorTestKit("session-a")
+        let kitB = ActorTestKit("session-b")
+        let a = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let b = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let settings = RemotingSettings.defaults().withSecureCookie("replica-session-test")
+        try {
+            for (remote in [a, b]) { remote.configure(settings); remote.start() }
+            let ra = Replicator(kitA.system, a, NO_ANTI_ENTROPY)
+            let rb = Replicator(kitB.system, b, NO_ANTI_ENTROPY)
+            let target = b.remoteActorOf(a.getLocalAddress(), "replicator")
+            // 独立副本没有成员过滤，拒绝只能来自连接绑定。
+            let body = FieldWriter().put(1).put("wrong").done() + ReplicatedValue.PNCounterValue(PNCounter()).encode() +
+                FieldWriter().put(0).done()
+            let header = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(a.getLocalAddress().toString())
+                .put(b.selfUid().toString()).done()
+            target.tell(StringMessage(header + body))
+            let stale = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(b.getLocalAddress().toString())
+                .put((b.selfUid() ^ 1u64).toString()).done()
+            b.tellReliable(target, StringMessage(stale + body))
+            @Assert(awaitCondition(CONVERGE, { => ra.rejectedReplicaFrames() == 2 }))
+            @Expect(ra.get("wrong").isNone())
+            @ExpectThrows[IllegalStateException](a.configure(RemotingSettings.defaults()))
+            rb.join(a.getLocalAddress())
+            rb.incrementCounterWith("ok", 5, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(ra.counterValue("ok"), 5)
+            ra.stop()
+            rb.stop()
+        } finally {
+            b.stop()
+            a.stop()
+            kitB.shutdown()
+            kitA.shutdown()
+        }
+    }
+
+    @TestCase
     public func clusterAdmissionRejectsOutsiderAndStaleUid(): Unit {
         let nodes = startCluster(2, "replica-admission", FAST)
         let outsider = DNode("outside", NO_ANTI_ENTROPY)

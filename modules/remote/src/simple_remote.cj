@@ -10,9 +10,11 @@ package cactor_remote
 
 import std.collection.*
 import std.sync.*
+import std.time.*
+import cactor_foundation.network.TcpTransport
 import cactor_core.actor.{ActorRef, ActorPath}
 import cactor_core.message.{Message, NetworkMessage, NetworkMessageSerializer, WireIncompatibleException,
-    UnsupportedWireFormatException, WireProtocol, DeserializationException}
+    UnsupportedWireFormatException, WireProtocol}
 import cactor_core.typed.{TypedActorRef, ClassicTypedRef, ensureTypedPayloadCodecRegistered, PromiseActorRef}
 import cactor_foundation.network.{NetworkTransport, NetworkAddress, TransportFactory, TransportProtocol}
 import cactor_foundation.logging.{Logger, Logging, LogRateLimiter}
@@ -24,6 +26,22 @@ let wireIncompatibleLog: LogRateLimiter = LogRateLimiter(10, Duration.minute * 5
 // 远程接收线程的当前 traceparent（P7/G2）：接收分发与本地投递在同一线程同步完成，
 // 用线程局部把它交给 deliverLocal，避免改动公开的 registerHandler 签名。
 let RECEIVED_TRACE: ThreadLocal<String> = ThreadLocal<String>()
+let RECEIVED_PEER = ThreadLocal<String>()
+
+/** 当前入站握手的地址与启动代数。共享密钥只能证明持有组密钥。 */
+public struct PeerSession {
+    private let key: String
+    public let cookieVerified: Bool
+
+    init(key: String, verified: Bool) {
+        this.key = key
+        this.cookieVerified = verified
+    }
+
+    public func matches(address: String, uid: UInt64): Bool {
+        key == quarantineKey(address, uid)
+    }
+}
 
 /** 已编码、待写出的帧及编码时用的对端参数 */
 struct EncodedFrame {
@@ -269,36 +287,33 @@ public class SimpleRemoteSender {
  */
 class ChunkBuffer {
     let total: Int64
+    let connection: Int64
     let parts = HashMap<Int64, Array<UInt8>>()
     var byteCount: Int64 = 0
+    var expiry: Option<Timer> = None
+    let deadline: MonoTime
 
-    init(total: Int64) {
+    init(total: Int64, connection: Int64, deadline: MonoTime) {
         this.total = total
+        this.connection = connection
+        this.deadline = deadline
     }
 
     /** 收下一片；集齐时返回完整帧 */
     func add(index: Int64, data: Array<UInt8>): Option<Array<UInt8>> {
-        if (total <= 0 || total > 4096 || index < 0 || index >= total) {
-            throw DeserializationException("非法的分片头 index=${index} total=${total}")
-        }
-        if (!parts.contains(index)) {
-            byteCount += data.size
-            if (byteCount > MAX_DECOMPRESSED_FRAME) {
-                throw DeserializationException("分片重组超过 ${MAX_DECOMPRESSED_FRAME} 字节上限")
-            }
-            parts[index] = data
-        }
+        byteCount += data.size
+        parts[index] = data
         if (parts.size < total) {
             return None<Array<UInt8>>
         }
-        let out = ArrayList<UInt8>()
+        let out = Array<UInt8>(byteCount, repeat: 0)
+        var offset: Int64 = 0
         for (i in 0..total) {
-            match (parts.get(i)) {
-                case Some(b) => out.add(all: b)
-                case None => return None<Array<UInt8>>
-            }
+            let part = parts[i]
+            part.copyTo(out, 0, offset, part.size)
+            offset += part.size
         }
-        Some(out.toArray())
+        Some(out)
     }
 }
 
@@ -322,8 +337,15 @@ public class SimpleRemoteReceiver {
     // 协商的入站单帧上限（F5）；TCP 传输在更底层也会按它裁掉超限连接，这里兜住测试替身与其他传输
     private var maxInboundFrame: Int64 = 16 * 1024 * 1024
     private var oversizeHandler: Option<(Int64, Option<String>) -> Unit> = None<(Int64, Option<String>) -> Unit>
-    // 大消息分片重组：(来源地址|id) -> 已收到的片
+    // 独立于单帧 TCP 预算，限制跨帧保留的数据和分片索引数量。
     private let reassembly = HashMap<String, ChunkBuffer>()
+    private var retainedBytes: Int64 = 0
+    private var retainedParts: Int64 = 0
+    private var maxRetainedBytes: Int64 = 64 * 1024 * 1024
+    private var maxPendingMessages: Int64 = 256
+    private var assemblyTtl = Duration.second * 30
+    private var rejectedChunks: Int64 = 0
+    private var expiredMessages: Int64 = 0
     private let reassembledFrames = AtomicInt64(0)
     private let compressedFrames = AtomicInt64(0)
     private let oversizeFrames = AtomicInt64(0)
@@ -342,7 +364,15 @@ public class SimpleRemoteReceiver {
         this.receivedCount = AtomicInt64(0)
         this.undeliverableCount = AtomicInt64(0)
         this.decodeFailures = AtomicInt64(0)
-        transport.setDataHandler(handleReceivedData)
+        if (let Some(tcp) <- (transport as TcpTransport) && !tcp.isActive()) {
+            tcp.setConnectionHandler({ id, peer, data =>
+                let previous = RECEIVED_PEER.get()
+                RECEIVED_PEER.set(peer)
+                try { processFrame(data, true, id) } finally { RECEIVED_PEER.set(previous) }
+            }, releaseConnection)
+        } else {
+            transport.setDataHandler({ data => processFrame(data, true, 0) })
+        }
     }
 
     public func start(): Unit {
@@ -352,8 +382,9 @@ public class SimpleRemoteReceiver {
     }
 
     public func stop(): Unit {
-        if (isStarted.compareAndSwap(true, false) && ownsTransport) {
-            transport.stop()
+        if (isStarted.compareAndSwap(true, false)) {
+            releaseConnection(-1)
+            if (ownsTransport) { transport.stop() }
         }
     }
 
@@ -383,12 +414,46 @@ public class SimpleRemoteReceiver {
         }
     }
 
-    private func handleReceivedData(data: Array<UInt8>): Unit {
-        processFrame(data, true)
+    /** 启动前配置未完成消息的总载荷、数量和从首片开始的生存期。 */
+    public func configureReassembly(bytes: Int64, messages: Int64, ttl: Duration): Unit {
+        if (bytes <= 0 || messages <= 0 || messages > 256 || ttl <= Duration.Zero) {
+            throw IllegalArgumentException("重组预算必须为正且消息数不能超过 256")
+        }
+        synchronized(mutex) {
+            if (isStarted.load()) { throw IllegalStateException("请在启动前配置重组预算") }
+            maxRetainedBytes = bytes
+            maxPendingMessages = messages
+            assemblyTtl = ttl
+        }
+    }
+
+    /** 未完成消息数、保留载荷字节、累计拒绝片数、累计过期消息数。 */
+    public func reassemblyStats(): (Int64, Int64, Int64, Int64) {
+        synchronized(mutex) { (reassembly.size, retainedBytes, rejectedChunks, expiredMessages) }
+    }
+
+    private func releaseConnection(connection: Int64): Unit {
+        synchronized(mutex) {
+            let keys = ArrayList<String>()
+            for ((key, buf) in reassembly where connection == -1 || buf.connection == connection) {
+                keys.add(key)
+            }
+            for (key in keys) { discard(key, reassembly[key]) }
+        }
+    }
+
+    private func discard(key: String, buf: ChunkBuffer): Unit {
+        reassembly.remove(key)
+        retainedBytes -= buf.byteCount
+        retainedParts -= buf.parts.size
+        if (let Some(timer) <- buf.expiry) {
+            buf.expiry = None
+            timer.cancel()
+        }
     }
 
     /** 解压 → 长度检查 → 反序列化 → 分片重组/分发；分片重组完成后递归进入本函数 */
-    private func processFrame(raw: Array<UInt8>, allowChunks: Bool): Unit {
+    private func processFrame(raw: Array<UInt8>, allowChunks: Bool, connection: Int64): Unit {
         // 入站上限只约束**线上的单帧**：分片重组后的逻辑消息、以及压缩帧解压出的原文，
         // 都可能大于单帧上限——这正是分片/压缩的意义。若在重组/解压后再查一次上限，
         // 刚拼好的大消息会被判成超限并回 GoAway（F5 用例 handshakeNegotiatesMaxFrameBytes 的根因）。
@@ -433,11 +498,10 @@ public class SimpleRemoteReceiver {
             return
         }
         // 大消息分片：不投递给业务，先按 (来源, id) 重组
-        if (allowChunks) {
-            if (let Some(chunk) <- (networkMessage.message as ChunkedPayload)) {
-                onChunk(networkMessage, chunk)
-                return
-            }
+        if (let Some(chunk) <- (networkMessage.message as ChunkedPayload)) {
+            if (!allowChunks) { decodeFailures.fetchAdd(1); return }
+            onChunk(connection, chunk)
+            return
         }
         receivedCount.fetchAdd(1)
         deliverDecoded(networkMessage)
@@ -465,34 +529,62 @@ public class SimpleRemoteReceiver {
     }
 
     /** 收片；集齐后把重组出的原始帧按普通帧处理（不再接受嵌套分片） */
-    private func onChunk(networkMessage: NetworkMessage, chunk: ChunkedPayload): Unit {
-        // 分片 id 已经包含发送方地址与序号（见 SimpleRemoteSender.sendChunked），
-        // 不再依赖帧尾的来源地址块——普通消息不为它多付字节。
-        let key = chunk.id
+    private func onChunk(connection: Int64, chunk: ChunkedPayload): Unit {
         let complete = synchronized(mutex) {
-            let buf = match (reassembly.get(key)) {
-                case Some(b) => b
-                case None =>
-                    let b = ChunkBuffer(chunk.total)
-                    reassembly[key] = b
-                    b
+            if (!isStarted.load()) { return }
+            if (chunk.id.size == 0 || chunk.id.size > 512) { rejectedChunks++; return }
+            let key = "${connection}:${chunk.id}"
+            let existing = reassembly.get(key)
+            let buf = existing ?? ChunkBuffer(chunk.total, connection, MonoTime.now() + assemblyTtl)
+            if (MonoTime.now() >= buf.deadline) {
+                if (existing.isSome()) { discard(key, buf); expiredMessages++ }
+                return
             }
-            let ready = try {
-                buf.add(chunk.index, chunk.payload)
-            } catch (e: Exception) {
-                reassembly.remove(key)
-                throw e
+            if (chunk.total != buf.total || chunk.total <= 0 || chunk.total > 4096 ||
+                chunk.index < 0 || chunk.index >= chunk.total || chunk.payload.size == 0 || chunk.target != CHUNK_TARGET) {
+                if (existing.isSome()) { discard(key, buf) }
+                rejectedChunks++
+                return
             }
-            if (ready.isSome()) {
-                reassembly.remove(key)
+            if (let Some(previous) <- buf.parts.get(chunk.index)) {
+                if (previous != chunk.payload) { discard(key, buf); rejectedChunks++ }
+                return
             }
+            var connectionBytes: Int64 = 0
+            var connectionMessages: Int64 = 0
+            for ((_, pending) in reassembly where pending.connection == connection) {
+                connectionBytes += pending.byteCount
+                connectionMessages++
+            }
+            let size = chunk.payload.size
+            if ((existing.isNone() && (reassembly.size >= maxPendingMessages || connectionMessages >= 64)) ||
+                retainedParts >= 16384 || size > maxRetainedBytes - retainedBytes ||
+                size > 2 * MAX_DECOMPRESSED_FRAME - connectionBytes || size > MAX_DECOMPRESSED_FRAME - buf.byteCount) {
+                if (existing.isSome()) { discard(key, buf) }
+                rejectedChunks++
+                return
+            }
+            if (existing.isNone()) {
+                // 旧定时器即使已进入回调也不能删除后续复用相同 id 的消息。
+                buf.expiry = Some(Timer.once(assemblyTtl, { =>
+                    synchronized(mutex) {
+                        if (let Some(active) <- reassembly.get(key) && refEq(active, buf)) {
+                            discard(key, buf)
+                            expiredMessages++
+                        }
+                    }
+                }))
+                reassembly[key] = buf
+            }
+            retainedBytes += size
+            retainedParts++
+            let ready = buf.add(chunk.index, chunk.payload)
+            if (ready.isSome()) { discard(key, buf) }
             ready
         }
-        match (complete) {
-            case Some(frame) =>
-                reassembledFrames.fetchAdd(1)
-                processFrame(frame, false)
-            case None => ()
+        if (let Some(frame) <- complete) {
+            reassembledFrames.fetchAdd(1)
+            processFrame(frame, false, connection)
         }
     }
 
@@ -697,9 +789,16 @@ public class SimpleRemoteManager {
             } catch (_: Exception) {
                 // 测试替身或不支持该设置的传输：远程层仍会用接收器的上限兜住
             }
-            transport.start()
-            sender.start()
+            // 首个连接可能在 transport.start 返回前到达，先允许接收器登记分片。
             receiver.start()
+            try {
+                transport.start()
+            } catch (e: Exception) {
+                receiver.stop()
+                started.store(false)
+                throw e
+            }
+            sender.start()
             core.start()
         }
     }
@@ -735,6 +834,16 @@ public class SimpleRemoteManager {
      */
     public func exposeActor(actorName: String, localRef: ActorRef): Unit {
         core.expose(actorName, localRef)
+    }
+
+    public func requiresCookieSession(): Bool {
+        core.currentSettings().secureCookie.isSome()
+    }
+
+    /** 在最终投递前校验该消息的入站会话，含选择器和可靠重排路径。 */
+    public func exposeWithAdmission(actorName: String, localRef: ActorRef,
+        accept: (Option<PeerSession>, Message) -> Bool): Unit {
+        core.exposeWithAdmission(actorName, localRef, Some(accept))
     }
 
     public func unexposeActor(actorName: String): Unit {
