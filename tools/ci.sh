@@ -125,6 +125,9 @@ guard tools/cluster_crash_demo.sh | grep -E "验证|重新加入|记录完整|�
 guard tools/cluster_chaos.sh | grep -E "✓|通过|失败"
 # 持久化日志：随机 kill -9 + 尾部零填充 / 写到一半，已确认的事件一条不少（E8′）
 guard tools/journal_crash_demo.sh | tail -2
+# 持久化日志跨进程（P1-20/P1-21）：两个真实 OS 进程并发写同一日志 + 压缩替换 inode 期间并发追加，
+# 校验无重复序号/无损坏、压缩后追加不丢写（crossProcessLock=true）
+guard tools/journal_multiprocess_test.sh | tail -3
 # 跨进程文件租约（DA4）：两个进程争抢、kill -9 持有者、ttl 后接手且 token 更大、旧 token 写入被 fencing 拒绝（约 3 s）
 guard tools/lease_contend_demo.sh | tail -1
 # 混合版本多进程验证（DA8 / DA6 / DA4 组合）：旧线协议模拟 + 租约 + kill -9 + 原端口重启（约 1 min）

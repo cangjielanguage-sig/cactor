@@ -7,6 +7,13 @@
  *   cactor_examples.journal_crash verify  <目录> <ACK 文件> <标识数> 校验：已确认的事件一条不少、序号从 1 连续、内容与序号对应
  *   cactor_examples.journal_crash bench   <目录>                    逐条 fsync、组提交、批量写入、不 fsync 四种方式的吞吐与 fsync 次数
  *
+ * 真实多进程验证（P1-20 / P1-21，配合 tools/journal_multiprocess_test.sh 使用）：以下子命令都用
+ * FileEventStore(crossProcessLock: true)，由脚本启动多个真实 OS 进程共享同一目录：
+ *   mp-append  <目录> <标识> <条数> <前缀>   每次从磁盘最高序号 +1 追加（冲突即重试），stdout 逐条 "ACK <标识> <序号>"，结束 "DONE <最高序号>"
+ *   mp-bulk    <目录> <标识> <条数> <负载>   快速批量追加（fsync=false）把文件撑过压缩阈值
+ *   mp-compact <目录> <标识> <删除水位>      调 deleteTo 触发惰性压缩，打印 "COMPACTED <最高序号>"
+ *   mp-verify  <目录> <标识> <ACK 文件>      重开校验：序号从 1 连续、每条内容与序号对应、ACK 过的序号都在
+ *
  * 写入方用 append(期望序号)：重启后从 highestSequenceNr 继续，不会与上一轮写入的事件交错。
  * 退出码：0 通过，1 失败。
  */
@@ -173,9 +180,108 @@ func bench(dir: String): Int64 {
     0
 }
 
+// ================= 真实多进程验证（P1-20 / P1-21） =================
+
+/**
+ * 以"读最高序号 → 期望序号 append → 冲突重试"的方式追加 count 条。
+ * 多个进程同时跑时，成功的每一次都恰好推进一个序号；被别的进程抢先时抛 JournalConflictException，
+ * 重试即从新的最高序号继续。eventData 写成 "<标识>#<序号>"，供 mp-verify 校验内容与序号对应。
+ */
+func mpAppend(dir: String, id: String, count: Int64, prefix: String): Int64 {
+    let store = FileEventStore(dir, fsync: false, crossProcessLock: true)
+    var done: Int64 = 0
+    while (done < count) {
+        let next = store.highestSequenceNr(id) + 1
+        let ev = BasicEvent("${prefix}-${next}", id, "T", "${id}#${next}")
+        try {
+            store.append(id, [ev], next - 1)
+            println("ACK ${id} ${next}")
+            done++
+        } catch (_: JournalConflictException) {
+            // 另一进程先推进了序号：重读最高序号后重试（这正是跨进程锁要保证的行为）
+        }
+    }
+    println("DONE ${store.highestSequenceNr(id)}")
+    0
+}
+
+/** 快速批量追加（不 fsync），把日志撑过压缩阈值，为并发压缩场景准备足够多的已删除记录 */
+func mpBulk(dir: String, id: String, count: Int64, payload: String): Int64 {
+    let store = FileEventStore(dir, fsync: false, crossProcessLock: true)
+    var seq = store.highestSequenceNr(id)
+    var padBuilder = payload
+    // 每条记录带一段重复负载，让文件快速超过 COMPACT_THRESHOLD_BYTES（256 KiB）
+    for (_ in 0..8) {
+        padBuilder += payload
+    }
+    let pad = padBuilder
+    let batch = 64
+    var i: Int64 = 0
+    while (i < count) {
+        let n = min(batch, count - i)
+        let base = seq
+        let events = Array<Event>(n, { k =>
+            let s = base + k + 1
+            BasicEvent("bulk-${s}", id, "T", "${id}#${s}|${pad}")
+        })
+        seq = store.append(id, events, seq)
+        i += n
+    }
+    println("DONE ${store.highestSequenceNr(id)}")
+    0
+}
+
+/** 调 deleteTo 触发惰性压缩（已删记录过半且文件超阈值时重写整个文件 → 替换 inode） */
+func mpCompact(dir: String, id: String, upTo: Int64): Int64 {
+    let store = FileEventStore(dir, fsync: false, crossProcessLock: true)
+    store.deleteTo(id, upTo)
+    println("COMPACTED ${store.highestSequenceNr(id)}")
+    0
+}
+
+/**
+ * 重开校验：期望日志仍完整可读——从 fromSeq 起序号连续、每条内容以 "<标识>#<序号>" 开头
+ * （mp-append 写的就是它，mp-bulk 在其后接负载）、ACK 文件里确认过的序号都存在。
+ * 返回 0 通过、1 失败。ACK 文件每行形如 "ACK <标识> <序号>"（脚本从 mp-append 的 stdout 抓取）。
+ */
+func mpVerify(dir: String, id: String, ackFile: String, fromSeq: Int64): Int64 {
+    let store = FileEventStore(dir, fsync: false, crossProcessLock: true)
+    let highest = store.highestSequenceNr(id)
+    let envs = store.replay(id, fromSeq, Int64.Max)
+    let expected = if (highest >= fromSeq) { highest - fromSeq + 1 } else { 0 }
+    var contiguous = envs.size == expected
+    for (j in 0..envs.size) {
+        let seq = fromSeq + j
+        if (envs[j].sequenceNr != seq || !envs[j].event.getEventData().startsWith("${id}#${seq}")) {
+            contiguous = false
+        }
+    }
+    let acked = HashMap<Int64, Bool>()
+    if (exists(ackFile)) {
+        for (line in String.fromUtf8(File.readFrom(ackFile)).split("\n")) {
+            let parts = line.split(" ")
+            if (parts.size == 3 && parts[0] == "ACK" && parts[1] == id) {
+                match (Int64.tryParse(parts[2])) {
+                    case Some(s) => acked[s] = true
+                    case None => ()
+                }
+            }
+        }
+    }
+    var missing: Int64 = 0
+    for ((seq, _) in acked) {
+        if (seq > highest) {
+            missing++
+        }
+    }
+    let ok = contiguous && missing == 0
+    println("Verify ${id}：最高序号 ${highest}，恢复 ${envs.size}，ACK ${acked.size}，缺失 ${missing}，序号连续 ${contiguous} —— ${if (ok) { "通过" } else { "失败" }}")
+    if (ok) { 0 } else { 1 }
+}
+
 main(args: Array<String>): Int64 {
     if (args.size < 2) {
-        eprintln("用法: journal_crash writer|corrupt|verify|bench <目录> ...")
+        eprintln("用法: journal_crash writer|corrupt|verify|bench|mp-* <目录> ...")
         return 2
     }
     match (args[0]) {
@@ -183,6 +289,11 @@ main(args: Array<String>): Int64 {
         case "corrupt" where args.size >= 3 => corrupt(args[1], args[2])
         case "verify" where args.size >= 4 => verify(args[1], args[2], Int64.parse(args[3]))
         case "bench" => bench(args[1])
+        case "mp-append" where args.size >= 5 => mpAppend(args[1], args[2], Int64.parse(args[3]), args[4])
+        case "mp-bulk" where args.size >= 5 => mpBulk(args[1], args[2], Int64.parse(args[3]), args[4])
+        case "mp-compact" where args.size >= 4 => mpCompact(args[1], args[2], Int64.parse(args[3]))
+        case "mp-verify" where args.size >= 4 => mpVerify(args[1], args[2], args[3],
+            if (args.size >= 5) { Int64.parse(args[4]) } else { 1 })
         case _ =>
             eprintln("参数不对：${String.join(args, delimiter: " ")}")
             2
