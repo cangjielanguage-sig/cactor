@@ -19,3 +19,4 @@ cactor_cluster = { path = "../cluster" }
 cactor_platform = { path = "../platform" }
 cactor_streams = { path = "../streams" }
 cactor_cstate = { path = "../cstate" }
+cactor_bootstrap = { path = "../bootstrap" }

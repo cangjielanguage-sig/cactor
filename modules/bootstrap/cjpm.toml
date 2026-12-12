@@ -1,0 +1,15 @@
+[package]
+name = "cactor_bootstrap"
+version = "1.3.0"
+description = "组合根：严格配置解析、provider 能力校验与组件生命周期"
+cjc-version = "1.2.0"
+license = ["MIT"]
+repository = "https://gitcode.com/Cangjie-SIG/cactor.git"
+output-type = "static"
+
+[dependencies]
+cactor_foundation = { path = "../foundation" }
+cactor_core = { path = "../core" }
+cactor_runtime = { path = "../runtime" }
+cactor_remote = { path = "../remote" }
+cactor = { path = "../cactor" }

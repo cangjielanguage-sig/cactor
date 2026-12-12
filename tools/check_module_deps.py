@@ -25,6 +25,7 @@ LAYERS = {
     "cactor_cluster": 5,
     "cactor_cstate": 6,
     "cactor_platform": 6,
+    "cactor_bootstrap": 6,
     "cactor_tests": 7,
     "cactor_examples": 7,
 }

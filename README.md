@@ -190,6 +190,7 @@ CActorSystemFactory → typedActorOf → TypedActorRef
 | testkit | `cactor_testkit` | `TestProbe`、`BehaviorTestKit`、`ManualTime`、故障注入 |
 | platform | `cactor_platform` | 会话寻址与休眠、受监督执行、持久流、Edge、MCP、鉴权 |
 | cstate | `cactor_cstate` | 状态机（实验性，已冻结） |
+| bootstrap | `cactor_bootstrap` | 严格配置解析、provider 注册与能力校验、组件装配与生命周期 |
 | tests | `cactor_tests` | 单元与集成测试 |
 | examples | `cactor_examples` | 教程示例与端到端应用示例 |
 
