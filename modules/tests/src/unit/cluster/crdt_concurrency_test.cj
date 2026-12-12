@@ -127,55 +127,50 @@ public class CrdtConcurrencyTest {
         @Expect(errors.load(), 0)
     }
 
-    /**
-     * Replicator 读路径与本地更新并发：get() 的"锁内编码 + 锁外解码"必须让
-     * encode/merge 的遍历互斥。持续写入由 Replicator Actor 线程执行 merge，
-     * 多个读线程同时读，验证不再出现并发遍历崩溃。
-     */
+    /** 读线程在锁外遍历不可变快照，Actor 同时更新 ORSet。 */
     @TestCase
     public func testConcurrentReadsDuringLocalUpdates(): Unit {
         let node = Node("rep-crdt-concurrent", None<NetworkTransport>)
-        let stop = AtomicBool(false)
         let keys: Int64 = 20
-        let readers = 4
-        let futures = ArrayList<Future<Unit>>()
-
-        for (r in 0..readers) {
-            futures.add(spawn {
-                var i: Int64 = 0
-                while (!stop.load() && i < 200000) {
-                    let k = "set-${i % keys}"
-                    match (node.rep.get(k)) {
-                        case Some(ORSetValue(s)) =>
-                            // 在锁外遍历：返回的是存储里的不可变值本身，Actor 线程同时在生成新值
-                            s.elements()
-                        case _ => ()
-                    }
-                    node.rep.setElements(k)
-                    node.rep.keys()
-                    node.rep.stats()
-                    i++
-                }
-            })
-        }
-
-        // 持续本地更新（Replicator Actor 线程做 ORSet.add / merge）
-        for (i in 0..4000) {
-            node.rep.addToSetAsync("set-${i % keys}", "element-${i}")
-        }
         let expected: Int64 = 4000 / keys
-        // 按"写入是否在推进"判定而不是总时长（DA8）：4 个读线程持续抢 store 锁，机器超载时持锁的读线程
-        // 被抢占，写入方每次取锁都要等一个调度时间片，4000 次本地更新整体可能超过固定的 20 s，
-        // 但一直在推进。真正要抓的回归（读路径压住写入 / 死锁）表现为写入停滞：20 s 内一个元素都没有新增
-        @Expect(awaitWhileProgressing(Duration.second * 20, { => node.rep.setElements("set-0").size }, { n =>
-            n >= expected
-        }), true)
-        stop.store(true)
-        for (f in futures) {
-            f.get()
+        let completed = AtomicInt64(0)
+        let stop = AtomicBool(false)
+        let futures = ArrayList<Future<Unit>>()
+        // 每轮最后一个键更新后发布进度，避免写线程被抢占时读者不断分配相同快照。
+        node.rep.subscribe("set-${keys - 1}", { _ => completed.fetchAdd(1); () })
+        try {
+            for (r in 0..4) {
+                futures.add(spawn {
+                    for (round in 0..expected) {
+                        if (!awaitCondition(Duration.second * 20, { => stop.load() || completed.load() >= round })) {
+                            throw Exception("并发读取等待写入第 ${round} 轮超时")
+                        }
+                        if (stop.load()) { break }
+                        for (i in 0..keys) {
+                            let k = "set-${(i + r) % keys}"
+                            match (node.rep.get(k)) {
+                                case Some(ORSetValue(s)) => s.elements()
+                                case _ => ()
+                            }
+                            node.rep.setElements(k)
+                            node.rep.keys()
+                            node.rep.stats()
+                        }
+                    }
+                })
+            }
+            for (i in 0..4000) {
+                node.rep.addToSetAsync("set-${i % keys}", "element-${i}")
+            }
+            @Expect(awaitWhileProgressing(Duration.second * 20, { => completed.load() }, { n => n >= expected }), true)
+            for (f in futures) { f.get() }
+            for (i in 0..keys) {
+                @Expect(node.rep.setElements("set-${i}").size, expected)
+            }
+        } finally {
+            stop.store(true)
+            node.shutdown()
         }
-        @Expect(node.rep.setElements("set-0").size, expected)
-        node.shutdown()
     }
 
     /**
