@@ -2461,3 +2461,4 @@ Foundation Layer (基础设施层) ← 并发、序列化、网络
 ---
 
 *发行步骤与兼容性要求见 [发布指南](docs/RELEASE.md)。*
+- **拆分核心分布式巨型文件**（P2-20 扩展）：`sharding.cj` 2827→352（拆出 sharding_hash / codec / settings / protocol / region）、`remoting.cj` 2529→636（拆出 remoting_reliable 可靠投递）、`replicator.cj` 2381→1759（拆出 replicator_encoding / values）、`membership.cj` 2236→1331（拆出 membership_member / gossip / compat）。全部按分区注释纯移动、零逻辑改动，公开 API 快照零差异，全量测试 1233/1233 通过。
