@@ -102,6 +102,8 @@ public class CActorRuntime {
         // 创建Guardian Actors（用户 Guardian 承担全局 Actor 预算 C1）
         this.systemGuardian = RuntimeSystemGuardian(actorSystem)
         this.userGuardian = RuntimeUserGuardian(actorSystem, config.scheduler, config.effectiveActorLimit())
+        // P2-11：系统 Actor 也走真实 Actor Cell —— 由用户 Guardian 承载创建（路径前缀 /system）
+        this.systemGuardian.bindCellHost(this.userGuardian)
 
         // G2-2：不再创建 runtime MailboxFactory / HighPerformanceActorSystem（不承载用户 Actor）
 

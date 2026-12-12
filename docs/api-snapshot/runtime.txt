@@ -178,6 +178,7 @@
 ? :: RunDurationMetrics.public static func record(mode: String, nanos: Int64): Unit
 ? :: RunDurationMetrics.public static func runCount(mode: String): Int64
 ? :: RunDurationMetrics.public static func totalNanos(mode: String): Int64
+? :: RuntimeSystemGuardian.public func bindCellHost(host: RuntimeUserGuardian): Unit
 ? :: RuntimeSystemGuardian.public func createSystemActor(props: Props<Actor>, name: String): ActorRef
 ? :: RuntimeSystemGuardian.public func createUserGuardian(): ActorRef
 ? :: RuntimeSystemGuardian.public func getSystemActor(name: String): Option<ActorRef>

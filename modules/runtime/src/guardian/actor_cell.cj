@@ -83,6 +83,12 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
     let guardian: RuntimeUserGuardian
     let parentCell: Option<SimpleUserActorRef>
     private let executor: CellExecutor
+    // P2-11：顶层 Cell 的路径前缀覆盖（系统 Actor 用 "/system"，用户 Actor 缺省 "/user"）。
+    // 子 Cell 的路径由父链拼出，不使用该字段。
+    private let pathPrefixOverride: Option<String>
+    // P2-11：是否计入全局 Actor 预算（C1）与存活计数。系统 Actor 由运行时自己创建、数量固定，
+    // 不计入用户预算，避免挤占用户的 maxActors 名额；终止时也不递减计数（否则计数会偏负）。
+    private let budgetTracked: Bool
 
     // 共享的空容器：只读路径返回它们，写路径一律先分配真实容器
     private static let EMPTY_CHILD_MAP: HashMap<String, SimpleUserActorRef> = HashMap<String, SimpleUserActorRef>(0)
@@ -364,7 +370,8 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
     }
 
     init(name: String, actor: Actor, factory: () -> Actor, guardian: RuntimeUserGuardian,
-        parent: Option<SimpleUserActorRef>, props: Props<Actor>) {
+        parent: Option<SimpleUserActorRef>, props: Props<Actor>, pathPrefixOverride!: Option<String> = None<String>,
+        budgetTracked!: Bool = true) {
         this.actor = actor
         this.actorFactory = factory
         this.actorName = name
@@ -374,6 +381,8 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
         }
         this.guardian = guardian
         this.parentCell = parent
+        this.pathPrefixOverride = pathPrefixOverride
+        this.budgetTracked = budgetTracked
         this.childStrategy = props.getSupervisorStrategy()
         this.executor = ActorCellDispatcher.forName(props.getDispatcher())
         this.affinity = executor.nextAffinity()
@@ -396,10 +405,18 @@ public class SimpleUserActorRef <: RunLink & ActorRef & ActorContext {
 
     // 完整路径按需拼接：顶层 = "/user/<名字>"，子 Actor = 父路径 + "/" + 名字。
     // 路径字符串不再常驻每个 Cell（原先每个 Actor 常驻一份完整路径，约 143 字节）。
+    /** P2-11：是否计入全局 Actor 预算与存活计数（系统 Actor 为 false） */
+    func isBudgetTracked(): Bool {
+        budgetTracked
+    }
+
     public func fullPath(): String {
         match (parentCell) {
             case Some(p) => "${p.fullPath()}/${actorName}"
-            case None => "${guardian.topLevelPathPrefix()}/${actorName}"
+            case None => match (pathPrefixOverride) {
+                case Some(prefix) => "${prefix}/${actorName}"
+                case None => "${guardian.topLevelPathPrefix()}/${actorName}"
+            }
         }
     }
 

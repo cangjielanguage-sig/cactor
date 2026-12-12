@@ -27,13 +27,25 @@ public class RuntimeSystemGuardian <: BaseGuardianActor {
     private var userGuardian: Option<ActorRef>
     private let systemActors: HashMap<String, ActorRef>
     private let defaultSupervisionStrategy: SupervisionStrategy
-    
+    // P2-11：系统 Actor 改走真实 Actor Cell（邮箱 / 调度 / 监督 / 生命周期），由用户 Guardian 的
+    // createSystemCell 承载（同包，复用其预算计数与 Cell 构造）。此前用 SimpleSystemActorRef 直接
+    // 调 actor.receive，多线程并发 tell 只能靠一把锁串行化，且没有监督与生命周期。
+    private var cellHost: Option<RuntimeUserGuardian> = None<RuntimeUserGuardian>
+
     public init(system: ActorSystem) {
         super(GuardianType.System, None<ActorRef>)
         this.actorSystem = system
         this.userGuardian = None<ActorRef>
         this.systemActors = HashMap<String, ActorRef>()
         this.defaultSupervisionStrategy = DefaultSupervisionStrategy.oneForOne()
+    }
+
+    /**
+     * P2-11：绑定承载系统 Actor Cell 的用户 Guardian（运行时启动时调用一次）。
+     * 绑定后 createSystemActor 走真实 Cell；未绑定时退回旧的 SimpleSystemActorRef（仅为兼容旧构造路径）。
+     */
+    public func bindCellHost(host: RuntimeUserGuardian): Unit {
+        cellHost = Some(host)
     }
     
     /**
@@ -104,13 +116,15 @@ public class RuntimeSystemGuardian <: BaseGuardianActor {
     
     // 实现抽象方法
     protected func doCreateChild(props: Props<Actor>, name: String): ActorRef {
-        // 这里需要与ActorSystem集成来创建Actor
-        // 暂时使用简化实现
-        let actor = props.create()
-        let actorPath = ActorPath("system", "/system/${name}")
-        
-        // 创建ActorRef（这里需要与Runtime层集成）
-        return createActorRef(actor, name, actorPath)
+        // P2-11：优先走真实 Cell（邮箱 / 调度 / 监督 / 生命周期齐备，路径前缀 "/system"）
+        match (cellHost) {
+            case Some(host) => host.createSystemCell(props, name)
+            case None =>
+                // 兼容旧构造路径（未绑定 host）：保留简化实现，仅供未接入运行时 Cell 的独立测试
+                let actor = props.create()
+                let actorPath = ActorPath("system", "/system/${name}")
+                createActorRef(actor, name, actorPath)
+        }
     }
     
     protected func doStopChild(child: ActorRef): Unit {

@@ -410,6 +410,22 @@ public class RuntimeUserGuardian <: BaseGuardianActor {
     }
 
     /**
+     * P2-11：创建**系统 Actor** 的 Cell——与用户 Cell 同一条路径（邮箱、调度、preStart/onStarted、
+     * 监督与生命周期全部生效），只是顶层路径前缀为 "/system" 而非 "/user"。
+     * 此前系统 Actor 用 SimpleSystemActorRef 直接调 actor.receive（无邮箱、无监督、无生命周期），
+     * 并发 tell 只能靠一把锁串行化；现改为真正的 Cell。
+     */
+    func createSystemCell(props: Props<Actor>, name: String): SimpleUserActorRef {
+        // 系统 Actor 由运行时自己创建、数量固定：**不占用户预算**（budgetTracked=false），
+        // 也不增加 liveCellTotal，避免挤占 maxActors 名额与让 terminateAll 误等
+        let actor = props.create()
+        let cell = SimpleUserActorRef(name, actor, props.creator(), this, None<SimpleUserActorRef>, props,
+            pathPrefixOverride: Some("/system"), budgetTracked: false)
+        cell.scheduleStart()
+        cell
+    }
+
+    /**
      * 全局 Actor 预算（C1）：原子地占用一个存活名额，超限则拒绝。
      * 存活计数在 createCell 开始时增加、Cell 终止时减少，因此"正在创建"的名额也被计入，
      * 并发创建不会突破上限。
@@ -553,10 +569,19 @@ public class RuntimeUserGuardian <: BaseGuardianActor {
     }
 
     func onCellTerminated(cell: SimpleUserActorRef): Unit {
+        // P2-11：系统 Actor 不计入预算/存活计数（创建时也未占名额），终止时也不递减
+        let tracked = cell.isBudgetTracked()
         if (cell.parentCell.isSome()) {
             // 子 Actor 不在全局路径表（与 createCell 对应）：停止时只递减计数，
             // 不碰全局注册表锁——百万级子 Actor 批量停止时，全部工作线程抢同一把锁曾是主要瓶颈
-            liveCellTotal.fetchAdd(-1)
+            if (tracked) {
+                liveCellTotal.fetchAdd(-1)
+            }
+            notifyTerminationWaiters()
+            return
+        }
+        if (!tracked) {
+            // 系统 Actor 顶层 Cell：不在 userActors 里，无需清理注册表，只通知等待者
             notifyTerminationWaiters()
             return
         }
