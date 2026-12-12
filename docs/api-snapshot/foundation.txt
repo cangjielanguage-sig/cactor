@@ -709,6 +709,13 @@ cactor_foundation.network :: BlackholeTransport.public func start(): Unit
 cactor_foundation.network :: BlackholeTransport.public func stop(): Unit
 cactor_foundation.network :: BlackholeTransport.public init(inner: NetworkTransport)
 cactor_foundation.network :: BlackholeTransport.public let dropped
+cactor_foundation.network :: DatagramPort.func setDatagramHandler(handler: (DatagramReceived)->Unit): Unit
+cactor_foundation.network :: DatagramReceived.public init(remote: NetworkAddress, local: NetworkAddress, payload: Array<UInt8>, receivedMono: MonoTime, truncated: Option<Bool>)
+cactor_foundation.network :: DatagramReceived.public let local: NetworkAddress
+cactor_foundation.network :: DatagramReceived.public let payload: Array<UInt8>
+cactor_foundation.network :: DatagramReceived.public let receivedMono: MonoTime
+cactor_foundation.network :: DatagramReceived.public let remote: NetworkAddress
+cactor_foundation.network :: DatagramReceived.public let truncated: Option<Bool>
 cactor_foundation.network :: NetworkAddress.public func toString(): String
 cactor_foundation.network :: NetworkAddress.public init(host: String, port: Int32)
 cactor_foundation.network :: NetworkAddress.public let host: String
@@ -792,16 +799,18 @@ cactor_foundation.network :: UdpTransport.public func getLocalAddress(): Network
 cactor_foundation.network :: UdpTransport.public func isActive(): Bool
 cactor_foundation.network :: UdpTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
 cactor_foundation.network :: UdpTransport.public func setDataHandler(handler: (Array<UInt8>)->Unit): Unit
+cactor_foundation.network :: UdpTransport.public func setDatagramHandler(handler: (DatagramReceived)->Unit): Unit
 cactor_foundation.network :: UdpTransport.public func start(): Unit
 cactor_foundation.network :: UdpTransport.public func stop(): Unit
 cactor_foundation.network :: UdpTransport.public init(localAddress: NetworkAddress)
 cactor_foundation.network :: public class BlackholeTransport <: NetworkTransport
 cactor_foundation.network :: public class TcpTransport <: NetworkTransport
 cactor_foundation.network :: public class TransportFactory
-cactor_foundation.network :: public class UdpTransport <: NetworkTransport
+cactor_foundation.network :: public class UdpTransport <: DatagramPort
 cactor_foundation.network :: public enum TransportProtocol
 cactor_foundation.network :: public func decodeLength(header: Array<UInt8>): Int64
 cactor_foundation.network :: public func encodeFrame(data: Array<UInt8>): Array<UInt8>
+cactor_foundation.network :: public interface DatagramPort <: NetworkTransport
 cactor_foundation.network :: public interface NetworkTransport
 cactor_foundation.network :: public interface TransportHandshake
 cactor_foundation.network :: public interface TransportSecurity
@@ -811,6 +820,7 @@ cactor_foundation.network :: public let MAX_DATAGRAM_SIZE: Int64
 cactor_foundation.network :: public let MAX_FRAME_SIZE: Int64
 cactor_foundation.network :: public let MAX_HANDSHAKE_FRAME: Int64
 cactor_foundation.network :: public let MAX_PENDING_BYTES: Int64
+cactor_foundation.network :: public struct DatagramReceived
 cactor_foundation.network :: public struct NetworkAddress
 cactor_foundation.network :: public struct NetworkPacket
 cactor_foundation.network :: public struct TcpTransportLimits

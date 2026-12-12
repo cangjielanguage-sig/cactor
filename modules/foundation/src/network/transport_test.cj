@@ -214,6 +214,79 @@ public class TransportTest {
     }
 
     @TestCase
+    func udpSourcesAndRestart(): Unit {
+        for (host in ["127.0.0.1", "::1"]) {
+            let bind = NetworkAddress(host, 0)
+            let server: DatagramPort = UdpTransport(bind)
+            let first = UdpTransport(bind)
+            let second = UdpTransport(bind)
+            let legacy = AtomicInt64(0)
+            let lock = Mutex()
+            let packets = ArrayList<DatagramReceived>()
+            server.setDataHandler({ _ => legacy.fetchAdd(1); () })
+            server.setDatagramHandler({ packet => synchronized(lock) { packets.add(packet) } })
+            try {
+                server.start()
+                server.start()
+                first.start()
+                second.start()
+                let target = server.getLocalAddress()
+                @Expect(target.host, host)
+                @Expect(target.port > 0)
+                let before = MonoTime.now()
+                for (sender in [first, second]) {
+                    let index = synchronized(lock) { packets.size }
+                    sender.send(target, [42u8])
+                    @Assert(waitUntil(Duration.second * 3, { => synchronized(lock) { packets.size > index } }))
+                    let packet = synchronized(lock) { packets[index] }
+                    @Expect(packet.remote.toString(), sender.getLocalAddress().toString())
+                    @Expect(packet.local.toString(), target.toString())
+                    @Expect(packet.receivedMono >= before)
+                    @Expect(packet.payload[0], 42u8)
+                    @Expect(packet.truncated.isNone())
+                }
+                @Expect(first.getLocalAddress().port != second.getLocalAddress().port)
+                @ExpectThrows[IllegalArgumentException](first.send(target, Array<UInt8>()))
+                first.send(target, [99u8])
+                @Assert(waitUntil(Duration.second * 3, { => synchronized(lock) { packets.size == 3 } }))
+                @Expect(synchronized(lock) { packets[2].payload[0] }, 99u8)
+                @Expect(synchronized(lock) { packets[0].payload[0] }, 42u8)
+                @Expect(legacy.load(), 0)
+                server.stop()
+                server.stop()
+                @Expect(!server.isActive())
+                @ExpectThrows[IllegalStateException](server.send(target, [1u8]))
+                server.setDataHandler({ _ => server.stop(); legacy.fetchAdd(1); () })
+                server.start()
+                first.send(server.getLocalAddress(), [7u8])
+                @Assert(waitUntil(Duration.second * 3, { => legacy.load() == 1 }))
+                @Expect(synchronized(lock) { packets.size }, 3)
+            } finally {
+                server.stop()
+                first.stop()
+                second.stop()
+            }
+        }
+    }
+
+    @TestCase
+    func udpBindRetry(): Unit {
+        let owner = UdpTransport(NetworkAddress("127.0.0.1", 0))
+        owner.start()
+        let retry = UdpTransport(owner.getLocalAddress())
+        try {
+            @ExpectThrows[Exception](retry.start())
+            @Expect(!retry.isActive())
+            owner.stop()
+            retry.start()
+            @Expect(retry.isActive())
+        } finally {
+            owner.stop()
+            retry.stop()
+        }
+    }
+
+    @TestCase
     func udpDatagrams(): Unit {
         let server = UdpTransport(NetworkAddress("127.0.0.1", 0))
         let received = AtomicInt64(0)
