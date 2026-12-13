@@ -1,6 +1,6 @@
 # CActor 路线图
 
-> [20261212 计划](docs/plan/20261212.md) 已完成 W01 消费者基线及 W02 UDP 来源与生命周期验证。W03 已完成：原生 TCP 握手与 ddata 声明绑定、mTLS 证书主体与地址绑定、按对端重组预算和超时回收均有真实用例。W04 已完成：新模块 `cactor_bootstrap` 提供严格配置、provider 装配与生命周期，未实现拓扑显式报错。下一步 W05 可靠交付；代理委托在 W10 中验证。UDP 来源地址只用于定位和回复。
+> [20261212 计划](docs/plan/20261212.md) 已完成 W01 消费者基线及 W02 UDP 来源与生命周期验证。W03 已完成：原生 TCP 握手与 ddata 声明绑定、mTLS 证书主体与地址绑定、按对端重组预算和超时回收均有真实用例。W04 已完成：新模块 `cactor_bootstrap` 提供严格配置、provider 装配与生命周期，未实现拓扑显式报错。W05 已完成：processed 级确认与幂等收件箱（真实 TCP 验证），accepted 级承诺不变。W01–W05 已验收；下一步 W06 存储与所有权（含 committed 级事务发件箱落地）。UDP 来源地址只用于定位和回复。
 
 > 2026-12-12 已完成 P2-19。ddata v3 接入集群成员快照，合并前校验地址与启动 UID。独立副本可配置 `setReplicaAdmission`，通过 `rejectedReplicaFrames()` 观察拒绝次数。升级时需统一协议版本。
 

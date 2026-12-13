@@ -31,6 +31,12 @@ cactor_remote :: GoAwayReason.public static func parse(text: String): Option<GoA
 cactor_remote :: GoAwayReason.| FrameTooLarge
 cactor_remote :: GoAwayReason.| ProtocolError
 cactor_remote :: GoAwayReason.| Shutdown
+cactor_remote :: IdempotentInbox.public func admit(channelId: String, seq: Int64): Bool
+cactor_remote :: IdempotentInbox.public func clear(): Unit
+cactor_remote :: IdempotentInbox.public func duplicateCount(): Int64
+cactor_remote :: IdempotentInbox.public func setCapacity(capacity: Int64): Unit
+cactor_remote :: IdempotentInbox.public func size(): Int64
+cactor_remote :: IdempotentInbox.public init(capacity!: Int64 = 65536)
 cactor_remote :: PeerSession.public func matches(address: String, uid: UInt64): Bool
 cactor_remote :: PeerSession.public let cookieVerified: Bool
 cactor_remote :: PeerSession.public let subject: Option<String>
@@ -240,6 +246,7 @@ cactor_remote :: extend SimpleRemoteManager.public func peerTypeIdCount(address:
 cactor_remote :: extend SimpleRemoteManager.public func peerWireProfile(address: NetworkAddress): Option<PeerWireProfile>
 cactor_remote :: extend SimpleRemoteManager.public func pendingAskCount(): Int64
 cactor_remote :: extend SimpleRemoteManager.public func pendingTypedAskCount(): Int64
+cactor_remote :: extend SimpleRemoteManager.public func processedInboxStats(): (Int64, Int64)
 cactor_remote :: extend SimpleRemoteManager.public func quarantine(address: NetworkAddress, reason: String): Unit
 cactor_remote :: extend SimpleRemoteManager.public func quarantine(address: NetworkAddress, uid: UInt64, reason: String): Unit
 cactor_remote :: extend SimpleRemoteManager.public func quarantinedCount(): Int64
@@ -265,6 +272,7 @@ cactor_remote :: extend SimpleRemoteManager.public func wireSettings(): WireProt
 cactor_remote :: public class ActorSelection
 cactor_remote :: public class ChunkedPayload <: Message
 cactor_remote :: public class FrameTooLargeException <: Exception
+cactor_remote :: public class IdempotentInbox
 cactor_remote :: public class ReliableEnvelope <: Message
 cactor_remote :: public class RemoteActorRef <: ActorRef
 cactor_remote :: public class RemoteAskCapacityException <: Exception

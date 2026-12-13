@@ -576,6 +576,9 @@ public class RemotingCore {
     var wireListener: Option<(WireIncompatibleEvent) -> Unit> = None<(WireIncompatibleEvent) -> Unit>
     // 可靠消息放弃监听（G1-13）：编码失败、通道/预算满额被拒的消息经此交给集成层（默认无监听，转发到系统死信）
     private let droppedListeners = ArrayList<(DroppedMessageEvent) -> Unit>()
+    // W05 processed 级确认：接收端收件箱（按 (通道, seq) 去重）与待回 PROC-ACK 登记
+    let inbox = IdempotentInbox()
+    let processedAcks = ProcessedAckRegistry()
     // P1-17：未注册监听时至少让丢失可见（限速 WARN）。独立使用远程模块不再只能靠计数器发现丢消息
     private let droppedWarn = LogRateLimiter(10, Duration.minute)
     // F5：GoAway 收发与超限帧计数；lastGoAway 供诊断与测试断言原因
@@ -1708,11 +1711,23 @@ public class RemotingCore {
                 if (e.seq < ch.expected || ch.buffer.contains(e.seq)) {
                     duplicatesDropped.fetchAdd(1)
                 } else if (e.seq == ch.expected) {
-                    deliverable.add((e, targetActor, peer, subject))
-                    ch.expected++
+                    // W05 幂等收件箱：重发到达但处理器已完成的（收件箱已记键）不再投递，
+                    // 仍按既有序号回 PROC-ACK，让发送端停止重发
+                    if (!inbox.admit(e.channelId, e.seq)) {
+                        duplicatesDropped.fetchAdd(1)
+                        processedAcks.record(e.channelId, e.replyAddress, e.seq)
+                    } else {
+                        deliverable.add((e, targetActor, peer, subject))
+                        ch.expected++
+                    }
                     while (let Some(next) <- ch.buffer.remove(ch.expected)) {
                         totalInboundBuffered.fetchSub(1)
-                        deliverable.add(next)
+                        if (inbox.admit(next[0].channelId, next[0].seq)) {
+                            deliverable.add(next)
+                        } else {
+                            duplicatesDropped.fetchAdd(1)
+                            processedAcks.record(next[0].channelId, next[0].replyAddress, next[0].seq)
+                        }
                         ch.expected++
                     }
                 } else if (ch.buffer.size < bufferLimit &&
@@ -1731,10 +1746,19 @@ public class RemotingCore {
             // 补齐缺口的连接不一定是先前乱序帧的来源。
             RECEIVED_PEER.set(originalPeer)
             RECEIVED_SUBJECT.set(originalSubject)
-            try { receiver.dispatch(destination, d.payload, from) } finally {
-                RECEIVED_PEER.set(peer)
-                RECEIVED_SUBJECT.set(subject)
+            let ok = try {
+                receiver.dispatch(destination, d.payload, from)
+                true
+            } catch (e: Exception) {
+                log_processed.error("processed 投递回调异常（仍按投递完成确认）: ${e.message}")
+                false
             }
+            if (ok) {
+                // 处理器已跑完（含同步投递结束）才登记 PROC-ACK；sendReliable 不受影响
+                processedAcks.record(d.channelId, d.replyAddress, d.seq)
+            }
+            RECEIVED_PEER.set(peer)
+            RECEIVED_SUBJECT.set(subject)
         }
     }
 
@@ -1758,6 +1782,11 @@ public class RemotingCore {
             }
             for ((id, addr, upTo) in acks) {
                 sendSysTo(addr, "ACK|${id}|${upTo}|${incarnation}")
+            }
+            // W05 processed 级累计确认：只在处理器完成后发出，让发送端未确认队列清空
+            let dones = processedAcks.drain()
+            for ((id, addr, upTo) in dones) {
+                sendSysTo(addr, "PROC-ACK|${id}|${upTo}|${incarnation}")
             }
             // 重发超时未确认的消息
             let now = MonoTime.now()
@@ -1994,6 +2023,12 @@ public class RemotingCore {
             case "DEATH" where parts.size >= 3 => deliverTerminated(parts[2], parts[1])
             case "SELECT" where parts.size >= 4 => respondSelection(parts[1], parts[2], parts[3])
             case "ACK" where parts.size >= 3 =>
+                if (let Some(n) <- Int64.tryParse(parts[2])) {
+                    onAck(parts[1], n, if (parts.size >= 4) { UInt64.tryParse(parts[3]) } else { None<UInt64> })
+                }
+            case "PROC-ACK" where parts.size >= 3 =>
+                // 语义与 ACK 相同（从未确认队列移除），但仅在业务处理器完成后才发。
+                // 发送端不区分二者：processed 的额外保证由"何时发出"实现，不在接收端存储额外状态
                 if (let Some(n) <- Int64.tryParse(parts[2])) {
                     onAck(parts[1], n, if (parts.size >= 4) { UInt64.tryParse(parts[3]) } else { None<UInt64> })
                 }

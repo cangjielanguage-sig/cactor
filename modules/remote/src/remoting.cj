@@ -612,6 +612,11 @@ extend SimpleRemoteManager {
         core.budgetUsage()
     }
 
+    /** 接收端幂等收件箱：已受理条目数与累计重复投递数（W05 processed 语义的观测口） */
+    public func processedInboxStats(): (Int64, Int64) {
+        (core.inbox.size(), core.inbox.duplicateCount())
+    }
+
     // ---------------- F5 / B3 线协议诊断 ----------------
 
     /** 最近一次收到的 GoAway（带原因）；未收到时为 None */

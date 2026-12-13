@@ -7,6 +7,7 @@
 
 ## [未发布]
 
+- W05 可靠投递新增 processed 级确认：`IdempotentInbox` 按 `(通道, seq)` 去重，处理器完成后才回累计 PROC-ACK 清空发送端未确认队列；重复投递不再产生第二次副作用，重复次数经 `processedInboxStats()` 观测。accepted 级 `tellReliable` 承诺不变；committed 级须由应用存储事务兜底。
 - W04 新增 `cactor_bootstrap` 模块：`parseConfig` 严格解析配置（未知段/键、重复键、类型错误均带来源行号失败），`assemble(config, registry)` 在监听前完成 provider 查找与证书加载。`Assembly` 提供 Created→Starting→Ready→Draining→Closed 生命周期，`start` 失败回滚、`close` 幂等。Managed/Mesh/Federated 抛 `UnsupportedModeException`。workspace、分层检查、API 快照与发布清单已同步。
 - W03 完成身份绑定：`RemotingSettings.withPeerSubjectRequired()` 要求每连接出示 TLS 证书主体，`SimpleRemoteManager.requirePeerSubject(address, subject)` 在启动前绑定地址，`observedPeerSubject()` 供诊断。主体来自本端信任 CA 的校验回调；单向认证或会话恢复拿不到主体时，要求主体的节点拒绝连接。分片重组预算按已认证对端汇总。
 
