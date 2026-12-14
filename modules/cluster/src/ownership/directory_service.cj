@@ -81,7 +81,9 @@ struct DirectoryLease {
     }
 
     func encode(): String {
-        "${epoch} ${holder} ${expiresAt}"
+        // holder 做 hex 编码：持有者名可能含空格（如 "host a/b"），原始文本会让三段格式散架，
+        // 重启后 decode 失败、租约丢失、epoch 回退到 1——直接破坏"epoch 严格递增"承诺。
+        "${epoch} ${toHex(holder.toArray())} ${expiresAt}"
     }
 
     static func decode(text: String): Option<DirectoryLease> {
@@ -90,9 +92,34 @@ struct DirectoryLease {
             return None<DirectoryLease>
         }
         match (Int64.tryParse(parts[0])) {
-            case Some(e) => Some(DirectoryLease(e, parts[1], Int64.parse(parts[2])))
+            case Some(e) =>
+                match (Int64.tryParse(parts[2])) {
+                    case Some(exp) => Some(DirectoryLease(e, decodePersistedHolder(parts[1]), exp))
+                    case None => None<DirectoryLease>
+                }
             case None => None<DirectoryLease>
         }
+    }
+}
+
+/**
+ * 持久化文件的 holder 段：新格式是 hex，升级前写入的旧格式是原始文本。
+ * 只有"能按 hex 还原、且重新编码与原文完全一致（toHex 输出小写）"才认定为 hex，
+ * 否则按旧格式原文处理——保证无空格的旧记录（如 "hostA"）仍能读出。
+ * 已知边角：纯 [0-9a-f] 且为偶数的旧持有者名理论上会被误判为 hex，属可接受的低概率歧义。
+ */
+func decodePersistedHolder(field: String): String {
+    match (fromHex(field)) {
+        case Some(bytes) =>
+            if (toHex(bytes) != field) {
+                return field
+            }
+            try {
+                String.fromUtf8(bytes)
+            } catch (_: Exception) {
+                field
+            }
+        case None => field
     }
 }
 
@@ -108,14 +135,14 @@ public class DirectoryService {
     private var boundPort: Int32 = 0
     // 授权记录：资源 -> 租约
     private let leases = HashMap<String, DirectoryLease>()
-    // 统计
-    private let requestsServed = AtomicInt64(0)
+    // 统计（字段与同名方法不能重名，字段名用 servedCount）
+    private let servedCount = AtomicInt64(0)
     private let rejected = AtomicInt64(0)
 
     public init(config: DirectoryServiceConfig) {
         this.config = config
         this.running = AtomicBool(false)
-        this.mutex = Mutex()
+        // mutex 已在字段声明处用 Mutex() 初始化，不能再对它赋值（let 字段）
         ensureDirectoryExists(config.stateDir)
         loadAll()
     }
@@ -131,7 +158,7 @@ public class DirectoryService {
 
     /** 已处理的请求数 */
     public func requestsServed(): Int64 {
-        requestsServed.load()
+        servedCount.load()
     }
 
     /** 因密钥错误或参数错误被拒的请求数 */
@@ -187,14 +214,17 @@ public class DirectoryService {
     }
 
     private func handle(client: TcpSocket): Unit {
+        // 跨 read 的剩余字节按连接维护：一次 read 可能带回多行（客户端流水线发送），
+        // 旧实现只取第一行、丢弃余量，后续请求被静默吞掉。
+        let pending = ArrayList<UInt8>()
         try {
             client.readTimeout = config.requestTimeout
             client.writeTimeout = config.requestTimeout
             while (running.load()) {
-                match (readLine(client)) {
+                match (readLine(client, pending)) {
                     case Some(line) =>
                         if (!line.isEmpty()) {
-                            requestsServed.fetchAdd(1)
+                            servedCount.fetchAdd(1)
                             let reply = dispatch(line)
                             client.write("${reply}\n".toArray())
                         }
@@ -208,33 +238,38 @@ public class DirectoryService {
         }
     }
 
-    /** 读一行（以 \n 结尾）；对端关闭返回 None */
-    private func readLine(client: TcpSocket): Option<String> {
+    /**
+     * 读一行（以 \n 结尾）；对端关闭返回 None。
+     * pending 里保存上一次 read 读取但尚未消费的字节：若其中已有完整行，直接返回而不阻塞；
+     * 本次 read 中 \n 之后的多余字节留在 pending，供下一次调用继续解析——不丢任何字节。
+     * 单行超过 8192 字节视作协议错误，返回 None 结束连接。
+     */
+    private func readLine(client: TcpSocket, pending: ArrayList<UInt8>): Option<String> {
         let buf = Array<UInt8>(1024, repeat: 0)
         let acc = ArrayList<UInt8>()
-        var done = false
-        var result: Option<String> = None<String>
-        while (!done) {
-            let n = client.read(buf)
-            if (n <= 0) {
-                done = true
-            } else {
-                for (i in 0..n) {
-                    let b = buf[i]
-                    if (b == 10u8) {
-                        result = Some(String.fromUtf8(acc.toArray()))
-                        done = true
-                    } else {
-                        acc.add(b)
-                    }
+        while (true) {
+            // 先在已缓存的余量里找完整行
+            while (!pending.isEmpty()) {
+                let b = pending[0]
+                pending.remove(at: 0)
+                if (b == 10u8) {
+                    return Some(String.fromUtf8(acc.toArray()))
                 }
+                acc.add(b)
                 if (acc.size > 8192) {
-                    done = true
-                    result = None<String>
+                    return None<String>
                 }
             }
+            let n = client.read(buf)
+            if (n <= 0) {
+                return None<String>
+            }
+            for (i in 0..n) {
+                pending.add(buf[i])
+            }
         }
-        result
+        // 不可达兜底：仓颉不按"循环内所有分支都 return"推断返回类型，必须显式给出 Option<String>
+        None<String>
     }
 
     /** 处理一行请求并返回应答行 */

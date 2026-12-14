@@ -200,6 +200,108 @@ cactor_cluster.ddata :: public let DEFAULT_PRUNING_INTERVAL: Duration
 cactor_cluster.ddata :: public let DEFAULT_PRUNING_MARKER_TTL: Duration
 cactor_cluster.ddata :: public let REPLICATOR_PROTOCOL_VERSION: String
 cactor_cluster.ddata :: public struct ReplicatorDeltaStats
+cactor_cluster.discovery :: BootstrapRecord.public func toString(): String
+cactor_cluster.discovery :: BootstrapRecord.public init(realm: String, peerId: String, endpoints: Array<String>, seq: Int64, expiresAt: Int64, keyId: String, signature: String)
+cactor_cluster.discovery :: BootstrapRecord.public let endpoints: Array<String>
+cactor_cluster.discovery :: BootstrapRecord.public let expiresAt: Int64
+cactor_cluster.discovery :: BootstrapRecord.public let keyId: String
+cactor_cluster.discovery :: BootstrapRecord.public let peerId: String
+cactor_cluster.discovery :: BootstrapRecord.public let realm: String
+cactor_cluster.discovery :: BootstrapRecord.public let seq: Int64
+cactor_cluster.discovery :: BootstrapRecord.public let signature: String
+cactor_cluster.discovery :: BootstrapSigner.public func sign(realm: String, peerId: String, endpoints: Array<String>, seq: Int64, expiresAt: Int64, keyId: String): BootstrapRecord
+cactor_cluster.discovery :: BootstrapSigner.public func verify(record: BootstrapRecord, expectedRealm: String, now: Int64): Option<String>
+cactor_cluster.discovery :: BootstrapSigner.public init(keys: HashMap<String, Array<UInt8>>)
+cactor_cluster.discovery :: Candidate.public func toString(): String
+cactor_cluster.discovery :: Candidate.public init(address: String, source: String)
+cactor_cluster.discovery :: Candidate.public let address: String
+cactor_cluster.discovery :: Candidate.public let source: String
+cactor_cluster.discovery :: DiscoveryJoinCoordinator.public func decide(): JoinDecision
+cactor_cluster.discovery :: DiscoveryJoinCoordinator.public func decisionCount(): Int64
+cactor_cluster.discovery :: DiscoveryJoinCoordinator.public func joinPolicy(): SeedJoinPolicy
+cactor_cluster.discovery :: DiscoveryJoinCoordinator.public func probeScheduler(): ProbeScheduler
+cactor_cluster.discovery :: DiscoveryJoinCoordinator.public init(providers: Array<DiscoveryProvider>, policy: SeedJoinPolicy, probeBudget: Int64, probeTimeout!: Duration = Duration.millisecond * 300)
+cactor_cluster.discovery :: DiscoveryProvider.func discover(): Array<Candidate>
+cactor_cluster.discovery :: DiscoveryProvider.func name(): String
+cactor_cluster.discovery :: FileBootstrapProvider.public func discover(): Array<Candidate>
+cactor_cluster.discovery :: FileBootstrapProvider.public func name(): String
+cactor_cluster.discovery :: FileBootstrapProvider.public func rejectedCount(): Int64
+cactor_cluster.discovery :: FileBootstrapProvider.public init(path: String, signer: BootstrapSigner, expectedRealm: String)
+cactor_cluster.discovery :: JoinDecision.public func toString(): String
+cactor_cluster.discovery :: JoinDecision.public init(state: SeedJoinState, targets: Array<String>, candidateCount: Int64, probedCount: Int64, retryDelayMillis: Int64)
+cactor_cluster.discovery :: JoinDecision.public let candidateCount: Int64
+cactor_cluster.discovery :: JoinDecision.public let probedCount: Int64
+cactor_cluster.discovery :: JoinDecision.public let retryDelayMillis: Int64
+cactor_cluster.discovery :: JoinDecision.public let state: SeedJoinState
+cactor_cluster.discovery :: JoinDecision.public let targets: Array<String>
+cactor_cluster.discovery :: MultiSourceDiscovery.public func discover(): Array<Candidate>
+cactor_cluster.discovery :: MultiSourceDiscovery.public func rejectedCount(): Int64
+cactor_cluster.discovery :: MultiSourceDiscovery.public init(providers: Array<DiscoveryProvider>)
+cactor_cluster.discovery :: ProbeScheduler.public func probeBudget(): Int64
+cactor_cluster.discovery :: ProbeScheduler.public func roundCount(): Int64
+cactor_cluster.discovery :: ProbeScheduler.public func selectRound(members: Array<String>, self: String): Array<String>
+cactor_cluster.discovery :: ProbeScheduler.public func totalProbes(): Int64
+cactor_cluster.discovery :: ProbeScheduler.public init(budget: Int64)
+cactor_cluster.discovery :: RecordFields.public func done(): String
+cactor_cluster.discovery :: RecordFields.public func put(n: Int64): RecordFields
+cactor_cluster.discovery :: RecordFields.public func put(s: String): RecordFields
+cactor_cluster.discovery :: RecordFields.public init()
+cactor_cluster.discovery :: RecordFieldsReader.public func hasMore(): Bool
+cactor_cluster.discovery :: RecordFieldsReader.public func next(): String
+cactor_cluster.discovery :: RecordFieldsReader.public func nextInt(): Int64
+cactor_cluster.discovery :: RecordFieldsReader.public init(s: String)
+cactor_cluster.discovery :: SeedJoinPolicy.public func attemptCount(): Int64
+cactor_cluster.discovery :: SeedJoinPolicy.public func delayHistory(): Array<Int64>
+cactor_cluster.discovery :: SeedJoinPolicy.public func nextDelayMillis(): Int64
+cactor_cluster.discovery :: SeedJoinPolicy.public func recordAttempt(reachable: Bool): Unit
+cactor_cluster.discovery :: SeedJoinPolicy.public func reset(): Unit
+cactor_cluster.discovery :: SeedJoinPolicy.public func state(): SeedJoinState
+cactor_cluster.discovery :: SeedJoinPolicy.public init(baseDelayMs: Int64, maxDelayMs: Int64, jitterSeed: Int64)
+cactor_cluster.discovery :: SeedJoinState.public func toString(): String
+cactor_cluster.discovery :: SeedJoinState.public operator func
+cactor_cluster.discovery :: SeedJoinState.public operator func !=(other: SeedJoinState): Bool
+cactor_cluster.discovery :: SeedJoinState.| Connected
+cactor_cluster.discovery :: SeedJoinState.| Isolated
+cactor_cluster.discovery :: SeedJoinState.| Joining
+cactor_cluster.discovery :: StaticSeedProvider.public func discover(): Array<Candidate>
+cactor_cluster.discovery :: StaticSeedProvider.public func name(): String
+cactor_cluster.discovery :: StaticSeedProvider.public init(seeds: Array<String>)
+cactor_cluster.discovery :: VersionedMember.public init(version: Int64, member: Member)
+cactor_cluster.discovery :: VersionedMember.public let member: Member
+cactor_cluster.discovery :: VersionedMember.public let version: Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func advanceWatermark(fromVersion: Int64): Unit
+cactor_cluster.discovery :: VersionedMemberTable.public func applyEncoded(text: String): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func currentVersion(): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func deltaSince(fromVersion: Int64): Option<Array<VersionedMember>>
+cactor_cluster.discovery :: VersionedMemberTable.public func encodeDelta(fromVersion: Int64): Option<String>
+cactor_cluster.discovery :: VersionedMemberTable.public func encodeFullPage(pageIndex: Int64, pageSize: Int64): String
+cactor_cluster.discovery :: VersionedMemberTable.public func get(address: String): Option<Member>
+cactor_cluster.discovery :: VersionedMemberTable.public func pageCount(pageSize: Int64): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func put(member: Member): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func remove(address: String): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func size(): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public func watermark(): Int64
+cactor_cluster.discovery :: VersionedMemberTable.public init()
+cactor_cluster.discovery :: public class BootstrapRecord
+cactor_cluster.discovery :: public class BootstrapSigner
+cactor_cluster.discovery :: public class Candidate
+cactor_cluster.discovery :: public class DiscoveryJoinCoordinator
+cactor_cluster.discovery :: public class FileBootstrapProvider <: DiscoveryProvider
+cactor_cluster.discovery :: public class JoinDecision
+cactor_cluster.discovery :: public class MultiSourceDiscovery
+cactor_cluster.discovery :: public class ProbeScheduler
+cactor_cluster.discovery :: public class RecordFields
+cactor_cluster.discovery :: public class RecordFieldsReader
+cactor_cluster.discovery :: public class SeedJoinPolicy
+cactor_cluster.discovery :: public class StaticSeedProvider <: DiscoveryProvider
+cactor_cluster.discovery :: public class VersionedMember
+cactor_cluster.discovery :: public class VersionedMemberTable
+cactor_cluster.discovery :: public enum SeedJoinState <: ToString & Equatable<SeedJoinState>
+cactor_cluster.discovery :: public func decodeBootstrapRecord(text: String): BootstrapRecord
+cactor_cluster.discovery :: public func discoveryWallClockMillis(): Int64
+cactor_cluster.discovery :: public func encodeBootstrapRecord(record: BootstrapRecord): String
+cactor_cluster.discovery :: public func hmacSha256(key: Array<UInt8>, message: Array<UInt8>): Array<UInt8>
+cactor_cluster.discovery :: public interface DiscoveryProvider
 cactor_cluster.membership :: AcquisitionHealth.public func toString(): String
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64)
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64, awaitingLease: Int64)
@@ -608,6 +710,72 @@ cactor_cluster.membership :: public struct RebalancePolicy <: ToString
 cactor_cluster.membership :: public struct ShardLeaseStatus <: ToString
 cactor_cluster.membership :: public struct ShardMove <: ToString
 cactor_cluster.membership :: public struct SingletonHandOverHealth <: ToString
+cactor_cluster.migration :: MigrationDData.public func verifyAndDecode(): ReplicatedValue
+cactor_cluster.migration :: MigrationDData.public init(key: String, kind: String, payload: String, digest: String)
+cactor_cluster.migration :: MigrationDData.public let digest: String
+cactor_cluster.migration :: MigrationDData.public let key: String
+cactor_cluster.migration :: MigrationDData.public let kind: String
+cactor_cluster.migration :: MigrationDData.public let payload: String
+cactor_cluster.migration :: MigrationEvent.public init(seq: Int64, eventId: String, eventType: String, eventData: String, timestamp: Int64, tags: Array<String>)
+cactor_cluster.migration :: MigrationEvent.public let eventData: String
+cactor_cluster.migration :: MigrationEvent.public let eventId: String
+cactor_cluster.migration :: MigrationEvent.public let eventType: String
+cactor_cluster.migration :: MigrationEvent.public let seq: Int64
+cactor_cluster.migration :: MigrationEvent.public let tags: Array<String>
+cactor_cluster.migration :: MigrationEvent.public let timestamp: Int64
+cactor_cluster.migration :: MigrationException.public init(message: String)
+cactor_cluster.migration :: MigrationExporter.public func captureAllDData(replicator: Replicator): MigrationExporter
+cactor_cluster.migration :: MigrationExporter.public func captureDData(replicator: Replicator, keys: Array<String>): MigrationExporter
+cactor_cluster.migration :: MigrationExporter.public func captureEvents(store: EventStore): MigrationExporter
+cactor_cluster.migration :: MigrationExporter.public func captureSnapshots(store: SnapshotStore, actorIds: Array<String>): MigrationExporter
+cactor_cluster.migration :: MigrationExporter.public func captureSnapshotsForStreams(store: SnapshotStore): MigrationExporter
+cactor_cluster.migration :: MigrationExporter.public func manifest(): MigrationManifest
+cactor_cluster.migration :: MigrationExporter.public init(sourceNode: String, epoch: Int64, createdAt: Int64)
+cactor_cluster.migration :: MigrationImportReport.public init(ddataCount: Int64, streamCount: Int64, eventCount: Int64, snapshotCount: Int64)
+cactor_cluster.migration :: MigrationImportReport.public let ddataCount: Int64
+cactor_cluster.migration :: MigrationImportReport.public let eventCount: Int64
+cactor_cluster.migration :: MigrationImportReport.public let snapshotCount: Int64
+cactor_cluster.migration :: MigrationImportReport.public let streamCount: Int64
+cactor_cluster.migration :: MigrationImporter.public static func importAll(manifest: MigrationManifest, events: EventStore, snapshots: SnapshotStore, replicator: Replicator): MigrationImportReport
+cactor_cluster.migration :: MigrationImporter.public static func importDData(manifest: MigrationManifest, replicator: Replicator): Int64
+cactor_cluster.migration :: MigrationImporter.public static func importEvents(manifest: MigrationManifest, store: EventStore): Int64
+cactor_cluster.migration :: MigrationImporter.public static func importSnapshots(manifest: MigrationManifest, store: SnapshotStore): Int64
+cactor_cluster.migration :: MigrationImporter.public static func verify(manifest: MigrationManifest): Unit
+cactor_cluster.migration :: MigrationManifest.public func digest(): String
+cactor_cluster.migration :: MigrationManifest.public func encode(): String
+cactor_cluster.migration :: MigrationManifest.public func save(path: String): Unit
+cactor_cluster.migration :: MigrationManifest.public init(schemaVersion: Int64, sourceNode: String, epoch: Int64, createdAt: Int64, ddata: Array<MigrationDData>, streams: Array<MigrationStream>)
+cactor_cluster.migration :: MigrationManifest.public let createdAt: Int64
+cactor_cluster.migration :: MigrationManifest.public let ddata: Array<MigrationDData>
+cactor_cluster.migration :: MigrationManifest.public let epoch: Int64
+cactor_cluster.migration :: MigrationManifest.public let schemaVersion: Int64
+cactor_cluster.migration :: MigrationManifest.public let sourceNode: String
+cactor_cluster.migration :: MigrationManifest.public let streams: Array<MigrationStream>
+cactor_cluster.migration :: MigrationManifest.public static func decode(text: String): MigrationManifest
+cactor_cluster.migration :: MigrationManifest.public static func load(path: String): MigrationManifest
+cactor_cluster.migration :: MigrationSnapshot.public init(sequenceNumber: Int64, timestamp: Int64, stateData: String)
+cactor_cluster.migration :: MigrationSnapshot.public let sequenceNumber: Int64
+cactor_cluster.migration :: MigrationSnapshot.public let stateData: String
+cactor_cluster.migration :: MigrationSnapshot.public let timestamp: Int64
+cactor_cluster.migration :: MigrationStream.public func digest(): String
+cactor_cluster.migration :: MigrationStream.public init(persistenceId: String, revision: Int64, events: Array<MigrationEvent>, snapshot: Option<MigrationSnapshot>)
+cactor_cluster.migration :: MigrationStream.public let events: Array<MigrationEvent>
+cactor_cluster.migration :: MigrationStream.public let persistenceId: String
+cactor_cluster.migration :: MigrationStream.public let revision: Int64
+cactor_cluster.migration :: MigrationStream.public let snapshot: Option<MigrationSnapshot>
+cactor_cluster.migration :: MigrationVerificationException.public init(message: String)
+cactor_cluster.migration :: public class MigrationDData
+cactor_cluster.migration :: public class MigrationEvent
+cactor_cluster.migration :: public class MigrationExporter
+cactor_cluster.migration :: public class MigrationImportReport
+cactor_cluster.migration :: public class MigrationImporter
+cactor_cluster.migration :: public class MigrationManifest
+cactor_cluster.migration :: public class MigrationSnapshot
+cactor_cluster.migration :: public class MigrationStream
+cactor_cluster.migration :: public class MigrationVerificationException <: MigrationException
+cactor_cluster.migration :: public let W07_MANIFEST_MAGIC
+cactor_cluster.migration :: public let W07_SUPPORTED_SCHEMA: Int64
+cactor_cluster.migration :: public open class MigrationException <: Exception
 cactor_cluster.monitoring :: MetricsExporter.public func addCluster(metrics: ClusterMetrics): MetricsExporter
 cactor_cluster.monitoring :: MetricsExporter.public func addProvider(name: String, render: ()->String): MetricsExporter
 cactor_cluster.monitoring :: MetricsExporter.public func renderPrometheus(perActor!: Bool = false): String
@@ -620,6 +788,69 @@ cactor_cluster.ops :: public func faultInjectionJson(transport: BlackholeTranspo
 cactor_cluster.ops :: public func shardingStatusJson(region: ClusterSharding): String
 cactor_cluster.ops :: public func singletonStatusJson(singleton: ClusterSingleton): String
 cactor_cluster.ops :: public func singletonsStatusJson(singletons: Array<ClusterSingleton>): String
+cactor_cluster.ownership :: DirectoryHealth.public init(reachable: Bool, message: String)
+cactor_cluster.ownership :: DirectoryHealth.public let message: String
+cactor_cluster.ownership :: DirectoryHealth.public let reachable: Bool
+cactor_cluster.ownership :: DirectoryService.public func dispatch(line: String): String
+cactor_cluster.ownership :: DirectoryService.public func isRunning(): Bool
+cactor_cluster.ownership :: DirectoryService.public func port(): Int32
+cactor_cluster.ownership :: DirectoryService.public func rejectedCount(): Int64
+cactor_cluster.ownership :: DirectoryService.public func requestsServed(): Int64
+cactor_cluster.ownership :: DirectoryService.public func start(): Unit
+cactor_cluster.ownership :: DirectoryService.public func stop(): Unit
+cactor_cluster.ownership :: DirectoryService.public init(config: DirectoryServiceConfig)
+cactor_cluster.ownership :: DirectoryServiceConfig.public init(host: String, port: Int32, stateDir: String, token: String, requestTimeout!: Duration = Duration.second * 5)
+cactor_cluster.ownership :: DirectoryServiceConfig.public let host: String
+cactor_cluster.ownership :: DirectoryServiceConfig.public let port: Int32
+cactor_cluster.ownership :: DirectoryServiceConfig.public let requestTimeout: Duration
+cactor_cluster.ownership :: DirectoryServiceConfig.public let stateDir: String
+cactor_cluster.ownership :: DirectoryServiceConfig.public let token: String
+cactor_cluster.ownership :: DirectoryUnavailableException.public init(message: String)
+cactor_cluster.ownership :: FileOwnershipDirectory.public func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: FileOwnershipDirectory.public func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: FileOwnershipDirectory.public func revoke(resource: String): Unit
+cactor_cluster.ownership :: FileOwnershipDirectory.public func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: FileOwnershipDirectory.public init(dirPath: String)
+cactor_cluster.ownership :: MemoryOwnershipDirectory.public func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: MemoryOwnershipDirectory.public func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: MemoryOwnershipDirectory.public func revoke(resource: String): Unit
+cactor_cluster.ownership :: MemoryOwnershipDirectory.public func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: MemoryOwnershipDirectory.public init()
+cactor_cluster.ownership :: OwnershipDirectory.func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: OwnershipDirectory.func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: OwnershipDirectory.func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func majorityNeeded(): Int64
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func reachableCount(): Int64
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func replicaCount(): Int64
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public init(primary: OwnershipDirectory, witnesses: Array<OwnershipDirectory>)
+cactor_cluster.ownership :: QuorumOwnershipDirectory.public init(primary: OwnershipDirectory, witnesses: Array<OwnershipDirectory>, probe!: DirectoryProbe)
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func majorityNeeded(): Int64
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func reachableCount(): Int64
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func replicaCount(): Int64
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public init(primary: TcpOwnershipDirectory, witnesses: Array<TcpOwnershipDirectory>)
+cactor_cluster.ownership :: ReplicaOwnershipDirectory.public init(primary: TcpOwnershipDirectory, witnesses: Array<TcpOwnershipDirectory>, primaryProbe!: ()->Bool)
+cactor_cluster.ownership :: TcpOwnershipDirectory.public func acquire(resource: String, holder: String, ttl: Duration): Option<OwnershipGrant>
+cactor_cluster.ownership :: TcpOwnershipDirectory.public func ping(): DirectoryHealth
+cactor_cluster.ownership :: TcpOwnershipDirectory.public func release(grant: OwnershipGrant): Unit
+cactor_cluster.ownership :: TcpOwnershipDirectory.public func validate(grant: OwnershipGrant): Bool
+cactor_cluster.ownership :: TcpOwnershipDirectory.public init(host: String, port: Int32, token: String, timeout!: Duration = Duration.second * 5)
+cactor_cluster.ownership :: public class DirectoryHealth
+cactor_cluster.ownership :: public class DirectoryService
+cactor_cluster.ownership :: public class DirectoryServiceConfig
+cactor_cluster.ownership :: public class DirectoryUnavailableException <: Exception
+cactor_cluster.ownership :: public class FileOwnershipDirectory <: OwnershipDirectory
+cactor_cluster.ownership :: public class MemoryOwnershipDirectory <: OwnershipDirectory
+cactor_cluster.ownership :: public class QuorumOwnershipDirectory <: OwnershipDirectory
+cactor_cluster.ownership :: public class ReplicaOwnershipDirectory <: OwnershipDirectory
+cactor_cluster.ownership :: public class TcpOwnershipDirectory <: OwnershipDirectory
+cactor_cluster.ownership :: public interface OwnershipDirectory
+cactor_cluster.ownership :: public type DirectoryProbe
 cactor_cluster.routing :: ClusterRouter.public func candidates(): Array<String>
 cactor_cluster.routing :: ClusterRouter.public func dataCenterFilter(): Option<String>
 cactor_cluster.routing :: ClusterRouter.public func ref(): RemoteActorRef

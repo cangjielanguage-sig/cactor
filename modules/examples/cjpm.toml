@@ -192,6 +192,15 @@ output-type = "executable"
 [package.package-configuration."cactor_examples.lease_contend"]
 output-type = "executable"
 
+[package.package-configuration."cactor_examples.ownership_directory"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w07_migration"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w08_discovery"]
+output-type = "executable"
+
 [package.package-configuration."cactor_examples.llm_http_demo"]
 output-type = "executable"
 

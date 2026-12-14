@@ -141,7 +141,12 @@ public interface CommitStore {
     /** 发件箱中尚未确认投递的条目（按 operationId）；确认后不再出现 */
     func pendingOutbox(): Array<(String, CommitEffect)>
 
-    /** 确认发件箱条目已投递（投递本身由上层负责；这里只记账） */
+    /**
+     * 确认发件箱条目已投递（投递本身由上层负责；这里只做进程内记账）。
+     * 诚实说明：确认状态**不持久化**——重启后 journal 里的发件箱条目会重新出现。这是有意的
+     * 至少一次（at-least-once）投递语义：投递方对重复负责（按 operationId 幂等），提交端不冒充
+     * "确认即持久"。需要恰好一次的外部效果应走 committed 级幂等键或外部对账。
+     */
     func acknowledgeOutbox(operationId: String): Unit
 
     /** 查询某操作是否已提交（UnknownOutcome 的查询口） */
@@ -429,72 +434,92 @@ public class FileCommitStore <: CommitStore {
 
     public func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt {
         synchronized(mutex) {
-            ensureLoaded(grant.resource)
-            // 重复键先于一切校验：同一操作的重试即使授权已过期也返回原回执（效果已发生）
-            if (let Some((prev, digest)) <- receipts.get(request.operationId)) {
-                if (digest != commitDigest(request)) {
-                    throw CommitDuplicateException(request.operationId)
-                }
-                return prev
-            }
-            if (let Some(k) <- request.inboxKey) {
-                // 收件箱键去重：同一效果键已被别的操作提交时拒绝（committed 级幂等）
-                if (inboxKeys.contains(k)) {
-                    throw CommitDuplicateException(request.operationId)
-                }
-            }
             ensureDirectory(resourceDir(grant.resource))
-            // 跨进程临界区：写权校验 + revision 校验 + 追加 journal 整段持锁
+            // 跨进程临界区：查重 + 写权校验 + revision 校验 + 追加 journal 整段持锁。
+            // 关键修复（W06）：重复键与 revision 必须从**锁内重新读取的 journal**判断，
+            // 不能在拿文件锁之前查内存 receipts——两个进程会同时通过检查、各追加一条记录。
             let owner = acquireDurableLock(lockPath(grant.resource))
             let box = ArrayList<CommitReceipt>()
             try {
-                let now = wallClockMillis()
-                match (readOwnership(grant.resource)) {
-                    case Some(o) where o.epoch > grant.epoch =>
-                        // 已被更新一代接管：旧代提交在写端被拒（计划 §6.3 旧代成功写为零）
-                        throw StaleFencingTokenException(grant.resource, grant.epoch, o.epoch)
-                    case Some(o) where o.epoch < grant.epoch =>
-                        // 该代从未安装：不接受
-                        throw LeaseNotHeldException(grant.resource)
-                    case Some(o) where o.holder != grant.holder =>
-                        throw LeaseNotHeldException(grant.resource)
-                    case Some(o) where now >= o.expiresAt =>
-                        // 租约已过期（持有者停顿跨过有效期）：写入被拒
-                        throw LeaseNotHeldException(grant.resource)
-                    case Some(_) =>
-                        throw LeaseNotHeldException(grant.resource)
-                    case None =>
-                        throw LeaseNotHeldException(grant.resource)
-                }
                 let records = readJournal(grant.resource)
-                let current = if (records.isEmpty()) { 0 } else { records[records.size - 1].revision }
-                if (current != request.expectedRevision) {
-                    throw CommitConflictException(
-                        "${grant.resource} 的当前修订号是 ${current}，提交期望 ${request.expectedRevision}")
+                let requestDigest = commitDigest(request)
+                // journal 是权威来源：最新 revision 与 operationId 去重都从这里取
+                var current: Int64 = 0
+                var previous: Option<(CommitReceipt, String)> = None
+                for (rec in records) {
+                    if (rec.revision > current) {
+                        current = rec.revision
+                    }
+                    if (previous.isNone() && rec.operationId == request.operationId) {
+                        previous = Some((CommitReceipt(rec.operationId, rec.epoch, rec.revision), rec.digest))
+                    }
                 }
-                let revision = current + request.effects.size
-                let rec = CommitRecord(grant.resource, request.operationId, grant.epoch, revision, request.effects,
-                    request.inboxKey, request.outbox, commitDigest(request))
-                // 追加到 journal：一条记录一次提交；append 后 fsync 由 writeFileAtomically 承担
-                let existing = if (exists(journalPath(grant.resource))) {
-                    File.readFrom(journalPath(grant.resource))
-                } else {
-                    Array<UInt8>()
+                match (previous) {
+                    case Some((receipt, digest)) =>
+                        // 同一 operationId 的重试：内容相同返回原回执（效果已发生，不再追加）；
+                        // 内容不同不是重复投递，是新的写请求——拒绝，要求换 operationId 或对账
+                        if (digest != requestDigest) {
+                            throw CommitDuplicateException(request.operationId)
+                        }
+                        box.add(receipt)
+                    case None =>
+                        if (let Some(k) <- request.inboxKey) {
+                            // 收件箱键在锁内按 journal 去重：同一效果键已被别的操作提交时拒绝
+                            for (rec in records) {
+                                match (rec.inboxKey) {
+                                    case Some(existing) where existing == k && rec.operationId != request.operationId =>
+                                        throw CommitDuplicateException(request.operationId)
+                                    case _ => ()
+                                }
+                            }
+                        }
+                        let now = wallClockMillis()
+                        match (readOwnership(grant.resource)) {
+                            case Some(o) where o.epoch > grant.epoch =>
+                                // 已被更新一代接管：旧代提交在写端被拒（计划 §6.3 旧代成功写为零）
+                                throw StaleFencingTokenException(grant.resource, grant.epoch, o.epoch)
+                            case Some(o) where o.epoch < grant.epoch =>
+                                // 该代从未安装：不接受
+                                throw LeaseNotHeldException(grant.resource)
+                            case Some(o) where o.holder != grant.holder =>
+                                throw LeaseNotHeldException(grant.resource)
+                            case Some(o) where now >= o.expiresAt =>
+                                // 租约已过期（持有者停顿跨过有效期）：写入被拒
+                                throw LeaseNotHeldException(grant.resource)
+                            case Some(_) =>
+                                // epoch、持有者都匹配且未过期：写权有效，继续校验 revision
+                                ()
+                            case None =>
+                                throw LeaseNotHeldException(grant.resource)
+                        }
+                        if (current != request.expectedRevision) {
+                            throw CommitConflictException(
+                                "${grant.resource} 的当前修订号是 ${current}，提交期望 ${request.expectedRevision}")
+                        }
+                        let revision = current + request.effects.size
+                        let rec = CommitRecord(grant.resource, request.operationId, grant.epoch, revision,
+                            request.effects, request.inboxKey, request.outbox, requestDigest)
+                        // 追加到 journal：一条记录一次提交。整段复制后原子替换，保持旧记录不变
+                        let existing = if (exists(journalPath(grant.resource))) {
+                            File.readFrom(journalPath(grant.resource))
+                        } else {
+                            Array<UInt8>()
+                        }
+                        let content = ArrayList<UInt8>()
+                        content.add(all: existing)
+                        content.add(all: rec.encode())
+                        writeFileAtomically(journalPath(grant.resource), content.toArray(), true)
+                        let receipt = CommitReceipt(request.operationId, grant.epoch, revision)
+                        receipts[request.operationId] = (receipt, rec.digest)
+                        if (let Some(k) <- request.inboxKey) {
+                            inboxKeys[k] = request.operationId
+                        }
+                        if (!request.outbox.isEmpty()) {
+                            outboxPending[request.operationId] = request.outbox
+                        }
+                        revisions[grant.resource] = revision
+                        box.add(receipt)
                 }
-                let content = ArrayList<UInt8>()
-                content.add(all: existing)
-                content.add(all: rec.encode())
-                writeFileAtomically(journalPath(grant.resource), content.toArray(), true)
-                let receipt = CommitReceipt(request.operationId, grant.epoch, revision)
-                receipts[request.operationId] = (receipt, rec.digest)
-                if (let Some(k) <- request.inboxKey) {
-                    inboxKeys[k] = request.operationId
-                }
-                if (!request.outbox.isEmpty()) {
-                    outboxPending[request.operationId] = request.outbox
-                }
-                revisions[grant.resource] = revision
-                box.add(receipt)
             } finally {
                 releaseDurableLock(lockPath(grant.resource), owner)
             }
@@ -517,6 +542,8 @@ public class FileCommitStore <: CommitStore {
 
     public func acknowledgeOutbox(operationId: String): Unit {
         synchronized(mutex) {
+            // 仅移除进程内待投递列表；不写 journal。重启后该条目从 journal 重新载入 =
+            // 至少一次投递（重复由 operationId 幂等的投递方处理），不声称确认已持久化。
             outboxPending.remove(operationId)
         }
     }
@@ -600,7 +627,8 @@ public class MemoryCommitStore <: CommitStore {
                 case Some(o) where now >= o.expiresAt =>
                     throw LeaseNotHeldException(grant.resource)
                 case Some(_) =>
-                    throw LeaseNotHeldException(grant.resource)
+                    // epoch、持有者匹配且未过期：写权有效，继续校验 revision
+                    ()
                 case None =>
                     throw LeaseNotHeldException(grant.resource)
             }
@@ -637,6 +665,7 @@ public class MemoryCommitStore <: CommitStore {
 
     public func acknowledgeOutbox(operationId: String): Unit {
         synchronized(mutex) {
+            // 内存实现天然不持久；与文件实现一致：只做进程内记账，至少一次投递语义
             outboxPending.remove(operationId)
         }
     }

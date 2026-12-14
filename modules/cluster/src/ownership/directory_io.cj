@@ -54,7 +54,8 @@ func writeFileAtomic(path: String, content: Array<UInt8>): Unit {
     let b = unsafe { LibC.mallocCString(path) }
     try {
         if (unsafe { rename(a, b) } != 0) {
-            throw IOException("原子替换失败：${tmp} -> ${path}")
+            // std.fs 的 IOException 未导出给本包使用，这里抛通用异常：调用方只关心"写失败"
+            throw Exception("原子替换失败：${tmp} -> ${path}")
         }
     } finally {
         unsafe {
