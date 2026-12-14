@@ -566,16 +566,23 @@ class StreamSession {
         }
         let kind = payload[0]
         let streamId = decodeBe64(payload, 1)
-        match (kind) {
-            case STREAM_FRAME_OPEN => handleOpen(streamId, payload[STREAM_HEADER_BYTES..])
-            case STREAM_FRAME_DATA => handleData(streamId, payload[STREAM_HEADER_BYTES..])
-            case STREAM_FRAME_FIN => handleFin(streamId)
-            case STREAM_FRAME_RESET => handleReset(streamId, payload[STREAM_HEADER_BYTES..])
-            case STREAM_FRAME_WINDOW => handleWindow(streamId, payload[STREAM_HEADER_BYTES..])
-            case STREAM_FRAME_DATAGRAM => handleDatagram(payload[STREAM_HEADER_BYTES..])
-            case _ =>
-                // 未知帧类型：跳过而不是断开（扩展帧的兼容处理）
-                ()
+        // 注意：这里用显式比较而不是 match —— 仓颉的 match 对 `let` 全局变量是**绑定模式**
+        // 而不是常量模式，写成 `case STREAM_FRAME_OPEN =>` 会让所有帧都命中第一个分支。
+        if (kind == STREAM_FRAME_OPEN) {
+            handleOpen(streamId, payload[STREAM_HEADER_BYTES..])
+        } else if (kind == STREAM_FRAME_DATA) {
+            handleData(streamId, payload[STREAM_HEADER_BYTES..])
+        } else if (kind == STREAM_FRAME_FIN) {
+            handleFin(streamId)
+        } else if (kind == STREAM_FRAME_RESET) {
+            handleReset(streamId, payload[STREAM_HEADER_BYTES..])
+        } else if (kind == STREAM_FRAME_WINDOW) {
+            handleWindow(streamId, payload[STREAM_HEADER_BYTES..])
+        } else if (kind == STREAM_FRAME_DATAGRAM) {
+            handleDatagram(payload[STREAM_HEADER_BYTES..])
+        } else {
+            // 未知帧类型：跳过而不是断开（扩展帧的兼容处理）
+            ()
         }
         true
     }
@@ -1183,7 +1190,12 @@ public class StreamTransport <: TransportWithHealth {
     private func readLoop(session: StreamSession): Unit {
         let reader = FrameReader(session.socket)
         while (!session.isClosed()) {
-            let frame = readFrameLimited(reader, options.maxFrameBytes)
+            // 对端关闭时读会抛 SocketException（正常结束路径），不必向上冒泡
+            let frame = try {
+                readFrameLimited(reader, options.maxFrameBytes)
+            } catch (e: Exception) {
+                None<Array<UInt8>>
+            }
             match (frame) {
                 case Some(payload) =>
                     try {

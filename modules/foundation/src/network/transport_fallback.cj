@@ -123,7 +123,9 @@ public class FallbackTransport <: NetworkTransport {
     private var activeIsFallback: Bool = false
     private var consecutiveFailures: Int64 = 0
     private var consecutiveSuccesses: Int64 = 0
-    private var lastProbe: Option<MonoTime> = None
+    // 主链路与回退链路各自的探测节流时间：探测一条链路不应影响另一条的节流
+    private var lastPrimaryProbe: Option<MonoTime> = None
+    private var lastFallbackProbe: Option<MonoTime> = None
     private let events = ArrayList<FallbackEvent>()
     private var dataHandler: Option<(Array<UInt8>) -> Unit> = None
     private var started: Bool = false
@@ -251,8 +253,8 @@ public class FallbackTransport <: NetworkTransport {
         // 已经处于回退状态：探测主链路是否恢复
         let onFallback = synchronized(mutex) { activeIsFallback }
         if (onFallback) {
-            if (shouldProbe()) {
-                let health = probe(primary, address)
+            if (shouldProbePrimary()) {
+                let health = probe(primary, address, true)
                 synchronized(mutex) {
                     if (health.available) {
                         consecutiveSuccesses++
@@ -273,8 +275,8 @@ public class FallbackTransport <: NetworkTransport {
         }
 
         // 主链路：探测失败达到阈值才回退
-        if (shouldProbe()) {
-            let health = probe(primary, address)
+        if (shouldProbePrimary()) {
+            let health = probe(primary, address, true)
             synchronized(mutex) {
                 if (health.available) {
                     consecutiveFailures = 0
@@ -299,7 +301,7 @@ public class FallbackTransport <: NetworkTransport {
                 "回退链路认证等级 ${fallbackAuth} 低于主链路 ${primaryAuth}，禁止降级")
             return
         }
-        let health = probe(fallback, address)
+        let health = probe(fallback, address, false)
         if (!health.available) {
             addEvent("Refused", primaryKind, fallbackKind, "回退链路也不可用：${health.reason}")
             return
@@ -311,18 +313,35 @@ public class FallbackTransport <: NetworkTransport {
     }
 
     /** 探测节流：距离上次探测不足间隔就不探测 */
-    private func shouldProbe(): Bool {
+    /** 主链路的探测节流 */
+    private func shouldProbePrimary(): Bool {
         synchronized(mutex) {
-            match (lastProbe) {
+            match (lastPrimaryProbe) {
                 case Some(t) => (MonoTime.now() - t) >= policy.probeInterval
                 case None => true
             }
         }
     }
 
-    private func probe(target: TransportWithHealth, address: NetworkAddress): TransportHealth {
+    /** 回退链路的探测节流 */
+    private func shouldProbeFallback(): Bool {
+        synchronized(mutex) {
+            match (lastFallbackProbe) {
+                case Some(t) => (MonoTime.now() - t) >= policy.probeInterval
+                case None => true
+            }
+        }
+    }
+
+    private func probe(target: TransportWithHealth, address: NetworkAddress, isPrimary: Bool): TransportHealth {
         let health = target.probeHealth(address, policy.probeTimeout)
-        synchronized(mutex) { lastProbe = Some(MonoTime.now()) }
+        synchronized(mutex) {
+            if (isPrimary) {
+                lastPrimaryProbe = Some(MonoTime.now())
+            } else {
+                lastFallbackProbe = Some(MonoTime.now())
+            }
+        }
         health
     }
 

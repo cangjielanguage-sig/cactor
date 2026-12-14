@@ -685,6 +685,27 @@ cactor_foundation.monitoring :: public struct SpanLog
 cactor_foundation.monitoring :: public struct SpanLogWithFields
 cactor_foundation.monitoring :: public struct SpanRecord <: ToString
 cactor_foundation.monitoring :: public struct TraceContext
+cactor_foundation.network :: AuthLevel.public func rank(): Int64
+cactor_foundation.network :: AuthLevel.public func toString(): String
+cactor_foundation.network :: AuthLevel.public operator func
+cactor_foundation.network :: AuthLevel.public operator func !=(other: AuthLevel): Bool
+cactor_foundation.network :: AuthLevel.| MutualTls
+cactor_foundation.network :: AuthLevel.| None
+cactor_foundation.network :: AuthLevel.| SharedKey
+cactor_foundation.network :: AuthenticatedDatagram.public init(sender: String, cls: DatagramClass, seq: Int64, payload: Array<UInt8>, received: MonoTime)
+cactor_foundation.network :: AuthenticatedDatagram.public let cls: DatagramClass
+cactor_foundation.network :: AuthenticatedDatagram.public let payload: Array<UInt8>
+cactor_foundation.network :: AuthenticatedDatagram.public let received: MonoTime
+cactor_foundation.network :: AuthenticatedDatagram.public let sender: String
+cactor_foundation.network :: AuthenticatedDatagram.public let seq: Int64
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func localEndpoint(): NetworkAddress
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func observePathMtu(bytes: Int64): Unit
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func send(peer: NetworkAddress, cls: DatagramClass, payload: Array<UInt8>): DatagramSendResult
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func setHandler(handler: (AuthenticatedDatagram)->Unit): Unit
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func start(): Unit
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func stats(): DatagramChannelStats
+cactor_foundation.network :: AuthenticatedDatagramChannel.public func stop(): Unit
+cactor_foundation.network :: AuthenticatedDatagramChannel.public init(port: DatagramPort, localPeerId: String, keys: HashMap<String, Array<UInt8>>, mtu: MtuPolicy, window: SendWindow, ttl!: Duration = Duration.second * 5)
 cactor_foundation.network :: BlackholeTransport.public func blackhole(address: NetworkAddress): Unit
 cactor_foundation.network :: BlackholeTransport.public func blackhole(address: String): Unit
 cactor_foundation.network :: BlackholeTransport.public func blackholedAddresses(): Array<String>
@@ -709,6 +730,93 @@ cactor_foundation.network :: BlackholeTransport.public func start(): Unit
 cactor_foundation.network :: BlackholeTransport.public func stop(): Unit
 cactor_foundation.network :: BlackholeTransport.public init(inner: NetworkTransport)
 cactor_foundation.network :: BlackholeTransport.public let dropped
+cactor_foundation.network :: CancellationRegistry.public func begin(key: String): OperationHandle
+cactor_foundation.network :: CancellationRegistry.public func cancel(key: String): Bool
+cactor_foundation.network :: CancellationRegistry.public func cancelAll(): Int64
+cactor_foundation.network :: CancellationRegistry.public func reap(): Int64
+cactor_foundation.network :: CancellationRegistry.public func size(): Int64
+cactor_foundation.network :: CancellationRegistry.public init()
+cactor_foundation.network :: ChannelAvailability.public func isAvailable(): Bool
+cactor_foundation.network :: ChannelAvailability.public func toString(): String
+cactor_foundation.network :: ChannelAvailability.| Available
+cactor_foundation.network :: ChannelAvailability.| Unavailable(String)
+cactor_foundation.network :: ChannelAvailability.| Unknown(String)
+cactor_foundation.network :: ChannelKind.public func toString(): String
+cactor_foundation.network :: ChannelKind.public operator func
+cactor_foundation.network :: ChannelKind.public operator func !=(other: ChannelKind): Bool
+cactor_foundation.network :: ChannelKind.| AuthenticatedDatagram
+cactor_foundation.network :: ChannelKind.| MultiplexedStream
+cactor_foundation.network :: ChannelKind.| QuicDatagram
+cactor_foundation.network :: ChannelKind.| QuicStream
+cactor_foundation.network :: ChannelKind.| RawDatagram
+cactor_foundation.network :: ChannelKind.| TcpPlain
+cactor_foundation.network :: ChannelKind.| TcpTls
+cactor_foundation.network :: ChannelProfile.public func describe(): String
+cactor_foundation.network :: ChannelProfile.public func has(capability: UInt64): Bool
+cactor_foundation.network :: ChannelProfile.public init(kind: ChannelKind, availability: ChannelAvailability, capabilities: UInt64, authLevel: AuthLevel, maxPayload: Int64)
+cactor_foundation.network :: ChannelProfile.public let authLevel: AuthLevel
+cactor_foundation.network :: ChannelProfile.public let availability: ChannelAvailability
+cactor_foundation.network :: ChannelProfile.public let capabilities: UInt64
+cactor_foundation.network :: ChannelProfile.public let kind: ChannelKind
+cactor_foundation.network :: ChannelProfile.public let maxPayload: Int64
+cactor_foundation.network :: ChannelRegistry.public func profile(kind: ChannelKind): ChannelProfile
+cactor_foundation.network :: ChannelRegistry.public func select(request: ChannelSelectionRequest): ChannelSelection
+cactor_foundation.network :: ChannelRegistry.public func withAvailability(kind: ChannelKind, availability: ChannelAvailability): ChannelRegistry
+cactor_foundation.network :: ChannelRegistry.public init(profiles: Array<ChannelProfile>)
+cactor_foundation.network :: ChannelRegistry.public static func standard(): ChannelRegistry
+cactor_foundation.network :: ChannelSelection.public func describe(): String
+cactor_foundation.network :: ChannelSelection.public func usedFallback(): Bool
+cactor_foundation.network :: ChannelSelection.public init(kind: ChannelKind, authLevel: AuthLevel, capabilities: UInt64, effectivePayload: Int64, skipped: Array<(ChannelKind, String)>)
+cactor_foundation.network :: ChannelSelection.public let authLevel: AuthLevel
+cactor_foundation.network :: ChannelSelection.public let capabilities: UInt64
+cactor_foundation.network :: ChannelSelection.public let effectivePayload: Int64
+cactor_foundation.network :: ChannelSelection.public let kind: ChannelKind
+cactor_foundation.network :: ChannelSelection.public let skipped: Array<(ChannelKind, String)>
+cactor_foundation.network :: ChannelSelectionRequest.public init(preference: Array<ChannelKind>, requireCapabilities: UInt64, minAuth: AuthLevel, desiredPayload!: Int64 = 0, configPath!: String = "")
+cactor_foundation.network :: ChannelSelectionRequest.public let configPath: String
+cactor_foundation.network :: ChannelSelectionRequest.public let desiredPayload: Int64
+cactor_foundation.network :: ChannelSelectionRequest.public let minAuth: AuthLevel
+cactor_foundation.network :: ChannelSelectionRequest.public let preference: Array<ChannelKind>
+cactor_foundation.network :: ChannelSelectionRequest.public let requireCapabilities: UInt64
+cactor_foundation.network :: CommitOutcome.public func toString(): String
+cactor_foundation.network :: CommitOutcome.public operator func
+cactor_foundation.network :: CommitOutcome.public operator func !=(other: CommitOutcome): Bool
+cactor_foundation.network :: CommitOutcome.| Aborted
+cactor_foundation.network :: CommitOutcome.| AlreadyCommitted
+cactor_foundation.network :: CommitOutcome.| Committed
+cactor_foundation.network :: CongestionSnapshot.public init(cwnd: Int64, ssthresh: Int64, inFlight: Int64, ackedBytes: Int64, congestionEvents: Int64, timeoutEvents: Int64)
+cactor_foundation.network :: CongestionSnapshot.public let ackedBytes: Int64
+cactor_foundation.network :: CongestionSnapshot.public let congestionEvents: Int64
+cactor_foundation.network :: CongestionSnapshot.public let cwnd: Int64
+cactor_foundation.network :: CongestionSnapshot.public let inFlight: Int64
+cactor_foundation.network :: CongestionSnapshot.public let ssthresh: Int64
+cactor_foundation.network :: CongestionSnapshot.public let timeoutEvents: Int64
+cactor_foundation.network :: CongestionWindow.public func available(): Int64
+cactor_foundation.network :: CongestionWindow.public func cwnd(): Int64
+cactor_foundation.network :: CongestionWindow.public func inFlight(): Int64
+cactor_foundation.network :: CongestionWindow.public func onAck(bytes: Int64): Unit
+cactor_foundation.network :: CongestionWindow.public func onCongestion(): Unit
+cactor_foundation.network :: CongestionWindow.public func onSend(bytes: Int64): Unit
+cactor_foundation.network :: CongestionWindow.public func onTimeout(): Unit
+cactor_foundation.network :: CongestionWindow.public func snapshot(): CongestionSnapshot
+cactor_foundation.network :: CongestionWindow.public func ssthresh(): Int64
+cactor_foundation.network :: CongestionWindow.public init(initialCwnd: Int64, minCwnd: Int64, mss: Int64, ssthresh!: Int64 = 0)
+cactor_foundation.network :: DatagramChannelStats.public init(accepted: Int64, rejectedUnauthenticated: Int64, rejectedBusiness: Int64, rejectedExpired: Int64, rejectedDuplicate: Int64, rejectedTooLarge: Int64, rejectedWindowFull: Int64)
+cactor_foundation.network :: DatagramChannelStats.public let accepted: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedBusiness: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedDuplicate: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedExpired: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedTooLarge: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedUnauthenticated: Int64
+cactor_foundation.network :: DatagramChannelStats.public let rejectedWindowFull: Int64
+cactor_foundation.network :: DatagramClass.public func toString(): String
+cactor_foundation.network :: DatagramClass.public operator func
+cactor_foundation.network :: DatagramClass.public operator func !=(other: DatagramClass): Bool
+cactor_foundation.network :: DatagramClass.public static func parse(s: String): DatagramClass
+cactor_foundation.network :: DatagramClass.| Business
+cactor_foundation.network :: DatagramClass.| CoalescibleState
+cactor_foundation.network :: DatagramClass.| Heartbeat
+cactor_foundation.network :: DatagramClass.| Position
 cactor_foundation.network :: DatagramPort.func setDatagramHandler(handler: (DatagramReceived)->Unit): Unit
 cactor_foundation.network :: DatagramReceived.public init(remote: NetworkAddress, local: NetworkAddress, payload: Array<UInt8>, receivedMono: MonoTime, truncated: Option<Bool>)
 cactor_foundation.network :: DatagramReceived.public let local: NetworkAddress
@@ -716,10 +824,55 @@ cactor_foundation.network :: DatagramReceived.public let payload: Array<UInt8>
 cactor_foundation.network :: DatagramReceived.public let receivedMono: MonoTime
 cactor_foundation.network :: DatagramReceived.public let remote: NetworkAddress
 cactor_foundation.network :: DatagramReceived.public let truncated: Option<Bool>
+cactor_foundation.network :: DatagramSendResult.public func isAdmitted(): Bool
+cactor_foundation.network :: DatagramSendResult.| Admitted
+cactor_foundation.network :: DatagramSendResult.| Rejected(String)
+cactor_foundation.network :: DatagramSendResult.| RetryAfter(Int64)
+cactor_foundation.network :: DatagramSendResult.| TooLarge(Int64)
+cactor_foundation.network :: FallbackEvent.public func toString(): String
+cactor_foundation.network :: FallbackEvent.public init(kind: String, from: ChannelKind, to: ChannelKind, reason: String, at: MonoTime)
+cactor_foundation.network :: FallbackEvent.public let at: MonoTime
+cactor_foundation.network :: FallbackEvent.public let from: ChannelKind
+cactor_foundation.network :: FallbackEvent.public let kind: String
+cactor_foundation.network :: FallbackEvent.public let reason: String
+cactor_foundation.network :: FallbackEvent.public let to: ChannelKind
+cactor_foundation.network :: FallbackPolicy.public init(failureThreshold!: Int64 = 3, recoveryThreshold!: Int64 = 2, probeInterval!: Duration = Duration.second, probeTimeout!: Duration = Duration.millisecond * 500)
+cactor_foundation.network :: FallbackPolicy.public let failureThreshold: Int64
+cactor_foundation.network :: FallbackPolicy.public let probeInterval: Duration
+cactor_foundation.network :: FallbackPolicy.public let probeTimeout: Duration
+cactor_foundation.network :: FallbackPolicy.public let recoveryThreshold: Int64
+cactor_foundation.network :: FallbackTransport.public func closeInboundFrom(peerKey: String): Int64
+cactor_foundation.network :: FallbackTransport.public func currentAuthLevel(): AuthLevel
+cactor_foundation.network :: FallbackTransport.public func currentKind(): ChannelKind
+cactor_foundation.network :: FallbackTransport.public func fallbackEvents(): Array<FallbackEvent>
+cactor_foundation.network :: FallbackTransport.public func getLocalAddress(): NetworkAddress
+cactor_foundation.network :: FallbackTransport.public func goAwaySentCount(): Int64
+cactor_foundation.network :: FallbackTransport.public func isActive(): Bool
+cactor_foundation.network :: FallbackTransport.public func rejectedConnectionCount(): Int64
+cactor_foundation.network :: FallbackTransport.public func resetOutbound(address: NetworkAddress): Unit
+cactor_foundation.network :: FallbackTransport.public func securedConnectionCount(): Int64
+cactor_foundation.network :: FallbackTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
+cactor_foundation.network :: FallbackTransport.public func sendPriority(address: NetworkAddress, data: Array<UInt8>): Unit
+cactor_foundation.network :: FallbackTransport.public func setDataHandler(handler: (Array<UInt8>)->Unit): Unit
+cactor_foundation.network :: FallbackTransport.public func setHandshake(handshake: TransportHandshake): Unit
+cactor_foundation.network :: FallbackTransport.public func setMaxFrameBytes(maxBytes: Int64): Unit
+cactor_foundation.network :: FallbackTransport.public func setSecurity(security: TransportSecurity): Unit
+cactor_foundation.network :: FallbackTransport.public func start(): Unit
+cactor_foundation.network :: FallbackTransport.public func stop(): Unit
+cactor_foundation.network :: FallbackTransport.public func usedFallback(): Bool
+cactor_foundation.network :: FallbackTransport.public init(primary: TransportWithHealth, primaryKind: ChannelKind, primaryAuth: AuthLevel, fallback: TransportWithHealth, fallbackKind: ChannelKind, fallbackAuth: AuthLevel, policy!: FallbackPolicy = FallbackPolicy())
 cactor_foundation.network :: InboundConnection.public init(id: Int64, peer: Option<String>, subject: Option<String>)
 cactor_foundation.network :: InboundConnection.public let id: Int64
 cactor_foundation.network :: InboundConnection.public let peer: Option<String>
 cactor_foundation.network :: InboundConnection.public let subject: Option<String>
+cactor_foundation.network :: MtuPolicy.public func changeCounts(): (Int64, Int64)
+cactor_foundation.network :: MtuPolicy.public func check(size: Int64): Unit
+cactor_foundation.network :: MtuPolicy.public func effectivePayload(): Int64
+cactor_foundation.network :: MtuPolicy.public func localBudgetLimit(): Int64
+cactor_foundation.network :: MtuPolicy.public func negotiatedLimit(): Int64
+cactor_foundation.network :: MtuPolicy.public func observePathMtu(bytes: Int64): Int64
+cactor_foundation.network :: MtuPolicy.public func observeProbe(probeBytes: Int64, success: Bool, maxStep!: Int64 = 64): Int64
+cactor_foundation.network :: MtuPolicy.public init(negotiated: Int64, localBudget: Int64, conservativeStart!: Int64 = 1150)
 cactor_foundation.network :: NetworkAddress.public func toString(): String
 cactor_foundation.network :: NetworkAddress.public init(host: String, port: Int32)
 cactor_foundation.network :: NetworkAddress.public let host: String
@@ -744,6 +897,120 @@ cactor_foundation.network :: NetworkTransport.func setMaxFrameBytes(maxBytes: In
 cactor_foundation.network :: NetworkTransport.func setSecurity(security: TransportSecurity): Unit
 cactor_foundation.network :: NetworkTransport.func start(): Unit
 cactor_foundation.network :: NetworkTransport.func stop(): Unit
+cactor_foundation.network :: OperationHandle.public func cancel(): Bool
+cactor_foundation.network :: OperationHandle.public func currentState(): OperationState
+cactor_foundation.network :: OperationHandle.public func isCancelled(): Bool
+cactor_foundation.network :: OperationHandle.public func tryCommit(): CommitOutcome
+cactor_foundation.network :: OperationHandle.public let key: String
+cactor_foundation.network :: OperationState.public func toString(): String
+cactor_foundation.network :: OperationState.public operator func
+cactor_foundation.network :: OperationState.public operator func !=(other: OperationState): Bool
+cactor_foundation.network :: OperationState.| Cancelled
+cactor_foundation.network :: OperationState.| Committed
+cactor_foundation.network :: OperationState.| Running
+cactor_foundation.network :: PathMtuEchoServer.public func localAddress(): NetworkAddress
+cactor_foundation.network :: PathMtuEchoServer.public func start(): Unit
+cactor_foundation.network :: PathMtuEchoServer.public func stop(): Unit
+cactor_foundation.network :: PathMtuEchoServer.public init(bindAddress: NetworkAddress)
+cactor_foundation.network :: PathMtuProbeResult.public func toString(): String
+cactor_foundation.network :: PathMtuProbeResult.public init(usablePayload: Int64, probes: Int64, failures: Int64, elapsedMillis: Int64)
+cactor_foundation.network :: PathMtuProbeResult.public let elapsedMillis: Int64
+cactor_foundation.network :: PathMtuProbeResult.public let failures: Int64
+cactor_foundation.network :: PathMtuProbeResult.public let probes: Int64
+cactor_foundation.network :: PathMtuProbeResult.public let usablePayload: Int64
+cactor_foundation.network :: PathMtuProber.public func discover(low: Int64, high: Int64, timeout: Duration, maxProbes!: Int64 = 12): PathMtuProbeResult
+cactor_foundation.network :: PathMtuProber.public func probe(size: Int64, timeout: Duration): Bool
+cactor_foundation.network :: PathMtuProber.public func start(): Unit
+cactor_foundation.network :: PathMtuProber.public func stop(): Unit
+cactor_foundation.network :: PathMtuProber.public init(peer: NetworkAddress, bindAddress!: NetworkAddress = NetworkAddress("", 0))
+cactor_foundation.network :: PayloadTooLargeException.public init(size: Int64, limit: Int64)
+cactor_foundation.network :: PayloadTooLargeException.public let limit: Int64
+cactor_foundation.network :: PayloadTooLargeException.public let size: Int64
+cactor_foundation.network :: SendWindow.public func rejectedCount(): Int64
+cactor_foundation.network :: SendWindow.public func release(permit: Int64): Unit
+cactor_foundation.network :: SendWindow.public func reset(): Unit
+cactor_foundation.network :: SendWindow.public func tryAcquire(size: Int64): WindowAdmission
+cactor_foundation.network :: SendWindow.public func usage(): SendWindowUsage
+cactor_foundation.network :: SendWindow.public init(maxBytes: Int64, maxMessages: Int64, retryAfterMs!: Int64 = 10)
+cactor_foundation.network :: SendWindowUsage.public init(inFlightBytes: Int64, inFlightMessages: Int64, maxBytes: Int64, maxMessages: Int64)
+cactor_foundation.network :: SendWindowUsage.public let inFlightBytes: Int64
+cactor_foundation.network :: SendWindowUsage.public let inFlightMessages: Int64
+cactor_foundation.network :: SendWindowUsage.public let maxBytes: Int64
+cactor_foundation.network :: SendWindowUsage.public let maxMessages: Int64
+cactor_foundation.network :: StreamChannel.public func awaitCredit(timeout: Duration): Bool
+cactor_foundation.network :: StreamChannel.public func beginOperation(key: String): OperationHandle
+cactor_foundation.network :: StreamChannel.public func bytesReceived(): Int64
+cactor_foundation.network :: StreamChannel.public func bytesSent(): Int64
+cactor_foundation.network :: StreamChannel.public func cancelOperation(key: String): Bool
+cactor_foundation.network :: StreamChannel.public func close(): Unit
+cactor_foundation.network :: StreamChannel.public func credit(): Int64
+cactor_foundation.network :: StreamChannel.public func isOpen(): Bool
+cactor_foundation.network :: StreamChannel.public func isReset(): Bool
+cactor_foundation.network :: StreamChannel.public func onEvent(handler: (StreamEvent)->Unit): Unit
+cactor_foundation.network :: StreamChannel.public func peerFinished(): Bool
+cactor_foundation.network :: StreamChannel.public func pendingOperationCount(): Int64
+cactor_foundation.network :: StreamChannel.public func reset(reason: String): Unit
+cactor_foundation.network :: StreamChannel.public func resetReason(): Option<String>
+cactor_foundation.network :: StreamChannel.public func send(data: Array<UInt8>): StreamSendResult
+cactor_foundation.network :: StreamChannel.public let id: Int64
+cactor_foundation.network :: StreamChannel.public let peer: NetworkAddress
+cactor_foundation.network :: StreamConnectException.public init(message: String)
+cactor_foundation.network :: StreamEvent.public init(streamId: Int64, kind: StreamEventKind, payload: Array<UInt8>, reason!: String = "")
+cactor_foundation.network :: StreamEvent.public let kind: StreamEventKind
+cactor_foundation.network :: StreamEvent.public let payload: Array<UInt8>
+cactor_foundation.network :: StreamEvent.public let reason: String
+cactor_foundation.network :: StreamEvent.public let streamId: Int64
+cactor_foundation.network :: StreamEventKind.public func toString(): String
+cactor_foundation.network :: StreamEventKind.public operator func
+cactor_foundation.network :: StreamEventKind.public operator func !=(other: StreamEventKind): Bool
+cactor_foundation.network :: StreamEventKind.| Data
+cactor_foundation.network :: StreamEventKind.| Fin
+cactor_foundation.network :: StreamEventKind.| Opened
+cactor_foundation.network :: StreamEventKind.| Reset
+cactor_foundation.network :: StreamSendResult.public func isAdmitted(): Bool
+cactor_foundation.network :: StreamSendResult.public func toString(): String
+cactor_foundation.network :: StreamSendResult.| Admitted
+cactor_foundation.network :: StreamSendResult.| Closed
+cactor_foundation.network :: StreamSendResult.| CongestionLimited
+cactor_foundation.network :: StreamSendResult.| Failed
+cactor_foundation.network :: StreamSendResult.| NoCredit
+cactor_foundation.network :: StreamSendResult.| Reset
+cactor_foundation.network :: StreamSendResult.| TooLarge
+cactor_foundation.network :: StreamTransport.public func acceptHandler(): Option<(StreamChannel)->Unit>
+cactor_foundation.network :: StreamTransport.public func closeSession(peer: NetworkAddress): Unit
+cactor_foundation.network :: StreamTransport.public func datagramSentCount(): Int64
+cactor_foundation.network :: StreamTransport.public func droppedMessageCount(): Int64
+cactor_foundation.network :: StreamTransport.public func getLocalAddress(): NetworkAddress
+cactor_foundation.network :: StreamTransport.public func health(): TransportHealth
+cactor_foundation.network :: StreamTransport.public func initialStreamWindow(): Int64
+cactor_foundation.network :: StreamTransport.public func isActive(): Bool
+cactor_foundation.network :: StreamTransport.public func maxFrameBytes(): Int64
+cactor_foundation.network :: StreamTransport.public func maxStreamsPerSession(): Int64
+cactor_foundation.network :: StreamTransport.public func openStream(peer: NetworkAddress): StreamChannel
+cactor_foundation.network :: StreamTransport.public func probeHealth(peer: NetworkAddress, timeout: Duration): TransportHealth
+cactor_foundation.network :: StreamTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
+cactor_foundation.network :: StreamTransport.public func sendDatagram(address: NetworkAddress, payload: Array<UInt8>): DatagramSendResult
+cactor_foundation.network :: StreamTransport.public func sendPriority(address: NetworkAddress, data: Array<UInt8>): Unit
+cactor_foundation.network :: StreamTransport.public func sessionCount(): Int64
+cactor_foundation.network :: StreamTransport.public func sessionsOpenedCount(): Int64
+cactor_foundation.network :: StreamTransport.public func setDataHandler(handler: (Array<UInt8>)->Unit): Unit
+cactor_foundation.network :: StreamTransport.public func setDatagramHandler(handler: (Array<UInt8>)->Unit): Unit
+cactor_foundation.network :: StreamTransport.public func setHandshake(handshake: TransportHandshake): Unit
+cactor_foundation.network :: StreamTransport.public func setSecurity(security: TransportSecurity): Unit
+cactor_foundation.network :: StreamTransport.public func setStreamAcceptHandler(handler: (StreamChannel)->Unit): Unit
+cactor_foundation.network :: StreamTransport.public func start(): Unit
+cactor_foundation.network :: StreamTransport.public func stop(): Unit
+cactor_foundation.network :: StreamTransport.public func streamsOpenedCount(): Int64
+cactor_foundation.network :: StreamTransport.public init(localAddress: NetworkAddress, options!: StreamTransportOptions = StreamTransportOptions())
+cactor_foundation.network :: StreamTransportOptions.public init(connectTimeout!: Duration = Duration.second * 3, initialStreamWindow!: Int64 = 64 * 1024, maxFrameBytes!: Int64 = MAX_FRAME_SIZE, maxStreamsPerSession!: Int64 = 1024, initialCwnd!: Int64 = 256 * 1024, minCwnd!: Int64 = 16 * 1024, mss!: Int64 = 1460, datagramMaxPayload!: Int64 = 1150)
+cactor_foundation.network :: StreamTransportOptions.public let connectTimeout: Duration
+cactor_foundation.network :: StreamTransportOptions.public let datagramMaxPayload: Int64
+cactor_foundation.network :: StreamTransportOptions.public let initialCwnd: Int64
+cactor_foundation.network :: StreamTransportOptions.public let initialStreamWindow: Int64
+cactor_foundation.network :: StreamTransportOptions.public let maxFrameBytes: Int64
+cactor_foundation.network :: StreamTransportOptions.public let maxStreamsPerSession: Int64
+cactor_foundation.network :: StreamTransportOptions.public let minCwnd: Int64
+cactor_foundation.network :: StreamTransportOptions.public let mss: Int64
 cactor_foundation.network :: TcpTransport.public func closeInboundFrom(peerKey: String): Int64
 cactor_foundation.network :: TcpTransport.public func getAssociationCount(): Int64
 cactor_foundation.network :: TcpTransport.public func getByteCapacityRejections(): Int64
@@ -766,7 +1033,9 @@ cactor_foundation.network :: TcpTransport.public func getSecuredConnections(): I
 cactor_foundation.network :: TcpTransport.public func getSendFailures(): Int64
 cactor_foundation.network :: TcpTransport.public func getSocketWrites(): Int64
 cactor_foundation.network :: TcpTransport.public func goAwaySentCount(): Int64
+cactor_foundation.network :: TcpTransport.public func health(): TransportHealth
 cactor_foundation.network :: TcpTransport.public func isActive(): Bool
+cactor_foundation.network :: TcpTransport.public func probeHealth(peer: NetworkAddress, timeout: Duration): TransportHealth
 cactor_foundation.network :: TcpTransport.public func rejectedConnectionCount(): Int64
 cactor_foundation.network :: TcpTransport.public func resetOutbound(address: NetworkAddress): Unit
 cactor_foundation.network :: TcpTransport.public func securedConnectionCount(): Int64
@@ -789,6 +1058,7 @@ cactor_foundation.network :: TcpTransportLimits.public let maxInboundConnections
 cactor_foundation.network :: TcpTransportLimits.public let maxInboundPendingBytes: Int64
 cactor_foundation.network :: TcpTransportLimits.public let maxOutboundAssociations: Int64
 cactor_foundation.network :: TcpTransportLimits.public let maxPendingBytes: Int64
+cactor_foundation.network :: TransportCapabilityException.public init(message: String)
 cactor_foundation.network :: TransportFactory.public static func createTcpTransport(address: NetworkAddress): NetworkTransport
 cactor_foundation.network :: TransportFactory.public static func createTransport(protocol: TransportProtocol, address: NetworkAddress): NetworkTransport
 cactor_foundation.network :: TransportFactory.public static func createUdpTransport(address: NetworkAddress): NetworkTransport
@@ -797,12 +1067,19 @@ cactor_foundation.network :: TransportHandshake.func acceptWithPeer(hello: Array
 cactor_foundation.network :: TransportHandshake.func confirm(peer: NetworkAddress, reply: Array<UInt8>): Bool
 cactor_foundation.network :: TransportHandshake.func confirmWithPeer(peer: NetworkAddress, reply: Array<UInt8>, subject: Option<String>): Bool
 cactor_foundation.network :: TransportHandshake.func hello(peer: NetworkAddress): Array<UInt8>
+cactor_foundation.network :: TransportHealth.public func toString(): String
+cactor_foundation.network :: TransportHealth.public init(available: Bool, reason: String, consecutiveFailures: Int64)
+cactor_foundation.network :: TransportHealth.public let available: Bool
+cactor_foundation.network :: TransportHealth.public let consecutiveFailures: Int64
+cactor_foundation.network :: TransportHealth.public let reason: String
 cactor_foundation.network :: TransportProtocol.| TCP
 cactor_foundation.network :: TransportProtocol.| UDP
 cactor_foundation.network :: TransportSecurity.func describe(): String
 cactor_foundation.network :: TransportSecurity.func secureInbound(socket: TcpSocket, timeout: Duration): StreamingSocket
 cactor_foundation.network :: TransportSecurity.func secureOutbound(socket: TcpSocket, peer: NetworkAddress, timeout: Duration): StreamingSocket
 cactor_foundation.network :: TransportSecurity.func takePeerSubject(): Option<String>
+cactor_foundation.network :: TransportWithHealth.func health(): TransportHealth
+cactor_foundation.network :: TransportWithHealth.func probeHealth(peer: NetworkAddress, timeout: Duration): TransportHealth
 cactor_foundation.network :: UdpTransport.public func getLocalAddress(): NetworkAddress
 cactor_foundation.network :: UdpTransport.public func isActive(): Bool
 cactor_foundation.network :: UdpTransport.public func send(address: NetworkAddress, data: Array<UInt8>): Unit
@@ -811,27 +1088,85 @@ cactor_foundation.network :: UdpTransport.public func setDatagramHandler(handler
 cactor_foundation.network :: UdpTransport.public func start(): Unit
 cactor_foundation.network :: UdpTransport.public func stop(): Unit
 cactor_foundation.network :: UdpTransport.public init(localAddress: NetworkAddress)
+cactor_foundation.network :: WindowAdmission.public func isAdmitted(): Bool
+cactor_foundation.network :: WindowAdmission.| Admitted(Int64)
+cactor_foundation.network :: WindowAdmission.| RetryAfter(Int64)
+cactor_foundation.network :: public class AuthenticatedDatagram
+cactor_foundation.network :: public class AuthenticatedDatagramChannel
 cactor_foundation.network :: public class BlackholeTransport <: NetworkTransport
-cactor_foundation.network :: public class TcpTransport <: NetworkTransport
+cactor_foundation.network :: public class CancellationRegistry
+cactor_foundation.network :: public class ChannelProfile
+cactor_foundation.network :: public class ChannelRegistry
+cactor_foundation.network :: public class ChannelSelection
+cactor_foundation.network :: public class ChannelSelectionRequest
+cactor_foundation.network :: public class CongestionSnapshot
+cactor_foundation.network :: public class CongestionWindow
+cactor_foundation.network :: public class DatagramChannelStats
+cactor_foundation.network :: public class FallbackEvent
+cactor_foundation.network :: public class FallbackTransport <: NetworkTransport
+cactor_foundation.network :: public class MtuPolicy
+cactor_foundation.network :: public class OperationHandle
+cactor_foundation.network :: public class PathMtuEchoServer
+cactor_foundation.network :: public class PathMtuProbeResult
+cactor_foundation.network :: public class PathMtuProber
+cactor_foundation.network :: public class PayloadTooLargeException <: Exception
+cactor_foundation.network :: public class SendWindow
+cactor_foundation.network :: public class SendWindowUsage
+cactor_foundation.network :: public class StreamChannel
+cactor_foundation.network :: public class StreamConnectException <: Exception
+cactor_foundation.network :: public class StreamEvent
+cactor_foundation.network :: public class StreamTransport <: TransportWithHealth
+cactor_foundation.network :: public class TcpTransport <: TransportWithHealth
+cactor_foundation.network :: public class TransportCapabilityException <: Exception
 cactor_foundation.network :: public class TransportFactory
+cactor_foundation.network :: public class TransportHealth
 cactor_foundation.network :: public class UdpTransport <: DatagramPort
+cactor_foundation.network :: public enum AuthLevel <: ToString & Equatable<AuthLevel>
+cactor_foundation.network :: public enum ChannelAvailability <: ToString
+cactor_foundation.network :: public enum ChannelKind <: ToString & Equatable<ChannelKind>
+cactor_foundation.network :: public enum CommitOutcome <: ToString & Equatable<CommitOutcome>
+cactor_foundation.network :: public enum DatagramClass <: ToString & Equatable<DatagramClass>
+cactor_foundation.network :: public enum DatagramSendResult
+cactor_foundation.network :: public enum OperationState <: ToString & Equatable<OperationState>
+cactor_foundation.network :: public enum StreamEventKind <: ToString & Equatable<StreamEventKind>
+cactor_foundation.network :: public enum StreamSendResult <: ToString
 cactor_foundation.network :: public enum TransportProtocol
+cactor_foundation.network :: public enum WindowAdmission
+cactor_foundation.network :: public func datagramWallClockMillis(): Int64
 cactor_foundation.network :: public func decodeLength(header: Array<UInt8>): Int64
 cactor_foundation.network :: public func encodeFrame(data: Array<UInt8>): Array<UInt8>
+cactor_foundation.network :: public func encodeStreamFrame(kind: UInt8, streamId: Int64, body: Array<UInt8>): Array<UInt8>
 cactor_foundation.network :: public interface DatagramPort <: NetworkTransport
 cactor_foundation.network :: public interface NetworkTransport
 cactor_foundation.network :: public interface TransportHandshake
 cactor_foundation.network :: public interface TransportSecurity
+cactor_foundation.network :: public interface TransportWithHealth <: NetworkTransport
+cactor_foundation.network :: public let CAP_AUTHENTICATED_DATAGRAM: UInt64
+cactor_foundation.network :: public let CAP_CANCELABLE: UInt64
+cactor_foundation.network :: public let CAP_CONGESTION_CONTROLLED: UInt64
+cactor_foundation.network :: public let CAP_DATAGRAM: UInt64
+cactor_foundation.network :: public let CAP_MTU_BOUNDED: UInt64
+cactor_foundation.network :: public let CAP_ORDERED: UInt64
+cactor_foundation.network :: public let CAP_RELIABLE_STREAM: UInt64
 cactor_foundation.network :: public let HANDSHAKE_READ_TIMEOUT: Duration
 cactor_foundation.network :: public let MAX_CONTROL_PENDING_BYTES: Int64
 cactor_foundation.network :: public let MAX_DATAGRAM_SIZE: Int64
 cactor_foundation.network :: public let MAX_FRAME_SIZE: Int64
 cactor_foundation.network :: public let MAX_HANDSHAKE_FRAME: Int64
 cactor_foundation.network :: public let MAX_PENDING_BYTES: Int64
+cactor_foundation.network :: public let STREAM_FRAME_DATA: UInt8
+cactor_foundation.network :: public let STREAM_FRAME_DATAGRAM: UInt8
+cactor_foundation.network :: public let STREAM_FRAME_FIN: UInt8
+cactor_foundation.network :: public let STREAM_FRAME_OPEN: UInt8
+cactor_foundation.network :: public let STREAM_FRAME_RESET: UInt8
+cactor_foundation.network :: public let STREAM_FRAME_WINDOW: UInt8
+cactor_foundation.network :: public let STREAM_HEADER_BYTES: Int64
 cactor_foundation.network :: public struct DatagramReceived
+cactor_foundation.network :: public struct FallbackPolicy
 cactor_foundation.network :: public struct InboundConnection
 cactor_foundation.network :: public struct NetworkAddress
 cactor_foundation.network :: public struct NetworkPacket
+cactor_foundation.network :: public struct StreamTransportOptions
 cactor_foundation.network :: public struct TcpTransportLimits
 cactor_foundation.queue :: AtomicSlot.public func cancelRead(): Unit
 cactor_foundation.queue :: AtomicSlot.public func cancelWrite(): Unit

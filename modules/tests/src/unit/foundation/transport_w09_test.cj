@@ -80,15 +80,16 @@ public class MtuPolicyTest {
     public func effectiveLimitIsMinOfThreeAndProbeFeedbackWorks(): Unit {
         let mtu = MtuPolicy(1500, 1200)
         @Expect(mtu.effectivePayload(), 1150)   // 初始保守路径估计
-        // 探测成功缓慢上调（每次 <= 64）
-        @Expect(mtu.observeProbe(1300, true), 1214)
-        @Expect(mtu.observeProbe(1300, true), 1278)
+        // 探测成功缓慢上调（每次 <= 64），但**本地预算 1200 是硬上限**：不能越过
+        @Expect(mtu.observeProbe(1300, true), 1200)
+        @Expect(mtu.observeProbe(1300, true), 1200)
+        let (down, up) = mtu.changeCounts()
+        // 上调被本地预算挡住，但探测成功的事实仍被记录
+        @Expect(up, 1)
+        @Expect(down, 0)
         // 失败：回落到已知可用并记录下降
         let after = mtu.observeProbe(1600, false)
-        @Expect(after <= 1278, true)
-        let (down, up) = mtu.changeCounts()
-        @Expect(up, 2)
-        @Expect(down, 1)
+        @Expect(after <= 1200, true)
         // 超限抛异常，且不依赖 IP 分片
         var thrown = false
         try {
@@ -132,15 +133,16 @@ public class SendWindowTest {
             case _ => 0
         }
         w.release(permit)
-        // 释放后消息数回到 1，但字节 30+60 已释放 60 → 字节 30，仍可再进一条 60 字节
+        // 释放后消息数回到 1、字节回到 30，仍可再进一条 60 字节
         @Expect(w.tryAcquire(60).isAdmitted(), true)
-        // 字节上限：现在 90/100，再 20 超限
+        // 现在在途 2 条消息 / 90 字节：再 20 字节超字节上限
         match (w.tryAcquire(20)) {
             case WindowAdmission.RetryAfter(_) => ()
             case _ => @Fail("字节超限应 RetryAfter")
         }
         @Expect(w.rejectedCount(), 2)
-        @Expect(w.usage().inFlightMessages, 1)
+        @Expect(w.usage().inFlightMessages, 2)
+        @Expect(w.usage().inFlightBytes, 90)
         w.reset()
         @Expect(w.usage().inFlightBytes, 0)
     }

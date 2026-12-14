@@ -7,6 +7,21 @@ cactor_remote :: ActorSelection.public func tell(message: Message): Unit
 cactor_remote :: ActorSelection.public func tell(message: Message, senderPath: Option<String>): Unit
 cactor_remote :: ActorSelection.public prop selectionPattern: String
 cactor_remote :: ActorSelection.public prop targetAddress: NetworkAddress
+cactor_remote :: CertificateMaterial.public init(subject: String, tls: RemoteTls, notAfter: Int64)
+cactor_remote :: CertificateMaterial.public let notAfter: Int64
+cactor_remote :: CertificateMaterial.public let subject: String
+cactor_remote :: CertificateMaterial.public let tls: RemoteTls
+cactor_remote :: CertificateMaterial.public static func of(tls: RemoteTls, notAfter: Int64): CertificateMaterial
+cactor_remote :: CertificateRotation.public func acceptsPeer(subject: String, now: Int64): Bool
+cactor_remote :: CertificateRotation.public func decision(now: Int64): RotationDecision
+cactor_remote :: CertificateRotation.public func inOverlap(now: Int64): Bool
+cactor_remote :: CertificateRotation.public func outboundMaterial(now: Int64): CertificateMaterial
+cactor_remote :: CertificateRotation.public func outboundTls(now: Int64): RemoteTls
+cactor_remote :: CertificateRotation.public func revocationWatermark(): Int64
+cactor_remote :: CertificateRotation.public func revoke(subject: String, at: Int64): Unit
+cactor_remote :: CertificateRotation.public func rotate(next: CertificateMaterial, now: Int64, overlap: Duration): Unit
+cactor_remote :: CertificateRotation.public func rotationCount(): Int64
+cactor_remote :: CertificateRotation.public init(active: CertificateMaterial)
 cactor_remote :: ChunkedPayload.public func messageType(): String
 cactor_remote :: ChunkedPayload.public init(id: String, index: Int64, total: Int64, target: String, payload: Array<UInt8>)
 cactor_remote :: ChunkedPayload.public let id: String
@@ -100,6 +115,7 @@ cactor_remote :: RemoteFactory.public static func createManager(address: Network
 cactor_remote :: RemoteFactory.public static func createReceiver(address: NetworkAddress, protocol: TransportProtocol): SimpleRemoteReceiver
 cactor_remote :: RemoteFactory.public static func createSender(address: NetworkAddress, protocol: TransportProtocol): SimpleRemoteSender
 cactor_remote :: RemotePeerCapacityException.public init(limit: Int64)
+cactor_remote :: RemoteTls.public func certificateSubject(): String
 cactor_remote :: RemoteTls.public func describe(): String
 cactor_remote :: RemoteTls.public func isMutual(): Bool
 cactor_remote :: RemoteTls.public func rejectedPeerCertificates(): Int64
@@ -144,6 +160,11 @@ cactor_remote :: RemotingSettings.public let resendInterval: Duration
 cactor_remote :: RemotingSettings.public let secureCookie: Option<String>
 cactor_remote :: RemotingSettings.public let transportSecurity: Option<TransportSecurity>
 cactor_remote :: RemotingSettings.public static func defaults(): RemotingSettings
+cactor_remote :: RotationDecision.public func toString(): String
+cactor_remote :: RotationDecision.public init(outboundSubject: String, acceptedSubjects: Array<String>, inOverlap: Bool)
+cactor_remote :: RotationDecision.public let acceptedSubjects: Array<String>
+cactor_remote :: RotationDecision.public let inOverlap: Bool
+cactor_remote :: RotationDecision.public let outboundSubject: String
 cactor_remote :: SimpleRemoteManager.public func exposeActor(actorName: String, localRef: ActorRef): Unit
 cactor_remote :: SimpleRemoteManager.public func exposeWithAdmission(actorName: String, localRef: ActorRef, accept: (Option<PeerSession>, Message)->Bool): Unit
 cactor_remote :: SimpleRemoteManager.public func getLocalAddress(): NetworkAddress
@@ -270,6 +291,8 @@ cactor_remote :: extend SimpleRemoteManager.public func wireIncompatibleSent(): 
 cactor_remote :: extend SimpleRemoteManager.public func wireProtocolRejected(): Int64
 cactor_remote :: extend SimpleRemoteManager.public func wireSettings(): WireProtocolSettings
 cactor_remote :: public class ActorSelection
+cactor_remote :: public class CertificateMaterial
+cactor_remote :: public class CertificateRotation
 cactor_remote :: public class ChunkedPayload <: Message
 cactor_remote :: public class FrameTooLargeException <: Exception
 cactor_remote :: public class IdempotentInbox
@@ -280,6 +303,7 @@ cactor_remote :: public class RemoteFactory
 cactor_remote :: public class RemotePeerCapacityException <: Exception
 cactor_remote :: public class RemoteTls <: TransportSecurity
 cactor_remote :: public class RemotingCore
+cactor_remote :: public class RotationDecision <: ToString
 cactor_remote :: public class SimpleRemoteManager
 cactor_remote :: public class SimpleRemoteReceiver
 cactor_remote :: public class SimpleRemoteSender
