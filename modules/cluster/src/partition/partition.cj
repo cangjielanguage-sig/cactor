@@ -242,10 +242,18 @@ public class ReplicaPlacement {
             sort(nodes)
             byDomain[domain] = ArrayList<String>(nodes)
         }
-        // 轮转取不同故障域，保证跨故障域放置
+        // 轮转取不同故障域，保证跨故障域放置。
+        // 轮数上限是"单个故障域里的节点数"（不是故障域数）：故障域少时要在同一域内继续取，
+        // 否则只有 1 个故障域时 RF=3 只会放下 1 个副本。
+        var maxNodesPerDomain: Int64 = 0
+        for ((_, list) in byDomain) {
+            if (list.size > maxNodesPerDomain) {
+                maxNodesPerDomain = list.size
+            }
+        }
         var targets = ArrayList<ReplicaTarget>()
         var round = 0
-        while (targets.size < replicationFactor && round < sortedDomains.size) {
+        while (targets.size < replicationFactor && round < maxNodesPerDomain) {
             for (d in sortedDomains) {
                 if (targets.size >= replicationFactor) {
                     break

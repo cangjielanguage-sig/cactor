@@ -208,6 +208,9 @@ output-type = "executable"
 [package.package-configuration."cactor_examples.w10_p2p"]
 output-type = "executable"
 
+[package.package-configuration."cactor_examples.w11_partition"]
+output-type = "executable"
+
 [package.package-configuration."cactor_examples.llm_http_demo"]
 output-type = "executable"
 
