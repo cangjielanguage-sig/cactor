@@ -13,6 +13,7 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_foundation.network.*
 import cactor_foundation.hashing.{hmacSha256, toHex}
+import cactor_testkit.{awaitCondition}
 
 @Test
 public class ChannelCapabilityTest {

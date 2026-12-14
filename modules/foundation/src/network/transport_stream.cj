@@ -44,6 +44,12 @@ public let STREAM_FRAME_FIN: UInt8 = 3
 public let STREAM_FRAME_RESET: UInt8 = 4
 /** 流控信用返还 */
 public let STREAM_FRAME_WINDOW: UInt8 = 5
+/**
+ * 数据报帧（不可靠、无流控、MTU 受限）：
+ * 对应 QUIC DATAGRAM 的语义位置（"连接认证、不保证到达或顺序"），但**不是 RFC 9221 实现**。
+ * 只承载可丢弃信息（心跳、位置、可覆盖状态），不承载业务消息。
+ */
+public let STREAM_FRAME_DATAGRAM: UInt8 = 6
 /** 内层帧头长度：1 字节类型 + 8 字节流号 */
 public let STREAM_HEADER_BYTES: Int64 = 9
 
@@ -71,8 +77,8 @@ func decodeBe64(bytes: Array<UInt8>, offset: Int64): Int64 {
 public func encodeStreamFrame(kind: UInt8, streamId: Int64, body: Array<UInt8>): Array<UInt8> {
     let out = Array<UInt8>(STREAM_HEADER_BYTES + body.size, repeat: 0)
     out[0] = kind
-    encodeBe64(streamId).copyTo(out, 1, 0, 8)
-    body.copyTo(out, STREAM_HEADER_BYTES, 0, body.size)
+    encodeBe64(streamId).copyTo(out, 0, 1, 8)
+    body.copyTo(out, 0, STREAM_HEADER_BYTES, body.size)
     out
 }
 
@@ -88,6 +94,8 @@ public struct StreamTransportOptions {
     public let initialCwnd: Int64
     public let minCwnd: Int64
     public let mss: Int64
+    /** 单条数据报的载荷上限（超过即拒绝，不依赖 IP 分片） */
+    public let datagramMaxPayload: Int64
 
     public init(connectTimeout!: Duration = Duration.second * 3,
         initialStreamWindow!: Int64 = 64 * 1024,
@@ -95,7 +103,8 @@ public struct StreamTransportOptions {
         maxStreamsPerSession!: Int64 = 1024,
         initialCwnd!: Int64 = 256 * 1024,
         minCwnd!: Int64 = 16 * 1024,
-        mss!: Int64 = 1460) {
+        mss!: Int64 = 1460,
+        datagramMaxPayload!: Int64 = 1150) {
         if (initialStreamWindow <= 0 || maxFrameBytes <= 0 || maxStreamsPerSession <= 0) {
             throw IllegalArgumentException("流传输参数必须为正")
         }
@@ -106,9 +115,13 @@ public struct StreamTransportOptions {
         this.initialStreamWindow = initialStreamWindow
         this.maxFrameBytes = maxFrameBytes
         this.maxStreamsPerSession = maxStreamsPerSession
+        if (datagramMaxPayload <= 0) {
+            throw IllegalArgumentException("数据报载荷上限必须为正数")
+        }
         this.initialCwnd = initialCwnd
         this.minCwnd = minCwnd
         this.mss = mss
+        this.datagramMaxPayload = datagramMaxPayload
     }
 }
 
@@ -359,15 +372,22 @@ public class StreamChannel {
 
     // ---- 会话内部使用 ----
 
-    /** 授予发送信用（收到 WINDOW_UPDATE） */
-    func grantCredit(amount: Int64): Unit {
+    /**
+     * 授予发送信用。
+     * @param amount 授予的字节数
+     * @param consumed true 表示这份额度对应"对端已消费的数据"（同时是拥塞确认）；
+     *                 false 表示纯授信（如建流时的初始额度），不参与拥塞确认
+     */
+    func grantCredit(amount: Int64, consumed!: Bool = true): Unit {
         synchronized(session.lock) {
             creditValue += amount
-            session.inFlight -= amount
-            if (session.inFlight < 0) {
-                session.inFlight = 0
+            if (consumed) {
+                session.inFlight -= amount
+                if (session.inFlight < 0) {
+                    session.inFlight = 0
+                }
+                session.cwnd.onAck(amount)
             }
-            session.cwnd.onAck(amount)
         }
         session.notifyChange()
     }
@@ -408,6 +428,8 @@ class StreamSession {
     var streams: HashMap<Int64, StreamChannel> = HashMap<Int64, StreamChannel>()
     /** 本端默认（消息通道）流号：发起方 0、接受方 1；两端各自分配，互不冲突 */
     var defaultOutbound: Option<StreamChannel> = None
+    /** 对端默认（消息通道）流号：对端发来的数据在这里交付给传输级回调 */
+    let remoteDefaultStreamId: Int64
     var nextStreamId: Int64
     var closed: Bool = false
     var inFlight: Int64 = 0
@@ -423,6 +445,8 @@ class StreamSession {
         this.cond = synchronized(lock) { lock.condition() }
         // 发起方用偶数流号（0 是它的默认消息通道），接受方用奇数流号（1 是它的默认消息通道）
         this.nextStreamId = if (initiator) { 2 } else { 3 }
+        // 对端的默认流号与本端相反：发起方 0 / 接受方 1
+        this.remoteDefaultStreamId = if (initiator) { 1 } else { 0 }
     }
 
     func allocateStreamId(): Int64 {
@@ -543,11 +567,12 @@ class StreamSession {
         let kind = payload[0]
         let streamId = decodeBe64(payload, 1)
         match (kind) {
-            case STREAM_FRAME_OPEN => handleOpen(streamId)
+            case STREAM_FRAME_OPEN => handleOpen(streamId, payload[STREAM_HEADER_BYTES..])
             case STREAM_FRAME_DATA => handleData(streamId, payload[STREAM_HEADER_BYTES..])
             case STREAM_FRAME_FIN => handleFin(streamId)
             case STREAM_FRAME_RESET => handleReset(streamId, payload[STREAM_HEADER_BYTES..])
             case STREAM_FRAME_WINDOW => handleWindow(streamId, payload[STREAM_HEADER_BYTES..])
+            case STREAM_FRAME_DATAGRAM => handleDatagram(payload[STREAM_HEADER_BYTES..])
             case _ =>
                 // 未知帧类型：跳过而不是断开（扩展帧的兼容处理）
                 ()
@@ -555,8 +580,12 @@ class StreamSession {
         true
     }
 
-    /** 对端建流：登记入站流并授予初始信用 */
-    private func handleOpen(streamId: Int64): Unit {
+    /**
+     * 对端建流：OPEN 的载荷是"我授予你的初始信用"。
+     * 收到后：对端授予我们的信用即时生效，同时我们按同样额度回授一份，双方对称可用。
+     */
+    private func handleOpen(streamId: Int64, body: Array<UInt8>): Unit {
+        let granted = if (body.size >= 8) { decodeBe64(body, 0) } else { 0 }
         var rejected = false
         let channel = synchronized(lock) {
             if (streams.size >= transport.maxStreamsPerSession()) {
@@ -578,7 +607,11 @@ class StreamSession {
         }
         match (channel) {
             case Some(c) =>
-                // 双方对称：建流后互相授予初始信用
+                // 对端授予我们的信用即时生效（纯授信，不是消费确认）
+                if (granted > 0) {
+                    c.grantCredit(granted, consumed: false)
+                }
+                // 双方对称：我们也回授同样额度
                 writeFrame(encodeStreamFrame(STREAM_FRAME_WINDOW, streamId,
                     encodeBe64(transport.initialStreamWindow())))
                 if (let Some(h) <- transport.acceptHandler()) {
@@ -599,8 +632,8 @@ class StreamSession {
             case None => return
             case Some(c) =>
                 c.countReceived(data.size)
-                // 0/1 是两端各自的默认消息通道：交给传输级回调；其它流交给流处理器
-                if (streamId == 0 || streamId == 1) {
+                // 对端的默认消息通道：交给传输级回调；其它流交给流处理器
+                if (streamId == remoteDefaultStreamId) {
                     transport.deliverMessage(data)
                 }
                 if (let Some(h) <- c.eventHandler()) {
@@ -652,6 +685,11 @@ class StreamSession {
         }
     }
 
+    /** 数据报帧：不返还信用、不保证到达与顺序 */
+    private func handleDatagram(body: Array<UInt8>): Unit {
+        transport.deliverDatagram(body)
+    }
+
     private func handleWindow(streamId: Int64, body: Array<UInt8>): Unit {
         if (body.size < 8) {
             return
@@ -680,11 +718,13 @@ public class StreamTransport <: TransportWithHealth {
     private var security: Option<TransportSecurity> = None
     private var acceptHandlerValue: Option<(StreamChannel) -> Unit> = None
     private var dataHandlerValue: Option<(Array<UInt8>) -> Unit> = None
+    private var datagramHandlerValue: Option<(Array<UInt8>) -> Unit> = None
     private let options: StreamTransportOptions
     private let inboundSequence = AtomicInt64(1)
     private let sessionsOpened = AtomicInt64(0)
     private let streamsOpened = AtomicInt64(0)
     private let droppedMessages = AtomicInt64(0)
+    private let datagramsSent = AtomicInt64(0)
     // 连续探测失败次数（成功清零）：回退路由据此判断主链路是否真的不通
     private let consecutiveProbeFailures = AtomicInt64(0)
 
@@ -715,6 +755,40 @@ public class StreamTransport <: TransportWithHealth {
     /** 传输级消息回调：只收到默认消息通道（流 0/1）上的数据 */
     public func setDataHandler(handler: (Array<UInt8>) -> Unit): Unit {
         synchronized(mutex) { dataHandlerValue = Some(handler) }
+    }
+
+    /** 数据报回调：收到不可靠数据报（连接级认证已由传输层保证） */
+    public func setDatagramHandler(handler: (Array<UInt8>) -> Unit): Unit {
+        synchronized(mutex) { datagramHandlerValue = Some(handler) }
+    }
+
+    /** 交付数据报到传输级回调（锁外调用） */
+    func deliverDatagram(payload: Array<UInt8>): Unit {
+        let h = synchronized(mutex) { datagramHandlerValue }
+        if (let Some(cb) <- h) {
+            try {
+                cb(payload)
+            } catch (e: Exception) {
+                log_stream.error("数据报回调失败: ${e.message}")
+            }
+        }
+    }
+
+    /**
+     * 发送一条数据报：不可靠、不排队、**超 MTU 直接拒绝**（不依赖 IP 分片）。
+     * 发送方必须已经建立会话（会话本身即连接级认证）。
+     */
+    public func sendDatagram(address: NetworkAddress, payload: Array<UInt8>): DatagramSendResult {
+        if (payload.size > options.datagramMaxPayload) {
+            return DatagramSendResult.TooLarge(options.datagramMaxPayload)
+        }
+        let session = getOrConnect(address)
+        let frame = encodeStreamFrame(STREAM_FRAME_DATAGRAM, 0, payload)
+        if (!session.writeFrame(frame)) {
+            return DatagramSendResult.Rejected("连接写入失败")
+        }
+        datagramsSent.fetchAdd(1)
+        DatagramSendResult.Admitted
     }
 
     /** 交付消息到传输级回调（锁外调用） */
@@ -890,6 +964,11 @@ public class StreamTransport <: TransportWithHealth {
         droppedMessages.load()
     }
 
+    /** 已发出的数据报数 */
+    public func datagramSentCount(): Int64 {
+        datagramsSent.load()
+    }
+
     /**
      * 打开一条出站流：复用（或建立）与该对端的会话。
      * 建连失败抛 StreamConnectException（调用方决定重试或改走其它通道）。
@@ -900,8 +979,9 @@ public class StreamTransport <: TransportWithHealth {
         let channel = StreamChannel(id, peer, session)
         session.register(channel)
         streamsOpened.fetchAdd(1)
-        // 建流帧；对方收到后登记入站流并互授初始信用
-        if (!session.writeFrame(encodeStreamFrame(STREAM_FRAME_OPEN, id, Array<UInt8>()))) {
+        // 建流帧：载荷带上"我们授予对方的初始信用"，对方据此立即给我们授信
+        if (!session.writeFrame(encodeStreamFrame(STREAM_FRAME_OPEN, id,
+            encodeBe64(options.initialStreamWindow)))) {
             throw StreamConnectException("向 ${peer.toString()} 发送建流帧失败")
         }
         channel

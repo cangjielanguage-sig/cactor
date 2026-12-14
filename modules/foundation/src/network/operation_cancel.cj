@@ -41,7 +41,7 @@ public enum OperationState <: ToString & Equatable<OperationState> {
 }
 
 /** 终态竞争的结果 */
-public enum CommitOutcome <: ToString {
+public enum CommitOutcome <: ToString & Equatable<CommitOutcome> {
     | Committed
     /** 已被取消：调用方必须放弃副作用 */
     | Aborted
@@ -54,6 +54,14 @@ public enum CommitOutcome <: ToString {
             case Aborted => "aborted"
             case AlreadyCommitted => "already-committed"
         }
+    }
+
+    public operator func ==(other: CommitOutcome): Bool {
+        toString() == other.toString()
+    }
+
+    public operator func !=(other: CommitOutcome): Bool {
+        !(this == other)
     }
 }
 

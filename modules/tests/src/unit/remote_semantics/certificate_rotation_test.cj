@@ -27,7 +27,7 @@ class W09Echo <: Actor {
 
     public func receive(message: Message, context: ActorContext): MessageResult {
         if (let Some(s) <- (message as StringMessage)) {
-            let sender = context.sender()
+            let sender = context.senderRef()
             if (let Some(target) <- sender) {
                 target.tell(StringMessage("echo:${s.getContent()}"))
             }
