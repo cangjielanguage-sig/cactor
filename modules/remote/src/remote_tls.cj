@@ -168,6 +168,14 @@ public class RemoteTls <: TransportSecurity {
         mutual
     }
 
+    /** 本端证书的主体（CN），用于证书轮换时的主体判定 */
+    public func certificateSubject(): String {
+        match (chain[0].subject.commonName) {
+            case Some(cn) => cn
+            case None => subject
+        }
+    }
+
     /** 本端证书校验失败的次数（对端证书不是信任的 CA 签发、已过期或不是 X.509） */
     public func rejectedPeerCertificates(): Int64 {
         verifier.rejected.load()

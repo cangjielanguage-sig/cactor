@@ -218,10 +218,13 @@ class OutboundConnection {
             sock
         } catch (e: Exception) {
             counters.connectFailures.fetchAdd(1)
+            counters.consecutiveConnectFailures.fetchAdd(1)
             log_transport.debug("连接 ${address.toString()} 失败: ${e.message}")
             return false
         }
         let s = Channel(sock)
+        // 连上了：清零连续失败计数（回退路由据此判断主链路恢复）
+        counters.consecutiveConnectFailures.store(0)
         var subject = None<String>
         // 加密握手先于应用层握手：身份与鉴权帧只在加密流上传输
         if (let Some(sec) <- securityOf()) {

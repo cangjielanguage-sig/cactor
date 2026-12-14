@@ -19,7 +19,7 @@ import std.collection.*
 import std.math.*
 import cactor_foundation.logging.{Logger, Logging, LogRateLimiter}
 
-public class TcpTransport <: NetworkTransport {
+public class TcpTransport <: TransportWithHealth {
     private let requestedAddress: NetworkAddress
     private var boundPort: Int32
     private let isRunning: AtomicBool
@@ -288,6 +288,36 @@ public class TcpTransport <: NetworkTransport {
 
     public func isActive(): Bool {
         isRunning.load()
+    }
+
+    /** 本传输自身的健康状态（不产生网络流量） */
+    public func health(): TransportHealth {
+        if (!isRunning.load()) {
+            return TransportHealth(false, "传输未启动", 0)
+        }
+        let failures = counters.consecutiveConnectFailures.load()
+        if (failures > 0) {
+            TransportHealth(false, "连续连接失败 ${failures} 次", failures)
+        } else {
+            TransportHealth(true, "", 0)
+        }
+    }
+
+    /**
+     * 主动探测到 peer 是否可达：做一次真实的 TCP 连接尝试（用完即弃，不影响既有连接）。
+     * 失败累计连续失败次数；成功清零。回退路由用它判断主链路是不是真的不通了。
+     */
+    public func probeHealth(peer: NetworkAddress, timeout: Duration): TransportHealth {
+        try {
+            let s = TcpSocket(peer.host, UInt16(peer.port))
+            s.connect(timeout: timeout)
+            s.close()
+            counters.consecutiveConnectFailures.store(0)
+            TransportHealth(true, "", 0)
+        } catch (e: Exception) {
+            let n = counters.consecutiveConnectFailures.fetchAdd(1) + 1
+            TransportHealth(false, "连接 ${peer.toString()} 失败: ${e.message}", n)
+        }
     }
 
     /** 已入队的帧数（含之后因连接失败被丢弃的） */

@@ -20,12 +20,12 @@ import std.collection.*
 import cactor_foundation.hashing.{hmacSha256, toHex, fromHex}
 
 /** 墙钟毫秒：数据报的时间戳跨主机比较，只能用墙钟（同持久化 wallClockMillis 口径） */
-func datagramWallClockMillis(): Int64 {
+public func datagramWallClockMillis(): Int64 {
     DateTime.now().toUnixTimeStamp().toMilliseconds()
 }
 
 /** 数据报类别：只允许可丢弃的控制信息；Business 永远被拒 */
-public enum DatagramClass <: ToString {
+public enum DatagramClass <: ToString & Equatable<DatagramClass> {
     | Heartbeat
     | Position
     | CoalescibleState
@@ -39,6 +39,20 @@ public enum DatagramClass <: ToString {
             case CoalescibleState => "coalescible"
             case Business => "business"
         }
+    }
+
+    public operator func ==(other: DatagramClass): Bool {
+        match ((this, other)) {
+            case (Heartbeat, Heartbeat) => true
+            case (Position, Position) => true
+            case (CoalescibleState, CoalescibleState) => true
+            case (Business, Business) => true
+            case _ => false
+        }
+    }
+
+    public operator func !=(other: DatagramClass): Bool {
+        !(this == other)
     }
 
     public static func parse(s: String): DatagramClass {
@@ -270,23 +284,24 @@ public class AuthenticatedDatagramChannel {
             synchronized(mutex) { tooLarge++ }
             return
         }
-        // 去重与过期在同一临界区判定，避免并发接收交错
+        // 去重与过期在同一临界区判定，避免并发接收交错。
+        // 不用 `return`（仓颉在闭包里的 return 会返回外层函数），改用标志位。
         let now = datagramWallClockMillis()
         let ttlMs = ttl.toMilliseconds()
-        let deliver = synchronized(mutex) {
+        var deliver = true
+        synchronized(mutex) {
             let last = seen.get(sender) ?? 0
             if (seqValue <= last) {
                 duplicate++
-                return false
-            }
-            // 过期：晚到超过 TTL；时间戳明显超前（超过一个 TTL）也按不可信丢弃
-            if (now - sentAt > ttlMs || sentAt - now > ttlMs) {
+                deliver = false
+            } else if (now - sentAt > ttlMs || sentAt - now > ttlMs) {
+                // 过期：晚到超过 TTL；时间戳明显超前（超过一个 TTL）也按不可信丢弃
                 expired++
-                return false
+                deliver = false
+            } else {
+                seen[sender] = seqValue
+                accepted++
             }
-            seen[sender] = seqValue
-            accepted++
-            true
         }
         if (!deliver) {
             return

@@ -34,9 +34,11 @@ public let CAP_ORDERED: UInt64 = 32
 public let CAP_CANCELABLE: UInt64 = 64
 
 /** 通道种类 */
-public enum ChannelKind <: ToString {
+public enum ChannelKind <: ToString & Equatable<ChannelKind> {
     | TcpPlain
     | TcpTls
+    /** 本仓库自研的多路流传输（一条连接多条有序流 + 信用流控 + 拥塞控制）；不是 QUIC */
+    | MultiplexedStream
     | QuicStream
     | QuicDatagram
     /** 原始 UDP：只给受限发现/诊断，不能承载业务（计划 §7.1） */
@@ -48,11 +50,20 @@ public enum ChannelKind <: ToString {
         match (this) {
             case TcpPlain => "tcp"
             case TcpTls => "tcp-mtls"
+            case MultiplexedStream => "mux-stream"
             case QuicStream => "quic-stream"
             case QuicDatagram => "quic-datagram"
             case RawDatagram => "udp-raw"
             case AuthenticatedDatagram => "udp-authenticated"
         }
+    }
+
+    public operator func ==(other: ChannelKind): Bool {
+        toString() == other.toString()
+    }
+
+    public operator func !=(other: ChannelKind): Bool {
+        !(this == other)
     }
 }
 
@@ -219,12 +230,16 @@ public class ChannelRegistry {
                 ChannelAvailability.Available,
                 CAP_RELIABLE_STREAM | CAP_ORDERED | CAP_CONGESTION_CONTROLLED | CAP_CANCELABLE,
                 AuthLevel.MutualTls, 64 * 1024),
+            ChannelProfile(ChannelKind.MultiplexedStream,
+                ChannelAvailability.Available,
+                CAP_RELIABLE_STREAM | CAP_ORDERED | CAP_CONGESTION_CONTROLLED | CAP_CANCELABLE,
+                AuthLevel.MutualTls, 64 * 1024),
             ChannelProfile(ChannelKind.QuicStream,
-                ChannelAvailability.Unavailable("本机 stdx 1.2.0.1 未提供 QUIC 库，仓库无 QUIC 实现，未做跨实现互操作测试"),
+                ChannelAvailability.Unavailable("本机 stdx 1.2.0.1 未提供 QUIC 库；仓库内的 mux-stream 是自研多路流协议，不是 QUIC，未做跨实现互操作测试"),
                 CAP_RELIABLE_STREAM | CAP_ORDERED | CAP_CONGESTION_CONTROLLED | CAP_CANCELABLE,
                 AuthLevel.MutualTls, 0),
             ChannelProfile(ChannelKind.QuicDatagram,
-                ChannelAvailability.Unavailable("本机 stdx 1.2.0.1 未提供 QUIC 库，未做 RFC 9221 互操作测试"),
+                ChannelAvailability.Unavailable("本机 stdx 1.2.0.1 未提供 QUIC 库，未做 RFC 9221 互操作测试；仓库内 datagram 通道是自研认证数据报，不是 QUIC DATAGRAM"),
                 CAP_DATAGRAM | CAP_AUTHENTICATED_DATAGRAM | CAP_CONGESTION_CONTROLLED | CAP_MTU_BOUNDED,
                 AuthLevel.MutualTls, 0),
             ChannelProfile(ChannelKind.RawDatagram,
