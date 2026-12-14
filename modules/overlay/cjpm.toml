@@ -1,0 +1,12 @@
+[package]
+name = "cactor_overlay"
+version = "1.3.0"
+description = "P2P 覆盖层：邻居、候选发现、NAT 穿透、中继与 DHT（只依赖 foundation 与 remote）"
+cjc-version = "1.2.0"
+license = ["MIT"]
+repository = "https://gitcode.com/Cangjie-SIG/cactor.git"
+output-type = "static"
+
+[dependencies]
+cactor_foundation = { path = "../foundation" }
+cactor_remote = { path = "../remote" }

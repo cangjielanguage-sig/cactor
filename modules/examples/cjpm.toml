@@ -7,6 +7,7 @@ output-type = "static"
 
 [dependencies]
 cactor_foundation = { path = "../foundation" }
+cactor_overlay = { path = "../overlay" }
 cactor_core = { path = "../core" }
 cactor_patterns = { path = "../patterns" }
 cactor_runtime = { path = "../runtime" }
@@ -202,6 +203,9 @@ output-type = "executable"
 output-type = "executable"
 
 [package.package-configuration."cactor_examples.w09_mux"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w10_p2p"]
 output-type = "executable"
 
 [package.package-configuration."cactor_examples.llm_http_demo"]

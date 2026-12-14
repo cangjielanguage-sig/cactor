@@ -1,0 +1,315 @@
+# CActor 公开 API 快照：modules/overlay（tools/api_snapshot.py 生成，勿手改）
+# 有意修改公开 API 后执行 python3 tools/api_snapshot.py --update，并在 CHANGELOG 记录
+cactor_overlay :: CandidateFilter.public func accept(candidate: DiscoveryCandidate, now: Int64): Bool
+cactor_overlay :: CandidateFilter.public init(allowedRealms!: Array<String>=[], allowedRoles!: Array<String>=[], maxAge!: Duration = Duration.minute * 10)
+cactor_overlay :: CandidateFilter.public let allowedRealms: Array<String>
+cactor_overlay :: CandidateFilter.public let allowedRoles: Array<String>
+cactor_overlay :: CandidateFilter.public let maxAge: Duration
+cactor_overlay :: CapabilityNegotiator.func negotiate(local: UInt64, remote: UInt64): UInt64
+cactor_overlay :: DhtLookupResult.public init(key: String, value: Option<DhtValue>, rpcCount: Int64, visited: Array<PeerEndpoint>)
+cactor_overlay :: DhtLookupResult.public let key: String
+cactor_overlay :: DhtLookupResult.public let rpcCount: Int64
+cactor_overlay :: DhtLookupResult.public let value: Option<DhtValue>
+cactor_overlay :: DhtLookupResult.public let visited: Array<PeerEndpoint>
+cactor_overlay :: DhtNode.public func addPeer(endpoint: PeerEndpoint, failureDomain!: String = ""): Bool
+cactor_overlay :: DhtNode.public func findNode(target: PeerId, timeout: Duration): Array<PeerEndpoint>
+cactor_overlay :: DhtNode.public func findValue(key: String, timeout: Duration): DhtLookupResult
+cactor_overlay :: DhtNode.public func handleRequest(request: String): String
+cactor_overlay :: DhtNode.public func join(bootstrap: NetworkAddress, timeout!: Duration = Duration.second * 3): Bool
+cactor_overlay :: DhtNode.public func localAddress(): NetworkAddress
+cactor_overlay :: DhtNode.public func localValue(key: String, now: Int64): Option<DhtValue>
+cactor_overlay :: DhtNode.public func routingTable(): RoutingTable
+cactor_overlay :: DhtNode.public func rpcCount(): Int64
+cactor_overlay :: DhtNode.public func start(bindAddress: NetworkAddress): Unit
+cactor_overlay :: DhtNode.public func stop(): Unit
+cactor_overlay :: DhtNode.public func store(value: DhtValue): Unit
+cactor_overlay :: DhtNode.public init(identity: OverlayIdentity, settings!: DhtSettings = DhtSettings(), transport!: DhtTransport = TcpDhtTransport())
+cactor_overlay :: DhtNode.public let identity: OverlayIdentity
+cactor_overlay :: DhtNode.public static func parseEndpoints(reply: String): Array<PeerEndpoint>
+cactor_overlay :: DhtSettings.public init(bucketSize!: Int64 = 8, queryConcurrency!: Int64 = 3, maxRpcPerQuery!: Int64 = 32, bucketCount!: Int64 = 16, valueTtl!: Duration = Duration.minute * 5, bucketExpiry!: Duration = Duration.minute * 30)
+cactor_overlay :: DhtSettings.public let bucketCount: Int64
+cactor_overlay :: DhtSettings.public let bucketExpiry: Duration
+cactor_overlay :: DhtSettings.public let bucketSize: Int64
+cactor_overlay :: DhtSettings.public let maxRpcPerQuery: Int64
+cactor_overlay :: DhtSettings.public let queryConcurrency: Int64
+cactor_overlay :: DhtSettings.public let valueTtl: Duration
+cactor_overlay :: DhtTransport.func request(peer: NetworkAddress, line: String, timeout: Duration): String
+cactor_overlay :: DhtValue.public func isExpired(now: Int64): Bool
+cactor_overlay :: DhtValue.public init(key: String, payload: String, expiresAt: Int64, publisher: PeerEndpoint)
+cactor_overlay :: DhtValue.public let expiresAt: Int64
+cactor_overlay :: DhtValue.public let key: String
+cactor_overlay :: DhtValue.public let payload: String
+cactor_overlay :: DhtValue.public let publisher: PeerEndpoint
+cactor_overlay :: DiscoveryCandidate.public init(peerId: PeerId, incarnation: Int64, realm: String, roles: Array<String>, endpoints: Array<NetworkAddress>, expiresAt: Int64)
+cactor_overlay :: DiscoveryCandidate.public let endpoints: Array<NetworkAddress>
+cactor_overlay :: DiscoveryCandidate.public let expiresAt: Int64
+cactor_overlay :: DiscoveryCandidate.public let incarnation: Int64
+cactor_overlay :: DiscoveryCandidate.public let peerId: PeerId
+cactor_overlay :: DiscoveryCandidate.public let realm: String
+cactor_overlay :: DiscoveryCandidate.public let roles: Array<String>
+cactor_overlay :: HolePuncher.public func failedCount(): Int64
+cactor_overlay :: HolePuncher.public func mutualPunch(local: NetworkAddress, target: NetworkAddress): Reachability
+cactor_overlay :: HolePuncher.public func punch(target: NetworkAddress): Reachability
+cactor_overlay :: HolePuncher.public func succeededCount(): Int64
+cactor_overlay :: HolePuncher.public init(policy!: NatPolicy = NatPolicy())
+cactor_overlay :: IdentityProof.public init(peerId: PeerId, incarnation: Int64, valid: Bool, reason: String)
+cactor_overlay :: IdentityProof.public let incarnation: Int64
+cactor_overlay :: IdentityProof.public let peerId: PeerId
+cactor_overlay :: IdentityProof.public let reason: String
+cactor_overlay :: IdentityProof.public let valid: Bool
+cactor_overlay :: InterestMesh.public func dedupWindowSize(): Int64
+cactor_overlay :: InterestMesh.public func deliveredCount(): Int64
+cactor_overlay :: InterestMesh.public func droppedCount(): Int64
+cactor_overlay :: InterestMesh.public func duplicateCount(): Int64
+cactor_overlay :: InterestMesh.public func forward(topic: String, messageId: String, payload: String, hops: Int64): PublishStats
+cactor_overlay :: InterestMesh.public func publish(topic: String, tenant: String, messageId: String, payload: String): PublishStats
+cactor_overlay :: InterestMesh.public func setForwardTargets(topic: String, targets: Array<String>): Unit
+cactor_overlay :: InterestMesh.public func subscribe(topic: String, tenant: String, subscriberId: String, deliver: (String)->Unit): Bool
+cactor_overlay :: InterestMesh.public func subscriberCount(topic: String): Int64
+cactor_overlay :: InterestMesh.public func unsubscribe(topic: String, subscriberId: String): Bool
+cactor_overlay :: InterestMesh.public init(settings!: MeshSettings = MeshSettings())
+cactor_overlay :: LinkErrorKind.public func toString(): String
+cactor_overlay :: LinkErrorKind.| AuthFailed
+cactor_overlay :: LinkErrorKind.| ConnectFailed
+cactor_overlay :: LinkErrorKind.| Incompatible
+cactor_overlay :: LinkErrorKind.| UnknownPeer
+cactor_overlay :: LinkResult.public func toString(): String
+cactor_overlay :: LinkResult.public init(state: LinkState, path: Option<Path>, reason: String)
+cactor_overlay :: LinkResult.public let path: Option<Path>
+cactor_overlay :: LinkResult.public let reason: String
+cactor_overlay :: LinkResult.public let state: LinkState
+cactor_overlay :: LinkState.public func toString(): String
+cactor_overlay :: LinkState.public operator func
+cactor_overlay :: LinkState.public operator func !=(other: LinkState): Bool
+cactor_overlay :: LinkState.| Direct
+cactor_overlay :: LinkState.| Idle
+cactor_overlay :: LinkState.| Probing
+cactor_overlay :: LinkState.| Relayed
+cactor_overlay :: LinkState.| Unreachable
+cactor_overlay :: LinkState.| Verifying
+cactor_overlay :: MeshSettings.public init(meshDegree!: Int64 = 6, fanout!: Int64 = 3, maxHops!: Int64 = 4, dedupWindow!: Int64 = 4096, maxPublishPerTenant!: Int64 = 1000, maxSubscribePerTenant!: Int64 = 1000, slowSubscriberThreshold!: Int64 = 64, slowSubscriberPolicy!: SlowSubscriberPolicy = SlowSubscriberPolicy.DropOldest)
+cactor_overlay :: MeshSettings.public let dedupWindow: Int64
+cactor_overlay :: MeshSettings.public let fanout: Int64
+cactor_overlay :: MeshSettings.public let maxHops: Int64
+cactor_overlay :: MeshSettings.public let maxPublishPerTenant: Int64
+cactor_overlay :: MeshSettings.public let maxSubscribePerTenant: Int64
+cactor_overlay :: MeshSettings.public let meshDegree: Int64
+cactor_overlay :: MeshSettings.public let slowSubscriberPolicy: SlowSubscriberPolicy
+cactor_overlay :: MeshSettings.public let slowSubscriberThreshold: Int64
+cactor_overlay :: NatPolicy.public init(allowPunching!: Bool = true, punchTimeout!: Duration = Duration.second * 3, maxConcurrentPunches!: Int64 = 8, probeTimeout!: Duration = Duration.millisecond * 500)
+cactor_overlay :: NatPolicy.public let allowPunching: Bool
+cactor_overlay :: NatPolicy.public let maxConcurrentPunches: Int64
+cactor_overlay :: NatPolicy.public let probeTimeout: Duration
+cactor_overlay :: NatPolicy.public let punchTimeout: Duration
+cactor_overlay :: Neighbor.public let addedAt: MonoTime
+cactor_overlay :: Neighbor.public let endpoint: PeerEndpoint
+cactor_overlay :: Neighbor.public var quality: PeerQuality
+cactor_overlay :: NeighborAdmission.public func toString(): String
+cactor_overlay :: NeighborAdmission.| Added
+cactor_overlay :: NeighborAdmission.| Rejected
+cactor_overlay :: NeighborAdmission.| Replaced(String)
+cactor_overlay :: NeighborAdmission.| Updated
+cactor_overlay :: NeighborSet.public func admit(endpoint: PeerEndpoint, quality: PeerQuality): NeighborAdmission
+cactor_overlay :: NeighborSet.public func failureDomainCounts(): HashMap<String, Int64>
+cactor_overlay :: NeighborSet.public func find(peerId: PeerId): Option<Neighbor>
+cactor_overlay :: NeighborSet.public func maxNeighbors(): Int64
+cactor_overlay :: NeighborSet.public func peers(): Array<Neighbor>
+cactor_overlay :: NeighborSet.public func recordFailure(peerId: PeerId): Unit
+cactor_overlay :: NeighborSet.public func recordSuccess(peerId: PeerId): Unit
+cactor_overlay :: NeighborSet.public func remove(peerId: PeerId): Bool
+cactor_overlay :: NeighborSet.public func size(): Int64
+cactor_overlay :: NeighborSet.public init(settings!: NeighborSettings = NeighborSettings())
+cactor_overlay :: NeighborSettings.public init(maxNeighbors!: Int64 = 32, maxPerFailureDomain!: Int64 = 8, minQualityScore!: Int64 = 0)
+cactor_overlay :: NeighborSettings.public let maxNeighbors: Int64
+cactor_overlay :: NeighborSettings.public let maxPerFailureDomain: Int64
+cactor_overlay :: NeighborSettings.public let minQualityScore: Int64
+cactor_overlay :: OverlayIdentity.public func peerKey(): String
+cactor_overlay :: OverlayIdentity.public init(peerId: PeerId, incarnation: Int64, failureDomain: String, endpoints: Array<NetworkAddress>)
+cactor_overlay :: OverlayIdentity.public let endpoints: Array<NetworkAddress>
+cactor_overlay :: OverlayIdentity.public let failureDomain: String
+cactor_overlay :: OverlayIdentity.public let incarnation: Int64
+cactor_overlay :: OverlayIdentity.public let peerId: PeerId
+cactor_overlay :: Path.public func toString(): String
+cactor_overlay :: Path.public init(peerId: PeerId, peerIncarnation: Int64, endpoint: NetworkAddress, pathType: PathType, reservation: Option<RelayReservation>, nonce: Array<UInt8>)
+cactor_overlay :: Path.public let endpoint: NetworkAddress
+cactor_overlay :: Path.public let establishedAt: MonoTime
+cactor_overlay :: Path.public let nonce: Array<UInt8>
+cactor_overlay :: Path.public let pathType: PathType
+cactor_overlay :: Path.public let peerId: PeerId
+cactor_overlay :: Path.public let peerIncarnation: Int64
+cactor_overlay :: Path.public let reservation: Option<RelayReservation>
+cactor_overlay :: Path.public var capabilities: UInt64
+cactor_overlay :: PathResolver.public func connect(candidates: Array<DiscoveryCandidate>, remoteCapabilities: UInt64, now: Int64): LinkResult
+cactor_overlay :: PathResolver.public func drainOldPath(peerId: PeerId): Int64
+cactor_overlay :: PathResolver.public func failureInfo(peerId: PeerId): (Int64, Int64, Option<LinkErrorKind>)
+cactor_overlay :: PathResolver.public func filterCandidates(candidates: Array<DiscoveryCandidate>, now: Int64): Array<DiscoveryCandidate>
+cactor_overlay :: PathResolver.public func installRelayPath(peerId: PeerId, peerIncarnation: Int64, reservation: RelayReservation, relayEndpoint: NetworkAddress): LinkResult
+cactor_overlay :: PathResolver.public func migrate(peerId: PeerId, newIncarnation: Int64, newEndpoint: NetworkAddress): LinkResult
+cactor_overlay :: PathResolver.public func path(peerId: PeerId): Option<Path>
+cactor_overlay :: PathResolver.public func selectPrimaryEndpoint(candidate: DiscoveryCandidate): NetworkAddress
+cactor_overlay :: PathResolver.public func state(peerId: PeerId): LinkState
+cactor_overlay :: PathResolver.public func stateCounterValue(): Int64
+cactor_overlay :: PathResolver.public init(identity: OverlayIdentity, detector: ReachabilityDetector, filter!: CandidateFilter = CandidateFilter(), authenticator!: Option<PeerAuthenticator>= None<PeerAuthenticator>, negotiator!: Option<CapabilityNegotiator>= None<CapabilityNegotiator>)
+cactor_overlay :: PathType.public func toString(): String
+cactor_overlay :: PathType.public operator func
+cactor_overlay :: PathType.public operator func !=(other: PathType): Bool
+cactor_overlay :: PathType.| Direct
+cactor_overlay :: PathType.| None
+cactor_overlay :: PathType.| Relay
+cactor_overlay :: PeerAuthenticator.func authenticate(peerId: PeerId, incarnation: Int64, endpoint: NetworkAddress): IdentityProof
+cactor_overlay :: PeerEndpoint.public func toString(): String
+cactor_overlay :: PeerEndpoint.public init(peerId: PeerId, address: NetworkAddress, incarnation: Int64)
+cactor_overlay :: PeerEndpoint.public let address: NetworkAddress
+cactor_overlay :: PeerEndpoint.public let incarnation: Int64
+cactor_overlay :: PeerEndpoint.public let peerId: PeerId
+cactor_overlay :: PeerId.public func toString(): String
+cactor_overlay :: PeerId.public init(bytes: Array<UInt8>)
+cactor_overlay :: PeerId.public let bytes: Array<UInt8>
+cactor_overlay :: PeerId.public operator func
+cactor_overlay :: PeerId.public operator func !=(other: PeerId): Bool
+cactor_overlay :: PeerId.public static func derive(material: Array<UInt8>): PeerId
+cactor_overlay :: PeerId.public static func fromSeed(seed: String): PeerId
+cactor_overlay :: PeerQuality.public func score(): Int64
+cactor_overlay :: PeerQuality.public init(successes: Int64, failures: Int64, lastSuccess: MonoTime, failureDomain: String)
+cactor_overlay :: PeerQuality.public let failureDomain: String
+cactor_overlay :: PeerQuality.public let failures: Int64
+cactor_overlay :: PeerQuality.public let lastSuccess: MonoTime
+cactor_overlay :: PeerQuality.public let successes: Int64
+cactor_overlay :: PeerQuality.public static func initial(failureDomain: String): PeerQuality
+cactor_overlay :: PublishStats.public init(delivered: Int64, forwarded: Int64, droppedSlow: Int64, duplicates: Int64, hops: Int64)
+cactor_overlay :: PublishStats.public let delivered: Int64
+cactor_overlay :: PublishStats.public let droppedSlow: Int64
+cactor_overlay :: PublishStats.public let duplicates: Int64
+cactor_overlay :: PublishStats.public let forwarded: Int64
+cactor_overlay :: PublishStats.public let hops: Int64
+cactor_overlay :: Reachability.public func toString(): String
+cactor_overlay :: Reachability.public operator func
+cactor_overlay :: Reachability.public operator func !=(other: Reachability): Bool
+cactor_overlay :: Reachability.| Direct
+cactor_overlay :: Reachability.| OutboundOnly
+cactor_overlay :: Reachability.| RelayOnly
+cactor_overlay :: Reachability.| Unreachable
+cactor_overlay :: ReachabilityDetector.public func policyValue(): NatPolicy
+cactor_overlay :: ReachabilityDetector.public func probe(peer: NetworkAddress): ReachabilityProbe
+cactor_overlay :: ReachabilityDetector.public func probeAll(peers: Array<NetworkAddress>): Array<ReachabilityProbe>
+cactor_overlay :: ReachabilityDetector.public init(policy!: NatPolicy = NatPolicy())
+cactor_overlay :: ReachabilityProbe.public func toString(): String
+cactor_overlay :: ReachabilityProbe.public init(peer: NetworkAddress, reachability: Reachability, elapsedMillis: Int64, error: String)
+cactor_overlay :: ReachabilityProbe.public let elapsedMillis: Int64
+cactor_overlay :: ReachabilityProbe.public let error: String
+cactor_overlay :: ReachabilityProbe.public let peer: NetworkAddress
+cactor_overlay :: ReachabilityProbe.public let reachability: Reachability
+cactor_overlay :: RelayClient.public func forward(reservation: RelayReservation, payload: String): Bool
+cactor_overlay :: RelayClient.public func register(peerId: PeerId): Bool
+cactor_overlay :: RelayClient.public func reserve(source: PeerId, target: PeerId, ttl: Duration): RelayReservationResult
+cactor_overlay :: RelayClient.public init(relayAddress: NetworkAddress, transport!: DhtTransport = TcpDhtTransport(), timeout!: Duration = Duration.second * 2)
+cactor_overlay :: RelayEnvelope.public func open(envelope: String, expectedSource: PeerId, expectedTarget: PeerId, now: Int64): Option<String>
+cactor_overlay :: RelayEnvelope.public func seal(source: PeerId, target: PeerId, payload: String, expiresAt: Int64): String
+cactor_overlay :: RelayEnvelope.public init(secret: Array<UInt8>)
+cactor_overlay :: RelayNode.public func forwardedByteCount(): Int64
+cactor_overlay :: RelayNode.public func forwardedMessageCount(): Int64
+cactor_overlay :: RelayNode.public func handleRequest(request: String): String
+cactor_overlay :: RelayNode.public func localAddress(): NetworkAddress
+cactor_overlay :: RelayNode.public func rejectedCount(): Int64
+cactor_overlay :: RelayNode.public func reservationCount(): Int64
+cactor_overlay :: RelayNode.public func reserve(source: PeerId, target: PeerId, ttl: Duration): RelayReservationResult
+cactor_overlay :: RelayNode.public func start(bindAddress: NetworkAddress): Unit
+cactor_overlay :: RelayNode.public func stop(): Unit
+cactor_overlay :: RelayNode.public func verifyReservation(token: String, source: PeerId, target: PeerId, now: Int64): Bool
+cactor_overlay :: RelayNode.public init(relayId: PeerId, sharedSecret: Array<UInt8>, maxReservations!: Int64 = 64, reservationTtl!: Duration = Duration.minute * 2, maxQuotaBytes!: Int64 = 64 * 1024 * 1024, deliveryHandler!: Option<(PeerId, String)->Unit>= None<(PeerId, String)->Unit>)
+cactor_overlay :: RelayReservation.public func isExpired(now: Int64): Bool
+cactor_overlay :: RelayReservation.public func toString(): String
+cactor_overlay :: RelayReservation.public init(reservationId: String, sourcePeerId: PeerId, targetPeerId: PeerId, relayAddress: NetworkAddress, expiresAt: Int64)
+cactor_overlay :: RelayReservation.public let expiresAt: Int64
+cactor_overlay :: RelayReservation.public let relayAddress: NetworkAddress
+cactor_overlay :: RelayReservation.public let reservationId: String
+cactor_overlay :: RelayReservation.public let sourcePeerId: PeerId
+cactor_overlay :: RelayReservation.public let targetPeerId: PeerId
+cactor_overlay :: RelayReservationResult.public func toString(): String
+cactor_overlay :: RelayReservationResult.| Granted(RelayReservation)
+cactor_overlay :: RelayReservationResult.| QuotaExceeded
+cactor_overlay :: RelayReservationResult.| Rejected(String)
+cactor_overlay :: RelayReservationResult.| TargetUnavailable
+cactor_overlay :: RouteEntry.public init(endpoint: PeerEndpoint, lastSeen: MonoTime, quality: PeerQuality)
+cactor_overlay :: RouteEntry.public let endpoint: PeerEndpoint
+cactor_overlay :: RouteEntry.public let lastSeen: MonoTime
+cactor_overlay :: RouteEntry.public let quality: PeerQuality
+cactor_overlay :: RouteGroup.public init(failureDomain: String)
+cactor_overlay :: RouteGroup.public let entries: ArrayList<RouteEntry>
+cactor_overlay :: RouteGroup.public let failureDomain: String
+cactor_overlay :: RoutingTable.public func add(endpoint: PeerEndpoint, quality: PeerQuality): Bool
+cactor_overlay :: RoutingTable.public func allEndpoints(): Array<PeerEndpoint>
+cactor_overlay :: RoutingTable.public func closestTo(target: PeerId, k: Int64): Array<PeerEndpoint>
+cactor_overlay :: RoutingTable.public func failureDomainCounts(): HashMap<String, Int64>
+cactor_overlay :: RoutingTable.public func maxNodesPerFailureDomain(): Int64
+cactor_overlay :: RoutingTable.public func reap(now: Int64): Int64
+cactor_overlay :: RoutingTable.public func remove(peerId: PeerId): Bool
+cactor_overlay :: RoutingTable.public func size(): Int64
+cactor_overlay :: RoutingTable.public init(localId: PeerId, settings!: DhtSettings = DhtSettings())
+cactor_overlay :: SessionNonce.public func next(): Array<UInt8>
+cactor_overlay :: SessionNonce.public init(peerId: PeerId, incarnation: Int64)
+cactor_overlay :: SlowSubscriberPolicy.public func toString(): String
+cactor_overlay :: SlowSubscriberPolicy.public operator func
+cactor_overlay :: SlowSubscriberPolicy.public operator func !=(other: SlowSubscriberPolicy): Bool
+cactor_overlay :: SlowSubscriberPolicy.| Block
+cactor_overlay :: SlowSubscriberPolicy.| Disconnect
+cactor_overlay :: SlowSubscriberPolicy.| DropOldest
+cactor_overlay :: Subscription.public init(topic: String, tenant: String, subscriberId: String, deliver: (String)->Unit)
+cactor_overlay :: Subscription.public let createdAt: MonoTime
+cactor_overlay :: Subscription.public let deliver: (String)->Unit
+cactor_overlay :: Subscription.public let subscriberId: String
+cactor_overlay :: Subscription.public let tenant: String
+cactor_overlay :: Subscription.public let topic: String
+cactor_overlay :: Subscription.public var dropped: Int64
+cactor_overlay :: Subscription.public var pending: Int64
+cactor_overlay :: TcpDhtTransport.public func request(peer: NetworkAddress, line: String, timeout: Duration): String
+cactor_overlay :: TcpDhtTransport.public init(connectTimeout!: Duration = Duration.second * 2)
+cactor_overlay :: public class CandidateFilter
+cactor_overlay :: public class DhtLookupResult
+cactor_overlay :: public class DhtNode
+cactor_overlay :: public class DhtValue
+cactor_overlay :: public class DiscoveryCandidate
+cactor_overlay :: public class HolePuncher
+cactor_overlay :: public class IdentityProof
+cactor_overlay :: public class InterestMesh
+cactor_overlay :: public class LinkResult
+cactor_overlay :: public class Neighbor
+cactor_overlay :: public class NeighborSet
+cactor_overlay :: public class OverlayIdentity
+cactor_overlay :: public class Path
+cactor_overlay :: public class PathResolver
+cactor_overlay :: public class PeerEndpoint
+cactor_overlay :: public class PeerQuality
+cactor_overlay :: public class PublishStats
+cactor_overlay :: public class ReachabilityDetector
+cactor_overlay :: public class ReachabilityProbe
+cactor_overlay :: public class RelayClient
+cactor_overlay :: public class RelayEnvelope
+cactor_overlay :: public class RelayNode
+cactor_overlay :: public class RelayReservation
+cactor_overlay :: public class RouteEntry
+cactor_overlay :: public class RouteGroup
+cactor_overlay :: public class RoutingTable
+cactor_overlay :: public class SessionNonce
+cactor_overlay :: public class Subscription
+cactor_overlay :: public class TcpDhtTransport <: DhtTransport
+cactor_overlay :: public enum LinkErrorKind <: ToString
+cactor_overlay :: public enum LinkState <: ToString & Equatable<LinkState>
+cactor_overlay :: public enum NeighborAdmission <: ToString
+cactor_overlay :: public enum PathType <: ToString & Equatable<PathType>
+cactor_overlay :: public enum Reachability <: ToString & Equatable<Reachability>
+cactor_overlay :: public enum RelayReservationResult <: ToString
+cactor_overlay :: public enum SlowSubscriberPolicy <: ToString & Equatable<SlowSubscriberPolicy>
+cactor_overlay :: public func backoffFor(kind: LinkErrorKind, attempt: Int64): Duration
+cactor_overlay :: public func endpointOrderKey(e: PeerEndpoint): String
+cactor_overlay :: public func hashKey(key: String): PeerId
+cactor_overlay :: public func wallClockMillis(): Int64
+cactor_overlay :: public func xorDistance(a: PeerId, b: PeerId): Int64
+cactor_overlay :: public interface CapabilityNegotiator
+cactor_overlay :: public interface DhtTransport
+cactor_overlay :: public interface PeerAuthenticator
+cactor_overlay :: public struct DhtSettings
+cactor_overlay :: public struct MeshSettings
+cactor_overlay :: public struct NatPolicy
+cactor_overlay :: public struct NeighborSettings
+cactor_overlay :: public struct PeerId <: ToString & Equatable<PeerId>
