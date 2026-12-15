@@ -302,6 +302,213 @@ cactor_cluster.discovery :: public func discoveryWallClockMillis(): Int64
 cactor_cluster.discovery :: public func encodeBootstrapRecord(record: BootstrapRecord): String
 cactor_cluster.discovery :: public func hmacSha256(key: Array<UInt8>, message: Array<UInt8>): Array<UInt8>
 cactor_cluster.discovery :: public interface DiscoveryProvider
+cactor_cluster.federation :: CrossDomainMessage.public func toString(): String
+cactor_cluster.federation :: CrossDomainMessage.public init(key: EntityKey, token: String, hops: Int64, remainingBudgetMillis: Int64, payload: String, operationId: String)
+cactor_cluster.federation :: CrossDomainMessage.public let hops: Int64
+cactor_cluster.federation :: CrossDomainMessage.public let key: EntityKey
+cactor_cluster.federation :: CrossDomainMessage.public let operationId: String
+cactor_cluster.federation :: CrossDomainMessage.public let payload: String
+cactor_cluster.federation :: CrossDomainMessage.public let remainingBudgetMillis: Int64
+cactor_cluster.federation :: CrossDomainMessage.public let token: String
+cactor_cluster.federation :: DelegationToken.public func issue(): String
+cactor_cluster.federation :: DelegationToken.public func verify(token: String, expectedTarget: RealmId, tenant: String, now: Int64): Bool
+cactor_cluster.federation :: DelegationToken.public init(secret: Array<UInt8>, issuerRealm: RealmId, targetRealm: RealmId, tenants: Array<String>, expiresAt: Int64, hopLimit!: Int64 = MAX_FORWARD_HOPS)
+cactor_cluster.federation :: DelegationToken.public let expiresAt: Int64
+cactor_cluster.federation :: DelegationToken.public let hopLimit: Int64
+cactor_cluster.federation :: DelegationToken.public let issuerRealm: RealmId
+cactor_cluster.federation :: DelegationToken.public let targetRealm: RealmId
+cactor_cluster.federation :: DelegationToken.public let tenants: Array<String>
+cactor_cluster.federation :: DeltaResult.public func toString(): String
+cactor_cluster.federation :: DeltaResult.| Delta(DirectoryDelta)
+cactor_cluster.federation :: DeltaResult.| SnapshotRequired(Int64)
+cactor_cluster.federation :: DeltaResult.| UpToDate
+cactor_cluster.federation :: DirectoryDelta.public func toString(): String
+cactor_cluster.federation :: DirectoryDelta.public init(changed: Array<DomainSummary>, fromRevision: Int64, toRevision: Int64)
+cactor_cluster.federation :: DirectoryDelta.public let changed: Array<DomainSummary>
+cactor_cluster.federation :: DirectoryDelta.public let fromRevision: Int64
+cactor_cluster.federation :: DirectoryDelta.public let toRevision: Int64
+cactor_cluster.federation :: DirectorySettings.public init(routeTtl!: Duration = Duration.minute * 5, numberOfPartitions!: Int64 = 64, maxMovedRefreshes!: Int64 = 2)
+cactor_cluster.federation :: DirectorySettings.public let maxMovedRefreshes: Int64
+cactor_cluster.federation :: DirectorySettings.public let numberOfPartitions: Int64
+cactor_cluster.federation :: DirectorySettings.public let routeTtl: Duration
+cactor_cluster.federation :: DomainId.public func toString(): String
+cactor_cluster.federation :: DomainId.public init(value: String)
+cactor_cluster.federation :: DomainId.public let value: String
+cactor_cluster.federation :: DomainId.public operator func
+cactor_cluster.federation :: DomainId.public operator func !=(other: DomainId): Bool
+cactor_cluster.federation :: DomainMigration.public func abort(): Unit
+cactor_cluster.federation :: DomainMigration.public func activeDomain(): DomainId
+cactor_cluster.federation :: DomainMigration.public func activeEpoch(): Int64
+cactor_cluster.federation :: DomainMigration.public func beginRestore(): Unit
+cactor_cluster.federation :: DomainMigration.public func checkpoint(): Unit
+cactor_cluster.federation :: DomainMigration.public func checkpointCount(): Int64
+cactor_cluster.federation :: DomainMigration.public func complete(): Unit
+cactor_cluster.federation :: DomainMigration.public func confirmRestored(): Unit
+cactor_cluster.federation :: DomainMigration.public func contextValue(): DomainMigrationContext
+cactor_cluster.federation :: DomainMigration.public func drainOld(): Unit
+cactor_cluster.federation :: DomainMigration.public func freeze(): Unit
+cactor_cluster.federation :: DomainMigration.public func grant(): Unit
+cactor_cluster.federation :: DomainMigration.public func isComplete(): Bool
+cactor_cluster.federation :: DomainMigration.public func isRestored(): Bool
+cactor_cluster.federation :: DomainMigration.public func shouldRedirect(partition: Int64): Bool
+cactor_cluster.federation :: DomainMigration.public func state(): DomainMigrationState
+cactor_cluster.federation :: DomainMigration.public init(context: DomainMigrationContext)
+cactor_cluster.federation :: DomainMigrationContext.public func toString(): String
+cactor_cluster.federation :: DomainMigrationContext.public init(fromDomain: DomainId, toDomain: DomainId, range: PartitionRange, oldEpoch: Int64, newEpoch: Int64, reason: String)
+cactor_cluster.federation :: DomainMigrationContext.public let fromDomain: DomainId
+cactor_cluster.federation :: DomainMigrationContext.public let newEpoch: Int64
+cactor_cluster.federation :: DomainMigrationContext.public let oldEpoch: Int64
+cactor_cluster.federation :: DomainMigrationContext.public let range: PartitionRange
+cactor_cluster.federation :: DomainMigrationContext.public let reason: String
+cactor_cluster.federation :: DomainMigrationContext.public let toDomain: DomainId
+cactor_cluster.federation :: DomainMigrationCoordinator.public func migrate(): Bool
+cactor_cluster.federation :: DomainMigrationCoordinator.public func stateMachine(): DomainMigration
+cactor_cluster.federation :: DomainMigrationCoordinator.public init(directory: FederationDirectory, context: DomainMigrationContext, gateway: NetworkAddress, validUntil: Int64)
+cactor_cluster.federation :: DomainMigrationState.public func toString(): String
+cactor_cluster.federation :: DomainMigrationState.public operator func
+cactor_cluster.federation :: DomainMigrationState.public operator func !=(other: DomainMigrationState): Bool
+cactor_cluster.federation :: DomainMigrationState.| Checkpointing
+cactor_cluster.federation :: DomainMigrationState.| Complete
+cactor_cluster.federation :: DomainMigrationState.| DrainingOld
+cactor_cluster.federation :: DomainMigrationState.| Freezing
+cactor_cluster.federation :: DomainMigrationState.| Granted
+cactor_cluster.federation :: DomainMigrationState.| Restoring
+cactor_cluster.federation :: DomainMigrationState.| Stable
+cactor_cluster.federation :: DomainMigrationState.| Switched
+cactor_cluster.federation :: DomainSummary.public func toString(): String
+cactor_cluster.federation :: DomainSummary.public init(domainId: DomainId, regionId: RegionId, epoch: Int64, revision: Int64, validUntil: Int64, range: PartitionRange, gateway: NetworkAddress)
+cactor_cluster.federation :: DomainSummary.public let domainId: DomainId
+cactor_cluster.federation :: DomainSummary.public let epoch: Int64
+cactor_cluster.federation :: DomainSummary.public let gateway: NetworkAddress
+cactor_cluster.federation :: DomainSummary.public let range: PartitionRange
+cactor_cluster.federation :: DomainSummary.public let regionId: RegionId
+cactor_cluster.federation :: DomainSummary.public let revision: Int64
+cactor_cluster.federation :: DomainSummary.public let validUntil: Int64
+cactor_cluster.federation :: EntityKey.public func encode(): Array<UInt8>
+cactor_cluster.federation :: EntityKey.public func encodeHex(): String
+cactor_cluster.federation :: EntityKey.public func toString(): String
+cactor_cluster.federation :: EntityKey.public init(realm: RealmId, tenant: String, kind: String, id: String)
+cactor_cluster.federation :: EntityKey.public let id: String
+cactor_cluster.federation :: EntityKey.public let kind: String
+cactor_cluster.federation :: EntityKey.public let realm: RealmId
+cactor_cluster.federation :: EntityKey.public let tenant: String
+cactor_cluster.federation :: EntityKey.public operator func
+cactor_cluster.federation :: EntityKey.public operator func !=(other: EntityKey): Bool
+cactor_cluster.federation :: EntityKey.public static func decode(bytes: Array<UInt8>): Option<EntityKey>
+cactor_cluster.federation :: FederationClient.public func delta(sinceRevision: Int64): String
+cactor_cluster.federation :: FederationClient.public func forward(message: CrossDomainMessage): String
+cactor_cluster.federation :: FederationClient.public func migrate(from: DomainId, to: DomainId, range: PartitionRange, newEpoch: Int64): String
+cactor_cluster.federation :: FederationClient.public func register(domainId: DomainId, regionId: RegionId, epoch: Int64, range: PartitionRange): Bool
+cactor_cluster.federation :: FederationClient.public func registerWithGateway(domainId: DomainId, regionId: RegionId, epoch: Int64, range: PartitionRange, gateway: NetworkAddress): Bool
+cactor_cluster.federation :: FederationClient.public func request(line: String): String
+cactor_cluster.federation :: FederationClient.public func resolve(key: EntityKey, minEpoch: Int64): String
+cactor_cluster.federation :: FederationClient.public init(address: NetworkAddress, timeout!: Duration = Duration.second * 3)
+cactor_cluster.federation :: FederationDirectory.public func applyMigration(from: DomainId, to: DomainId, range: PartitionRange, newEpoch: Int64, validUntil: Int64, gateway!: Option<NetworkAddress>= None<NetworkAddress>): Bool
+cactor_cluster.federation :: FederationDirectory.public func clearMoved(from: DomainId): Unit
+cactor_cluster.federation :: FederationDirectory.public func currentRevision(): Int64
+cactor_cluster.federation :: FederationDirectory.public func delta(sinceRevision: Int64): DeltaResult
+cactor_cluster.federation :: FederationDirectory.public func domain(domainId: DomainId): Option<DomainSummary>
+cactor_cluster.federation :: FederationDirectory.public func domainCount(): Int64
+cactor_cluster.federation :: FederationDirectory.public func markMoved(from: DomainId, to: DomainId, newEpoch: Int64, range!: PartitionRange = PartitionRange(0, Int64.Max)): Unit
+cactor_cluster.federation :: FederationDirectory.public func modeValue(): FederationMode
+cactor_cluster.federation :: FederationDirectory.public func movedCount(): Int64
+cactor_cluster.federation :: FederationDirectory.public func numberOfPartitions(): Int64
+cactor_cluster.federation :: FederationDirectory.public func publish(summary: DomainSummary): Bool
+cactor_cluster.federation :: FederationDirectory.public func resolve(key: EntityKey, minEpoch: Int64, now: Int64): ResolveResult
+cactor_cluster.federation :: FederationDirectory.public func resolveCount(): Int64
+cactor_cluster.federation :: FederationDirectory.public func setQuorumCheck(check: ()->Bool): Unit
+cactor_cluster.federation :: FederationDirectory.public func snapshot(): Array<DomainSummary>
+cactor_cluster.federation :: FederationDirectory.public func unavailableCount(): Int64
+cactor_cluster.federation :: FederationDirectory.public init(mode: FederationMode, settings!: DirectorySettings = DirectorySettings())
+cactor_cluster.federation :: FederationMigrationException.public init(message: String)
+cactor_cluster.federation :: FederationMode.public func toString(): String
+cactor_cluster.federation :: FederationMode.public operator func
+cactor_cluster.federation :: FederationMode.public operator func !=(other: FederationMode): Bool
+cactor_cluster.federation :: FederationMode.| Federated
+cactor_cluster.federation :: FederationMode.| Managed
+cactor_cluster.federation :: FederationMode.| Mesh
+cactor_cluster.federation :: FederationService.public func handleRequest(request: String): String
+cactor_cluster.federation :: FederationService.public func localAddress(): NetworkAddress
+cactor_cluster.federation :: FederationService.public func requestCount(): Int64
+cactor_cluster.federation :: FederationService.public func setDelegationToken(token: DelegationToken): Unit
+cactor_cluster.federation :: FederationService.public func setLocalDelivery(handler: (EntityKey, String)->Unit): Unit
+cactor_cluster.federation :: FederationService.public func start(bindAddress: NetworkAddress): Unit
+cactor_cluster.federation :: FederationService.public func stop(): Unit
+cactor_cluster.federation :: FederationService.public func unauthorizedCount(): Int64
+cactor_cluster.federation :: FederationService.public init(directory: FederationDirectory)
+cactor_cluster.federation :: Gateway.public func deliveredCount(): Int64
+cactor_cluster.federation :: Gateway.public func forwardedCount(): Int64
+cactor_cluster.federation :: Gateway.public func handle(message: CrossDomainMessage, now: Int64): GatewayResult
+cactor_cluster.federation :: Gateway.public func rejectedCount(): Int64
+cactor_cluster.federation :: Gateway.public func setDomainResolver(resolver: (EntityKey)->Option<DomainId>): Unit
+cactor_cluster.federation :: Gateway.public func setForwarder(handler: (NetworkAddress, CrossDomainMessage)->Bool): Unit
+cactor_cluster.federation :: Gateway.public func setLocalDelivery(handler: (EntityKey, String)->Unit): Unit
+cactor_cluster.federation :: Gateway.public func setRoute(domainId: DomainId, gateway: NetworkAddress): Unit
+cactor_cluster.federation :: Gateway.public init(localDomain: DomainId, localRealm: RealmId, token: DelegationToken)
+cactor_cluster.federation :: GatewayResult.public func toString(): String
+cactor_cluster.federation :: GatewayResult.| DeliveredLocally
+cactor_cluster.federation :: GatewayResult.| Forwarded(String)
+cactor_cluster.federation :: GatewayResult.| Rejected(String)
+cactor_cluster.federation :: PartitionRange.public func contains(partition: Int64): Bool
+cactor_cluster.federation :: PartitionRange.public func overlaps(other: PartitionRange): Bool
+cactor_cluster.federation :: PartitionRange.public func size(): Int64
+cactor_cluster.federation :: PartitionRange.public func toString(): String
+cactor_cluster.federation :: PartitionRange.public init(low: Int64, high: Int64)
+cactor_cluster.federation :: PartitionRange.public let high: Int64
+cactor_cluster.federation :: PartitionRange.public let low: Int64
+cactor_cluster.federation :: PartitionRange.public operator func
+cactor_cluster.federation :: PartitionRange.public operator func !=(other: PartitionRange): Bool
+cactor_cluster.federation :: RealmId.public func toString(): String
+cactor_cluster.federation :: RealmId.public init(value: String)
+cactor_cluster.federation :: RealmId.public let value: String
+cactor_cluster.federation :: RealmId.public operator func
+cactor_cluster.federation :: RealmId.public operator func !=(other: RealmId): Bool
+cactor_cluster.federation :: RegionId.public func toString(): String
+cactor_cluster.federation :: RegionId.public init(value: String)
+cactor_cluster.federation :: RegionId.public let value: String
+cactor_cluster.federation :: RegionId.public operator func
+cactor_cluster.federation :: RegionId.public operator func !=(other: RegionId): Bool
+cactor_cluster.federation :: ResolveResult.public func toString(): String
+cactor_cluster.federation :: ResolveResult.| Moved(DomainId, Int64)
+cactor_cluster.federation :: ResolveResult.| Routed(Route)
+cactor_cluster.federation :: ResolveResult.| Unavailable(String)
+cactor_cluster.federation :: Route.public func toString(): String
+cactor_cluster.federation :: Route.public init(domainId: DomainId, regionId: RegionId, epoch: Int64, gateway: NetworkAddress, range: PartitionRange)
+cactor_cluster.federation :: Route.public let domainId: DomainId
+cactor_cluster.federation :: Route.public let epoch: Int64
+cactor_cluster.federation :: Route.public let gateway: NetworkAddress
+cactor_cluster.federation :: Route.public let range: PartitionRange
+cactor_cluster.federation :: Route.public let regionId: RegionId
+cactor_cluster.federation :: public class CrossDomainMessage
+cactor_cluster.federation :: public class DelegationToken
+cactor_cluster.federation :: public class DirectoryDelta
+cactor_cluster.federation :: public class DomainMigration
+cactor_cluster.federation :: public class DomainMigrationContext
+cactor_cluster.federation :: public class DomainMigrationCoordinator
+cactor_cluster.federation :: public class DomainSummary
+cactor_cluster.federation :: public class FederationClient
+cactor_cluster.federation :: public class FederationDirectory
+cactor_cluster.federation :: public class FederationMigrationException <: Exception
+cactor_cluster.federation :: public class FederationService
+cactor_cluster.federation :: public class Gateway
+cactor_cluster.federation :: public class PartitionRange <: ToString & Equatable<PartitionRange>
+cactor_cluster.federation :: public class Route
+cactor_cluster.federation :: public enum DeltaResult <: ToString
+cactor_cluster.federation :: public enum DomainMigrationState <: ToString & Equatable<DomainMigrationState>
+cactor_cluster.federation :: public enum FederationMode <: ToString & Equatable<FederationMode>
+cactor_cluster.federation :: public enum GatewayResult <: ToString
+cactor_cluster.federation :: public enum ResolveResult <: ToString
+cactor_cluster.federation :: public func decodeBase64(text: String): Option<String>
+cactor_cluster.federation :: public func encodeBase64(text: String): String
+cactor_cluster.federation :: public func partitionOf(key: EntityKey, numberOfPartitions: Int64): Int64
+cactor_cluster.federation :: public func splitPartitions(total: Int64, segments: Int64): Array<PartitionRange>
+cactor_cluster.federation :: public func wallClockMillis(): Int64
+cactor_cluster.federation :: public let MAX_FORWARD_HOPS: Int64
+cactor_cluster.federation :: public struct DirectorySettings
+cactor_cluster.federation :: public struct DomainId <: ToString & Equatable<DomainId>
+cactor_cluster.federation :: public struct EntityKey <: ToString & Equatable<EntityKey>
+cactor_cluster.federation :: public struct RealmId <: ToString & Equatable<RealmId>
+cactor_cluster.federation :: public struct RegionId <: ToString & Equatable<RegionId>
 cactor_cluster.membership :: AcquisitionHealth.public func toString(): String
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64)
 cactor_cluster.membership :: AcquisitionHealth.public init(hosted: Int64, acquiring: Int64, slow: Int64, oldestMs: Int64, pendingMembers: Array<String>, slowWarnings: Int64, awaitingLease: Int64)

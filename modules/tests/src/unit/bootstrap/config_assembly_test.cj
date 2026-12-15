@@ -82,20 +82,31 @@ public class ConfigAssemblyTest {
 
     @TestCase
     public func unimplementedModesFailExplicitly(): Unit {
+        // W12 起三种拓扑都可装配；这里改为验证"未安装所选适配器"在装配前明确失败
         let registry = builtinProviders()
-        let cases = [("managed", "W06"), ("mesh", "W08"), ("federated", "W12")]
-        for (item in cases) {
-            let (mode, planned) = item
-            let doc = LOCAL_DOC.replace("mode = \"local\"", "mode = \"${mode}\"")
-            let failure = try {
-                let _ = assemble(parseConfig(doc, source: "mode.toml"), registry)
-                None<UnsupportedModeException>
-            } catch (e: UnsupportedModeException) {
-                Some(e)
-            }
-            @Expect(failure.isSome(), true)
-            @Expect(failure.getOrThrow().plannedWorkPackage.contains(planned), true)
+        let doc = """
+schema = 1
+[topology]
+mode = "managed"
+region = "cn-east"
+directory = "etcd"
+[transport]
+links = ["tcp"]
+listen = "127.0.0.1:0"
+[entity]
+consistency = "single-writer"
+ownership = "directory-lease"
+"""
+        let failure = try {
+            let _ = assemble(parseConfig(doc, source: "mode.toml"), registry)
+            None<ConfigException>
+        } catch (e: ConfigException) {
+            Some(e)
         }
+        @Expect(failure.isSome(), true)
+        // 错误要指出配置路径与已注册的适配器
+        @Expect(failure.getOrThrow().detail().contains("topology.directory"), true)
+        @Expect(failure.getOrThrow().detail().contains("etcd"), true)
     }
 
     @TestCase

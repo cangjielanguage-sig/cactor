@@ -497,8 +497,20 @@ public class DelayedJoinTest {
         b.join([seed.addr()], settings)
         @Expect(awaitCondition(CLUSTER_WAIT, { => seed.cluster.isUp() }), true)
         // 分区期间 gossipCount 不增长。在原观察窗口内持续检查加入者没有自行组群。
+        // 加入者没有自行组群：既不是 Up，成员表里也**没有别人**。
+        //
+        // 注意不能写成 "members.size != 1"：Actor 还没启动时快照是空的（0 个成员），
+        // 那表示"尚未开始"，不是"组了群"。正确判据是"成员表里没有除自己以外的地址"。
+        func joinedOthers(c: CNode): Bool {
+            for (m in c.cluster.state().members) {
+                if (m.address != c.address()) {
+                    return true
+                }
+            }
+            false
+        }
         @Expect(awaitCondition(Duration.second, { =>
-            a.cluster.isUp() || b.cluster.isUp() || a.cluster.state().members.size != 1 || b.cluster.state().members.size != 1
+            a.cluster.isUp() || b.cluster.isUp() || joinedOthers(a) || joinedOthers(b)
         }), false)
         p.heal()
         let nodes = [seed, a, b]

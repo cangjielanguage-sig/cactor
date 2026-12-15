@@ -3,23 +3,42 @@
 cactor_bootstrap :: Assembly.public func actorSystem(): CActorSystem
 cactor_bootstrap :: Assembly.public func close(): Unit
 cactor_bootstrap :: Assembly.public func config(): CactorConfig
+cactor_bootstrap :: Assembly.public func directory(): Option<DirectoryHandle>
 cactor_bootstrap :: Assembly.public func localAddress(): Option<NetworkAddress>
 cactor_bootstrap :: Assembly.public func start(): Unit
 cactor_bootstrap :: Assembly.public func state(): LifecycleState
 cactor_bootstrap :: CactorConfig.public let caFile: Option<String>
 cactor_bootstrap :: CactorConfig.public let certFile: Option<String>
 cactor_bootstrap :: CactorConfig.public let consistency: Option<String>
+cactor_bootstrap :: CactorConfig.public let directory: Option<String>
+cactor_bootstrap :: CactorConfig.public let discovery: Array<String>
+cactor_bootstrap :: CactorConfig.public let domain: Option<String>
 cactor_bootstrap :: CactorConfig.public let keyFile: Option<String>
 cactor_bootstrap :: CactorConfig.public let links: Array<String>
 cactor_bootstrap :: CactorConfig.public let listen: Option<NetworkAddress>
 cactor_bootstrap :: CactorConfig.public let maxActors: Int64
 cactor_bootstrap :: CactorConfig.public let mode: TopologyMode
 cactor_bootstrap :: CactorConfig.public let ownership: Option<String>
+cactor_bootstrap :: CactorConfig.public let region: Option<String>
+cactor_bootstrap :: CactorConfig.public let replicas: Option<Int64>
 cactor_bootstrap :: CactorConfig.public let requirePeerSubject: Bool
 cactor_bootstrap :: CactorConfig.public let schema: Int64
+cactor_bootstrap :: CactorConfig.public let seeds: Array<String>
 cactor_bootstrap :: ConfigException.public func detail(): String
 cactor_bootstrap :: ConfigException.public init(path: String, message: String)
 cactor_bootstrap :: ConfigException.public let path: String
+cactor_bootstrap :: DirectoryHandle.public func start(): Unit
+cactor_bootstrap :: DirectoryHandle.public func stop(): Unit
+cactor_bootstrap :: DirectoryHandle.public init(directory: FederationDirectory, service: Option<FederationService>, starter: Option<()->Unit>, stopper: Option<()->Unit>)
+cactor_bootstrap :: DirectoryHandle.public let directory: FederationDirectory
+cactor_bootstrap :: DirectoryHandle.public let service: Option<FederationService>
+cactor_bootstrap :: DirectoryProvider.func create(mode: TopologyMode, region: Option<String>, domain: Option<String>, settings: DirectorySettings): DirectoryHandle
+cactor_bootstrap :: DirectoryProvider.func name(): String
+cactor_bootstrap :: DirectoryProvider.func supports(mode: TopologyMode): Bool
+cactor_bootstrap :: DirectoryRegistry.public func directory(name: String): Option<DirectoryProvider>
+cactor_bootstrap :: DirectoryRegistry.public func directoryNames(): Array<String>
+cactor_bootstrap :: DirectoryRegistry.public func register(provider: DirectoryProvider): DirectoryRegistry
+cactor_bootstrap :: DirectoryRegistry.public init()
 cactor_bootstrap :: LifecycleState.public func toString(): String
 cactor_bootstrap :: LifecycleState.| Closed
 cactor_bootstrap :: LifecycleState.| Created
@@ -42,12 +61,16 @@ cactor_bootstrap :: UnsupportedModeException.public let mode: TopologyMode
 cactor_bootstrap :: UnsupportedModeException.public let plannedWorkPackage: String
 cactor_bootstrap :: public class Assembly
 cactor_bootstrap :: public class ConfigException <: Exception
+cactor_bootstrap :: public class DirectoryHandle
+cactor_bootstrap :: public class DirectoryRegistry
 cactor_bootstrap :: public class ProviderRegistry
 cactor_bootstrap :: public class UnsupportedModeException <: Exception
 cactor_bootstrap :: public enum LifecycleState <: ToString
 cactor_bootstrap :: public enum TopologyMode <: ToString
-cactor_bootstrap :: public func assemble(config: CactorConfig, registry: ProviderRegistry): Assembly
+cactor_bootstrap :: public func assemble(config: CactorConfig, registry: ProviderRegistry, directories!: DirectoryRegistry = builtinDirectoryProviders()): Assembly
+cactor_bootstrap :: public func builtinDirectoryProviders(): DirectoryRegistry
 cactor_bootstrap :: public func builtinProviders(): ProviderRegistry
 cactor_bootstrap :: public func parseConfig(text: String, source!: String = ""): CactorConfig
+cactor_bootstrap :: public interface DirectoryProvider
 cactor_bootstrap :: public interface LinkProvider
 cactor_bootstrap :: public struct CactorConfig

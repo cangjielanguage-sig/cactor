@@ -60,10 +60,24 @@ public struct CactorConfig {
     public let certFile: Option<String>
     public let keyFile: Option<String>
     public let caFile: Option<String>
+    /** 区域（managed / federated） */
+    public let region: Option<String>
+    /** 域（federated） */
+    public let domain: Option<String>
+    /** 发现方式（dns-srv / signed-seeds / kubernetes / kad ...） */
+    public let discovery: Array<String>
+    /** 引导种子 */
+    public let seeds: Array<String>
+    /** 目录适配器名（etcd / dht / memory ...），未安装时装配失败 */
+    public let directory: Option<String>
+    /** 期望副本数（分区复制） */
+    public let replicas: Option<Int64>
 
     init(schema: Int64, mode: TopologyMode, links: Array<String>, listen: Option<NetworkAddress>,
         requirePeerSubject: Bool, consistency: Option<String>, ownership: Option<String>, maxActors: Int64,
-        certFile: Option<String>, keyFile: Option<String>, caFile: Option<String>) {
+        certFile: Option<String>, keyFile: Option<String>, caFile: Option<String>,
+        region: Option<String>, domain: Option<String>, discovery: Array<String>, seeds: Array<String>,
+        directory: Option<String>, replicas: Option<Int64>) {
         this.schema = schema
         this.mode = mode
         this.links = links
@@ -75,6 +89,12 @@ public struct CactorConfig {
         this.certFile = certFile
         this.keyFile = keyFile
         this.caFile = caFile
+        this.region = region
+        this.domain = domain
+        this.discovery = discovery
+        this.seeds = seeds
+        this.directory = directory
+        this.replicas = replicas
     }
 }
 
@@ -152,9 +172,11 @@ func parseBool(value: String, path: String): Bool {
 }
 
 let KNOWN_SECTIONS = ["topology", "transport", "security", "entity", "limits"]
-let KNOWN_KEYS = ["schema", "topology.mode", "transport.links", "transport.listen",
+let KNOWN_KEYS = ["schema", "topology.mode", "topology.region", "topology.domain",
+    "topology.discovery", "topology.seeds", "topology.directory",
+    "transport.links", "transport.listen",
     "security.require_peer_subject", "security.cert_file", "security.key_file", "security.ca_file",
-    "entity.consistency", "entity.ownership", "limits.max_actors"]
+    "entity.consistency", "entity.ownership", "entity.replicas", "limits.max_actors"]
 let KNOWN_LINKS = ["tcp", "tcp-mtls"]
 let KNOWN_CONSISTENCY = ["crdt", "single-writer"]
 let KNOWN_OWNERSHIP = ["none", "directory-lease"]
@@ -162,6 +184,7 @@ let KNOWN_OWNERSHIP = ["none", "directory-lease"]
 /** 解析并校验；任何错误都抛 ConfigException，调用方拿不到半成品配置 */
 public func parseConfig(text: String, source!: String = "<text>"): CactorConfig {
     let raw = HashMap<String, String>()
+    let sections = HashSet<String>()
     var section = ""
     let lines = text.split("\n")
     for (index in 0..lines.size) {
@@ -174,6 +197,11 @@ public func parseConfig(text: String, source!: String = "<text>"): CactorConfig 
             if (!KNOWN_SECTIONS.contains(name)) {
                 throw ConfigException("${location} ${name}", "未知配置段")
             }
+            if (sections.contains(name)) {
+                // 重复段：显式拒绝，不静默"再开一段"（否则同名键的归属会被悄悄改写）
+                throw ConfigException("${location} ${name}", "重复配置段")
+            }
+            sections.add(name)
             section = name
             continue
         }
@@ -241,8 +269,32 @@ public func parseConfig(text: String, source!: String = "<text>"): CactorConfig 
     let certFile = match (raw.get("security.cert_file")) { case Some(v) => Some(parseQuoted(v, files[0])); case None => None<String> }
     let keyFile = match (raw.get("security.key_file")) { case Some(v) => Some(parseQuoted(v, files[1])); case None => None<String> }
     let caFile = match (raw.get("security.ca_file")) { case Some(v) => Some(parseQuoted(v, files[2])); case None => None<String> }
+    let region = match (raw.get("topology.region")) {
+        case Some(v) => Some(parseQuoted(v, "topology.region"))
+        case None => None<String>
+    }
+    let domain = match (raw.get("topology.domain")) {
+        case Some(v) => Some(parseQuoted(v, "topology.domain"))
+        case None => None<String>
+    }
+    let discovery = match (raw.get("topology.discovery")) {
+        case Some(v) => parseStringArray(v, "topology.discovery")
+        case None => Array<String>()
+    }
+    let seeds = match (raw.get("topology.seeds")) {
+        case Some(v) => parseStringArray(v, "topology.seeds")
+        case None => Array<String>()
+    }
+    let directory = match (raw.get("topology.directory")) {
+        case Some(v) => Some(parseQuoted(v, "topology.directory"))
+        case None => None<String>
+    }
+    let replicas = match (raw.get("entity.replicas")) {
+        case Some(v) => Some(parseInt(v, "entity.replicas"))
+        case None => None<Int64>
+    }
     let config = CactorConfig(schema, mode, links, listen, requirePeerSubject, consistency, ownership, maxActors,
-        certFile, keyFile, caFile)
+        certFile, keyFile, caFile, region, domain, discovery, seeds, directory, replicas)
     validate(config)
     config
 }
@@ -304,6 +356,76 @@ func validate(config: CactorConfig): Unit {
     }
     if (modeIs(config.mode, TopologyMode.Mesh) && isValue(config.consistency, "single-writer")) {
         throw ConfigException("entity", "mesh 模式不支持 single-writer，需要目录租约（W06）")
+    }
+    // 副本数：只在分区复制下有意义，且必须为正
+    match (config.replicas) {
+        case Some(r) =>
+            if (r <= 0) {
+                throw ConfigException("entity.replicas", "必须为正数，实际为 ${r}")
+            }
+            if (!isValue(config.consistency, "crdt")) {
+                throw ConfigException("entity.replicas", "只有 crdt 一致性支持副本数")
+            }
+        case None => ()
+    }
+    // 拓扑专属键：不在该模式下出现就拒绝（不静默忽略）
+    validateTopologyKeys(config)
+}
+
+/**
+ * 各拓扑的必填 / 禁用键。
+ *
+ * 计划 §5：managed 用权威目录与单写租约；mesh 无权威目录（最终一致、ownership=none）；
+ * federated 有区域与域归属。这三条各自需要/禁止的键在这里显式校验。
+ */
+func validateTopologyKeys(config: CactorConfig): Unit {
+    let isLocal = modeIs(config.mode, TopologyMode.Local)
+    let isManaged = modeIs(config.mode, TopologyMode.Managed)
+    let isMesh = modeIs(config.mode, TopologyMode.Mesh)
+    let isFederated = modeIs(config.mode, TopologyMode.Federated)
+
+    // 区域：managed / federated 需要；其它模式禁止
+    if (config.region.isSome() && !isManaged && !isFederated) {
+        throw ConfigException("topology.region", "只有 managed / federated 模式有区域")
+    }
+    if ((isManaged || isFederated) && config.region.isNone()) {
+        throw ConfigException("topology.region", "${config.mode.toString()} 模式必须配置区域")
+    }
+    // 域：只有 federated 有
+    if (config.domain.isSome() && !isFederated) {
+        throw ConfigException("topology.domain", "只有 federated 模式有域")
+    }
+    if (isFederated && config.domain.isNone()) {
+        throw ConfigException("topology.domain", "federated 模式必须配置域")
+    }
+    // 目录：managed / federated 需要权威目录；mesh 用 dht（也走目录适配器）
+    if (!isLocal && config.directory.isNone()) {
+        throw ConfigException("topology.directory", "${config.mode.toString()} 模式必须配置目录适配器")
+    }
+    if (isLocal && config.directory.isSome()) {
+        throw ConfigException("topology.directory", "local 模式不配置目录")
+    }
+    // 发现：mesh / federated 用；managed 用 dns-srv 等
+    if (isLocal && (!config.discovery.isEmpty() || !config.seeds.isEmpty())) {
+        throw ConfigException("topology.discovery", "local 模式不配置发现与种子")
+    }
+    // mesh：目录不能是权威目录型的 etcd（mesh 没有权威服务）
+    if (isMesh) {
+        match (config.directory) {
+            case Some(d) =>
+                if (d == "etcd") {
+                    throw ConfigException("topology.directory", "mesh 模式没有权威目录，不能用 etcd")
+                }
+            case None => ()
+        }
+        // mesh 的一致性模型是 CRDT，ownership 必须为 none
+        if (config.ownership.isSome() && !isValue(config.ownership, "none")) {
+            throw ConfigException("entity.ownership", "mesh 模式只支持 ownership=none")
+        }
+    }
+    // managed：单写需要目录租约
+    if (isManaged && isValue(config.consistency, "single-writer") && !isValue(config.ownership, "directory-lease")) {
+        throw ConfigException("entity.ownership", "managed 模式的 single-writer 需要 directory-lease")
     }
 }
 

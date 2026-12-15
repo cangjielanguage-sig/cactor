@@ -24,7 +24,7 @@ ROUNDS="${1:-50}"
 PAR="${2:-8}"
 BIN=./target/release/unittest_bin/cactor_tests.unit.cluster
 if [ ! -x "$BIN" ]; then
-    echo "找不到 $BIN，先运行 cjpm test --no-run"
+    echo "缺少 $BIN，请先运行 cjpm test --no-run"
     exit 2
 fi
 

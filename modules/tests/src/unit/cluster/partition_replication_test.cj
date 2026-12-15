@@ -133,7 +133,10 @@ public class PartitionReplicationTest {
             @Expect(mgr.replicaSet(bucket).size(), 3)
 
             nodes[0].rep.incrementCounter("hits", 3)
-            @Expect(awaitCondition(converge, { => nodes[2].rep.counterValue("hits") == 3 }), true)
+            // 等**所有**副本都收到（传播顺序不保证：只等 c 会让 b 的断言变成竞态）
+            @Expect(awaitCondition(converge, { =>
+                nodes[1].rep.counterValue("hits") == 3 && nodes[2].rep.counterValue("hits") == 3
+            }), true)
 
             // 移除一个节点 → 副本集变小、代数推进
             mgr.setNodes([

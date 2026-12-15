@@ -2,7 +2,12 @@
  *
  * Created → Starting → Ready → Draining → Closed。装配阶段只做校验、provider 查找和证书加载；
  * 监听和线程只在 start 里产生。start 失败按逆序释放，close 可重复调用。
- * Managed / Mesh / Federated 尚未实现：显式抛 UnsupportedModeException，不创建任何组件。
+ *
+ * W12 起 managed / mesh / federated 三种拓扑**可装配**：
+ *   - managed：权威目录（多副本共识由目录适配器负责）+ 单写租约；
+ *   - mesh：无权威目录，最终一致；
+ *   - federated：区域目录管信任与域归属，域内自治。
+ * 三者共用同一个应用二进制，只靠配置区分（计划 §5 "集成测试用相同应用二进制启动三种配置"）。
  */
 package cactor_bootstrap
 
@@ -11,6 +16,7 @@ import std.sort.*
 import cactor.api.{CActorSystem, CActorSystemFactory}
 import cactor_foundation.network.{NetworkAddress, TransportSecurity}
 import cactor_remote.{SimpleRemoteManager, RemoteTls}
+import cactor_cluster.federation.{DirectorySettings}
 
 public enum LifecycleState <: ToString {
     | Created
@@ -46,13 +52,21 @@ public class Assembly {
     private let configValue: CactorConfig
     private let systemValue: CActorSystem
     private var managerValue: Option<SimpleRemoteManager>
+    private let directoryValue: Option<DirectoryHandle>
     private let mutex = Mutex()
     private var stateValue = LifecycleState.Created
 
-    init(config: CactorConfig, system: CActorSystem, manager: Option<SimpleRemoteManager>) {
+    init(config: CactorConfig, system: CActorSystem, manager: Option<SimpleRemoteManager>,
+        directory: Option<DirectoryHandle>) {
         this.configValue = config
         this.systemValue = system
         this.managerValue = manager
+        this.directoryValue = directory
+    }
+
+    /** 目录句柄（非 local 模式才有） */
+    public func directory(): Option<DirectoryHandle> {
+        synchronized(mutex) { directoryValue }
     }
 
     public func config(): CactorConfig { configValue }
@@ -89,7 +103,10 @@ public class Assembly {
             stateValue = LifecycleState.Starting
         }
         let manager = synchronized(mutex) { managerValue }
+        let directory = synchronized(mutex) { directoryValue }
         let failure = try {
+            // 目录先起：它是路由的前提；失败则不监听
+            if (let Some(d) <- directory) { d.start() }
             if (let Some(m) <- manager) { m.start() }
             None<Exception>
         } catch (e: Exception) {
@@ -98,6 +115,7 @@ public class Assembly {
         match (failure) {
             case Some(e) =>
                 if (let Some(m) <- manager) { try { m.stop() } catch (_: Exception) {} }
+                if (let Some(d) <- directory) { try { d.stop() } catch (_: Exception) {} }
                 try { systemValue.terminate() } catch (_: Exception) {}
                 synchronized(mutex) { stateValue = LifecycleState.Closed }
                 throw e
@@ -121,6 +139,10 @@ public class Assembly {
         if (let Some(m) <- manager) {
             try { m.stop() } catch (_: Exception) {}
         }
+        let directory = synchronized(mutex) { directoryValue }
+        if (let Some(d) <- directory) {
+            try { d.stop() } catch (_: Exception) {}
+        }
         try { systemValue.terminate() } catch (_: Exception) {}
         synchronized(mutex) {
             managerValue = None
@@ -129,14 +151,14 @@ public class Assembly {
     }
 }
 
-/** 只装配不启动：所有配置错误、缺 provider、证书读取失败都在这里报出，端口不会被占用 */
-public func assemble(config: CactorConfig, registry: ProviderRegistry): Assembly {
-    match (config.mode) {
-            case Managed => throw UnsupportedModeException(config.mode, "W06（目录与所有权）")
-            case Mesh => throw UnsupportedModeException(config.mode, "W08/W10（自动发现与 P2P）")
-            case Federated => throw UnsupportedModeException(config.mode, "W12（联邦路由）")
-        case Local => ()
-    }
+/**
+ * 只装配不启动：所有配置错误、缺 provider、证书读取失败都在这里报出，端口不会被占用。
+ *
+ * @param registry 连接 provider 注册表
+ * @param directories 目录适配器注册表（默认内置 memory）；未注册所选目录时明确失败
+ */
+public func assemble(config: CactorConfig, registry: ProviderRegistry,
+    directories!: DirectoryRegistry = builtinDirectoryProviders()): Assembly {
     let listener = match (config.listen) {
         case Some(address) => address
         case None => throw ConfigException("transport.listen", "local 模式当前需要显式监听地址")
@@ -146,15 +168,33 @@ public func assemble(config: CactorConfig, registry: ProviderRegistry): Assembly
         case Some(p) => p
         case None => throw ConfigException("transport.links", "未注册连接 provider ${linkName}；已注册 ${formatNames(registry.linkNames())}")
     }
+    // 目录适配器：先查再装配（"未安装所选适配器"在创建任何组件之前失败）
+    var directoryHandle = None<DirectoryHandle>
+    match (config.directory) {
+        case Some(name) =>
+            let dirProvider = match (directories.directory(name)) {
+                case Some(p) => p
+                case None => throw ConfigException("topology.directory",
+                    "未注册目录适配器 ${name}；已注册 ${formatNames(directories.directoryNames())}")
+            }
+            if (!dirProvider.supports(config.mode)) {
+                throw ConfigException("topology.directory",
+                    "目录适配器 ${name} 不支持 ${config.mode.toString()} 模式")
+            }
+            let settings = DirectorySettings(numberOfPartitions: 64)
+            directoryHandle = Some(dirProvider.create(config.mode, config.region, config.domain, settings))
+        case None => ()
+    }
     let security = loadSecurity(config)
     let system = CActorSystemFactory.create("cactor-${listener.toString()}")
     let manager = try {
         Some(provider.create(listener, security, config.requirePeerSubject))
     } catch (e: Exception) {
         system.terminate()
+        if (let Some(d) <- directoryHandle) { try { d.stop() } catch (_: Exception) {} }
         throw ConfigException("transport", "provider ${linkName} 创建失败: ${e.message}")
     }
-    Assembly(config, system, manager)
+    Assembly(config, system, manager, directoryHandle)
 }
 
 func formatNames(names: Array<String>): String {
