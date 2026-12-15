@@ -59,14 +59,14 @@ def main():
         if rc != 0:
             failures.append('w17_ops 运行失败 rc=%s out=%s' % (rc, out.strip()))
             break
-        for tag in ('METRICS ', 'TRACE ', 'HEALTH ', 'SCALE ', 'RELEASE ', 'w17_ops：通过'):
+        for tag in ('METRICS ', 'TRACE ', 'HEALTH ', 'SCALE ', 'CTRL ', 'RECORD ', 'RELEASE ', 'w17_ops：通过'):
             if tag not in out:
                 failures.append('输出缺少 %s：%s' % (tag, out.strip()))
-        for expect in ('tenantNoLeak=true', 'promptRedacted=true', 'saturatedBlocked=true', 'drainFirst=true'):
+        for expect in ('tenantNoLeak=true', 'promptRedacted=true', 'saturatedBlocked=true', 'drainFirst=true', 'warmingBlocked=true', 'crossTrustRejected=true'):
             if expect not in out:
                 failures.append('输出缺少断言 %s：%s' % (expect, out.strip()))
         if i == 0 and not failures:
-            print('OK  w17_ops 独立进程自检通过（指标/租户分桶/脱敏 trace/健康/伸缩/发布清单）')
+            print('OK  w17_ops 独立进程自检通过（指标/租户分桶/脱敏 trace/健康/伸缩/预热排空/指标-trace 关联/发布清单）')
     if len(outputs) == 2 and outputs[0] != outputs[1]:
         failures.append('两次运行输出不一致（非确定性）')
     elif len(outputs) == 2:
@@ -105,7 +105,7 @@ def main():
         if rc != 0 or 'FAILED: 0' not in clean or 'ERROR: 0' not in clean:
             failures.append('ops 单元测试失败：%s' % out.strip()[-500:])
         else:
-            print('OK  ops 单元测试全过（8 例）')
+            print('OK  ops 单元测试全过（13 例）')
     else:
         failures.append('缺少 ops 测试二进制（cjpm test --no-run 后应存在）')
 

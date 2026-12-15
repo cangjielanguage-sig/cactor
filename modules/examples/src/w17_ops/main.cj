@@ -77,6 +77,72 @@ main(): Int64 {
     check(down.action, ScaleAction.ScaleIn)
     check(down.drainFirst, true)
     println("SCALE out=${out.desiredReplicas} saturatedBlocked=${blocked.blockedBySaturation} down=${down.desiredReplicas} drainFirst=${down.drainFirst}")
+    // 4b) 本地副本预热与排空控制器
+    let ctrl = ScalingController(policy, 1, clock: { => 1000 })
+    var blockedWarming = false
+    try {
+        let _ = ctrl.submit({ => () })
+    } catch (e: NoActiveReplicaException) {
+        blockedWarming = true
+    }
+    ctrl.activateReplica("replica-0")
+    let created = ctrl.beginScaleOut(3)
+    var warmingPending = false
+    try {
+        ctrl.completeScaleOut()
+    } catch (e: WarmupPendingException) {
+        warmingPending = true
+    }
+    for (id in created) {
+        ctrl.activateReplica(id)
+    }
+    ctrl.completeScaleOut(nowMillis: 2000)
+    let chosen = ctrl.submit({ => () })
+    check(ctrl.awaitIdle(2000), true)
+    let draining = ctrl.beginScaleIn(1)
+    check(ctrl.awaitIdle(2000), true)
+    var drainingRejected = false
+    try {
+        let _ = ctrl.submit({ => () })
+    } catch (e: DrainingException) {
+        drainingRejected = true
+    }
+    let removed = ctrl.completeScaleIn(timeoutMs: 1000, nowMillis: 4000)
+    check(blockedWarming, true)
+    check(warmingPending, true)
+    check(chosen.isEmpty(), false)
+    check(drainingRejected, true)
+    check(draining.size, 1)
+    check(removed.size, 1)
+    println("CTRL warmingBlocked=${blockedWarming} warmupPending=${warmingPending} active=${ctrl.activeCount()} drainingRejected=${drainingRejected} drained=${removed.size}")
+
+    // 4c) 指标与 trace 关联（脱敏、租户桶、按 traceId 查询、跨信任域重新校验）
+    let recorder = OpsRecorder(capacity: 32, slowThresholdUs: 1000, maxTenantBuckets: 2)
+    let ctx = TraceContext("trace-w17", "tenant-alpha", "region-a")
+    let traceFields = HashMap<String, String>()
+    traceFields["prompt"] = "SECRET PROMPT"
+    traceFields["token"] = "secret-token"
+    traceFields["stage.note"] = "keep"
+    let sampled = recorder.recordContext(ctx, OpsMetric.ModelCalls, labels, TraceStage.ModelOrTool,
+        "model.complete", "error", 40, fields: traceFields, nowMillis: 100)
+    let recFound = recorder.lookup("trace-w17")
+    var crossRejected = false
+    try {
+        ctx.hop("region-b", false)
+    } catch (e: CrossTrustDomainException) {
+        crossRejected = true
+    }
+    ctx.hop("region-b", true)
+    let recText = recorder.exportText()
+    check(sampled, true)
+    check(recFound.size, 1)
+    check(recFound[0].fields.get("prompt").getOrThrow().contains("SECRET"), false)
+    check(crossRejected, true)
+    check(ctx.revalidationCount(), 1)
+    check(recText.contains("cactor_model_calls_total"), true)
+    check(recText.contains("tenant-alpha"), false)
+    check(recText.contains("trace-w17"), false)
+    println("RECORD traceEntries=${recFound.size} promptRedacted=${!recFound[0].fields.get("prompt").getOrThrow().contains("SECRET")} crossTrustRejected=${crossRejected} revalidations=${ctx.revalidationCount()} tenantNoLeak=${!recText.contains("tenant-alpha")}")
 
     // 5) 发布清单
     let binDigest = toHex(sha256("binary".toArray()))

@@ -18,6 +18,10 @@ cactor_ops :: ComponentHealth.public let component: String
 cactor_ops :: ComponentHealth.public let detail: String
 cactor_ops :: ComponentHealth.public let required: Bool
 cactor_ops :: ComponentHealth.public let status: HealthStatus
+cactor_ops :: CrossTrustDomainException.public init(message: String)
+cactor_ops :: DrainTimeoutException.public init(message: String)
+cactor_ops :: DrainingException.public init()
+cactor_ops :: DrainingException.public init(message: String)
 cactor_ops :: HealthRegistry.public func componentHealth(name: String): Option<ComponentHealth>
 cactor_ops :: HealthRegistry.public func markHealthy(component: String, checkedAt: Int64, required!: Bool = true): Unit
 cactor_ops :: HealthRegistry.public func markUnhealthy(component: String, detail: String, checkedAt: Int64, required!: Bool = true): Unit
@@ -44,6 +48,8 @@ cactor_ops :: MetricLabels.public let mode: String
 cactor_ops :: MetricLabels.public let region: String
 cactor_ops :: MetricLabels.public let result: String
 cactor_ops :: MetricLabels.public let role: String
+cactor_ops :: NoActiveReplicaException.public init()
+cactor_ops :: NoActiveReplicaException.public init(message: String)
 cactor_ops :: OpsException.public init(message: String)
 cactor_ops :: OpsMetric.public func isContinuous(): Bool
 cactor_ops :: OpsMetric.public func metricName(): String
@@ -75,6 +81,16 @@ cactor_ops :: OpsMetrics.public func observe(metric: OpsMetric, labels: MetricLa
 cactor_ops :: OpsMetrics.public func set(metric: OpsMetric, labels: MetricLabels, value: Int64): Unit
 cactor_ops :: OpsMetrics.public func toString(): String
 cactor_ops :: OpsMetrics.public init()
+cactor_ops :: OpsRecorder.public func exportText(): String
+cactor_ops :: OpsRecorder.public func lookup(traceId: String): Array<TraceEntry>
+cactor_ops :: OpsRecorder.public func metricsValue(): OpsMetrics
+cactor_ops :: OpsRecorder.public func recordCall(traceId: String, tenant: String, metric: OpsMetric, labels: MetricLabels, stage: TraceStage, operation: String, result: String, durationUs: Int64, fields!: HashMap<String, String>= HashMap<String, String>(), nowMillis!: Int64 = 0): Bool
+cactor_ops :: OpsRecorder.public func recordContext(context: TraceContext, metric: OpsMetric, labels: MetricLabels, stage: TraceStage, operation: String, result: String, durationUs: Int64, fields!: HashMap<String, String>= HashMap<String, String>(), nowMillis!: Int64 = 0): Bool
+cactor_ops :: OpsRecorder.public func rollupValue(): TenantRollup
+cactor_ops :: OpsRecorder.public func samplerValue(): TraceSampler
+cactor_ops :: OpsRecorder.public func tenantBuckets(): TenantBuckets
+cactor_ops :: OpsRecorder.public func toString(): String
+cactor_ops :: OpsRecorder.public init(capacity!: Int64 = 1024, slowThresholdUs!: Int64 = 50_000, sampleEvery!: Int64 = 100, maxTenantBuckets!: Int64 = 64, redactor!: Redactor = Redactor())
 cactor_ops :: Redactor.public func isSensitive(key: String): Bool
 cactor_ops :: Redactor.public func redact(key: String, value: String): String
 cactor_ops :: Redactor.public func redactFields(fields: HashMap<String, String>): HashMap<String, String>
@@ -97,6 +113,20 @@ cactor_ops :: ReleaseManifest.public let compiler: String
 cactor_ops :: ReleaseManifest.public let platform: String
 cactor_ops :: ReleaseManifest.public let version: String
 cactor_ops :: ReleaseManifest.public static func parse(text: String): ReleaseManifest
+cactor_ops :: ReplicaSnapshot.public func toString(): String
+cactor_ops :: ReplicaSnapshot.public init(id: String, state: ReplicaState, inFlight: Int64, completed: Int64, activatedAt: Int64)
+cactor_ops :: ReplicaSnapshot.public let activatedAt: Int64
+cactor_ops :: ReplicaSnapshot.public let completed: Int64
+cactor_ops :: ReplicaSnapshot.public let id: String
+cactor_ops :: ReplicaSnapshot.public let inFlight: Int64
+cactor_ops :: ReplicaSnapshot.public let state: ReplicaState
+cactor_ops :: ReplicaState.public func toString(): String
+cactor_ops :: ReplicaState.public operator func
+cactor_ops :: ReplicaState.public operator func !=(other: ReplicaState): Bool
+cactor_ops :: ReplicaState.| Active
+cactor_ops :: ReplicaState.| Draining
+cactor_ops :: ReplicaState.| Removed
+cactor_ops :: ReplicaState.| Warming
 cactor_ops :: ScaleAction.public func toString(): String
 cactor_ops :: ScaleAction.public operator func
 cactor_ops :: ScaleAction.public operator func !=(other: ScaleAction): Bool
@@ -135,6 +165,25 @@ cactor_ops :: ScalePolicy.public let targetGpuQueue: Int64
 cactor_ops :: ScalePolicy.public let targetLatencyUs: Int64
 cactor_ops :: ScalePolicy.public let targetQueueAgeMs: Int64
 cactor_ops :: ScalePolicy.public let triggerRatio: Float64
+cactor_ops :: ScalingController.public func activateReplica(id: String): Unit
+cactor_ops :: ScalingController.public func activeCount(): Int64
+cactor_ops :: ScalingController.public func awaitIdle(timeoutMs: Int64): Bool
+cactor_ops :: ScalingController.public func beginScaleIn(count: Int64): Array<String>
+cactor_ops :: ScalingController.public func beginScaleOut(targetTotal: Int64): Array<String>
+cactor_ops :: ScalingController.public func completeScaleIn(timeoutMs!: Int64 = 0, nowMillis!: Int64 = -1): Array<String>
+cactor_ops :: ScalingController.public func completeScaleOut(nowMillis!: Int64 = -1): Unit
+cactor_ops :: ScalingController.public func discardWarming(id: String, reason: String): Unit
+cactor_ops :: ScalingController.public func drainingCount(): Int64
+cactor_ops :: ScalingController.public func isDraining(): Bool
+cactor_ops :: ScalingController.public func propose(inputs: ScaleInputs): ScaleDecision
+cactor_ops :: ScalingController.public func replicateCount(state: ReplicaState): Int64
+cactor_ops :: ScalingController.public func shouldThrottle(inputs: ScaleInputs): Bool
+cactor_ops :: ScalingController.public func snapshot(): Array<ReplicaSnapshot>
+cactor_ops :: ScalingController.public func stats(): Array<Int64>
+cactor_ops :: ScalingController.public func submit(work: ()->Unit): String
+cactor_ops :: ScalingController.public func toString(): String
+cactor_ops :: ScalingController.public func warmingCount(): Int64
+cactor_ops :: ScalingController.public init(policy: ScalePolicy, initialReplicas: Int64, clock!: ()->Int64 = { =>0 })
 cactor_ops :: TenantBuckets.public func bucketCount(): Int64
 cactor_ops :: TenantBuckets.public func bucketOf(tenant: String): String
 cactor_ops :: TenantBuckets.public func containsRawTenant(text: String): Bool
@@ -145,6 +194,15 @@ cactor_ops :: TenantRollup.public func render(): String
 cactor_ops :: TenantRollup.public func toString(): String
 cactor_ops :: TenantRollup.public func value(tenant: String, metric: String): Int64
 cactor_ops :: TenantRollup.public init(buckets: TenantBuckets)
+cactor_ops :: TraceContext.public func childForDomain(newDomain: String): TraceContext
+cactor_ops :: TraceContext.public func hop(newDomain: String, revalidated: Bool): Unit
+cactor_ops :: TraceContext.public func hopCount(): Int64
+cactor_ops :: TraceContext.public func revalidationCount(): Int64
+cactor_ops :: TraceContext.public func toString(): String
+cactor_ops :: TraceContext.public func trustDomain(): String
+cactor_ops :: TraceContext.public init(traceId: String, tenant: String, trustDomain: String)
+cactor_ops :: TraceContext.public let tenant: String
+cactor_ops :: TraceContext.public let traceId: String
 cactor_ops :: TraceEntry.public func toString(): String
 cactor_ops :: TraceEntry.public init(traceId: String, operation: String, stage: TraceStage, result: String, durationUs: Int64, sampledReason: String, fields: HashMap<String, String>, recordedAt: Int64)
 cactor_ops :: TraceEntry.public let durationUs: Int64
@@ -174,25 +232,36 @@ cactor_ops :: TraceStage.| Persist
 cactor_ops :: TraceStage.| Process
 cactor_ops :: TraceStage.| Resolve
 cactor_ops :: TraceStage.| Stream
+cactor_ops :: WarmupPendingException.public init(message: String)
 cactor_ops :: public class Autoscaler <: ToString
 cactor_ops :: public class CertificateExpiryGuard <: ToString
 cactor_ops :: public class ComponentHealth <: ToString
+cactor_ops :: public class CrossTrustDomainException <: OpsException
+cactor_ops :: public class DrainTimeoutException <: OpsException
+cactor_ops :: public class DrainingException <: OpsException
 cactor_ops :: public class HealthRegistry <: ToString
 cactor_ops :: public class HealthReport <: ToString
 cactor_ops :: public class MetricLabels <: ToString
+cactor_ops :: public class NoActiveReplicaException <: OpsException
 cactor_ops :: public class OpsMetrics <: ToString
+cactor_ops :: public class OpsRecorder <: ToString
 cactor_ops :: public class Redactor
 cactor_ops :: public class ReleaseArtifact <: ToString
 cactor_ops :: public class ReleaseManifest <: ToString
+cactor_ops :: public class ReplicaSnapshot <: ToString
 cactor_ops :: public class ScaleDecision <: ToString
 cactor_ops :: public class ScaleInputs <: ToString
 cactor_ops :: public class ScalePolicy <: ToString
+cactor_ops :: public class ScalingController <: ToString
 cactor_ops :: public class TenantBuckets
 cactor_ops :: public class TenantRollup <: ToString
+cactor_ops :: public class TraceContext <: ToString
 cactor_ops :: public class TraceEntry <: ToString
 cactor_ops :: public class TraceSampler <: ToString
+cactor_ops :: public class WarmupPendingException <: OpsException
 cactor_ops :: public enum HealthStatus <: ToString & Equatable<HealthStatus>
 cactor_ops :: public enum OpsMetric <: ToString & Equatable<OpsMetric>
+cactor_ops :: public enum ReplicaState <: ToString & Equatable<ReplicaState>
 cactor_ops :: public enum ScaleAction <: ToString & Equatable<ScaleAction>
 cactor_ops :: public enum TraceStage <: ToString & Equatable<TraceStage>
 cactor_ops :: public open class OpsException <: Exception

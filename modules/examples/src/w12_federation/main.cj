@@ -275,6 +275,124 @@ func scaleMode(domains: Int64, partitions: Int64): Int64 {
     0
 }
 
+
+/** 基准延迟记录 */
+class BenchStats {
+    let lock = Mutex()
+    let latencies = ArrayList<Int64>()
+    let ok = AtomicInt64(0)
+    let fail = AtomicInt64(0)
+    let reqBytes = AtomicInt64(0)
+    let respBytes = AtomicInt64(0)
+    let failReason = Mutex()
+    var firstFailure = ""
+
+    func record(latencyUs: Int64, reqLen: Int64, respLen: Int64): Unit {
+        synchronized(lock) {
+            latencies.add(latencyUs)
+        }
+        ok.fetchAdd(1)
+        reqBytes.fetchAdd(reqLen + 1)
+        respBytes.fetchAdd(respLen + 1)
+    }
+
+    func recordFail(reason: String): Unit {
+        fail.fetchAdd(1)
+        synchronized(failReason) {
+            if (firstFailure.isEmpty()) {
+                firstFailure = reason
+            }
+        }
+    }
+
+    func sortedLatencies(): Array<Int64> {
+        let arr = synchronized(lock) { latencies.toArray() }
+        for (i in 1..arr.size) {
+            let cur = arr[i]
+            var j = i - 1
+            while (j >= 0 && arr[j] > cur) {
+                arr[j + 1] = arr[j]
+                j--
+            }
+            arr[j + 1] = cur
+        }
+        arr
+    }
+}
+
+func percentileOf(sorted: Array<Int64>, p: Float64): Int64 {
+    if (sorted.isEmpty()) {
+        return 0
+    }
+    let idx = Int64(((Float64(sorted.size - 1) * p) / 100.0))
+    sorted[idx]
+}
+
+/** 跨域基准：并发开关闭的 TCP 请求（每条请求建立连接→发一行→读一行→关闭，真实回环进程间延迟） */
+func benchMode(port: Int32, mode: String, requests: Int64, concurrency: Int64): Int64 {
+    if (requests <= 0 || concurrency <= 0 || concurrency > requests) {
+        eprintln("BENCH-ERROR 非法参数 requests/concurrency")
+        return 2
+    }
+    let client = FederationClient(NetworkAddress("127.0.0.1", port))
+    let stats = BenchStats()
+    let start = MonoTime.now()
+    let futures = ArrayList<Future<Unit>>()
+    let perWorker = requests / concurrency
+    var remainder = requests % concurrency
+    for (w in 0..concurrency) {
+        let count = if (w < remainder) { perWorker + 1 } else { perWorker }
+        let wIdx = w
+        futures.add(spawn {
+            for (i in 0..count) {
+                let seq = wIdx * perWorker + i
+                let line = if (mode == "forward") {
+                    "FORWARD 0 5000 op-bench-${seq} bench-token prod-a tenant-1 orders order-${seq} ${encodeBase64("bench-payload-${seq}")}"
+                } else {
+                    "RESOLVE prod-a tenant-1 orders order-${seq} 0"
+                }
+                let t0 = MonoTime.now()
+                try {
+                    let reply = client.request(line)
+                    let us = (MonoTime.now() - t0).toNanoseconds() / 1000
+                    stats.record(us, line.toArray().size, reply.toArray().size)
+                } catch (e: Exception) {
+                    stats.recordFail(e.message)
+                }
+            }
+            ()
+        })
+    }
+    for (f in futures) {
+        f.get()
+    }
+    let elapsedMs = (MonoTime.now() - start).toMilliseconds()
+    let sorted = stats.sortedLatencies()
+    let okCount = stats.ok.load()
+    let failCount = stats.fail.load()
+    let totalUs = if (okCount > 0) { Float64(sorted[0]) } else { 0.0 }
+    var sum: Int64 = 0
+    for (v in sorted) {
+        sum += v
+    }
+    let avgUs = if (okCount > 0) { sum / okCount } else { 0 }
+    let rps = if (elapsedMs > 0) { okCount * 1000 / elapsedMs } else { okCount }
+    let reqAvg = if (okCount > 0) { stats.reqBytes.load() / okCount } else { 0 }
+    let respAvg = if (okCount > 0) { stats.respBytes.load() / okCount } else { 0 }
+    let reason = synchronized(stats.failReason) { stats.firstFailure }
+    let sb = StringBuilder()
+    sb.append("BENCH-${if (mode == "forward") { "FORWARD" } else { "RESOLVE" }} requests=${requests} concurrency=${concurrency} ok=${okCount} fail=${failCount}")
+    sb.append(" p50Us=${percentileOf(sorted, 50.0)} p95Us=${percentileOf(sorted, 95.0)}")
+    sb.append(" p99Us=${percentileOf(sorted, 99.0)} p999Us=${percentileOf(sorted, 99.9)} avgUs=${avgUs}")
+    sb.append(" totalMs=${elapsedMs} rps=${rps} reqBytesAvg=${reqAvg} respBytesAvg=${respAvg}")
+    if (!reason.isEmpty()) {
+        sb.append(" firstFailure=${reason}")
+    }
+    println(sb.toString())
+    let _ = totalUs
+    if (failCount == 0) { 0 } else { 1 }
+}
+
 main(args: Array<String>): Int64 {
     if (args.size < 2) {
         eprintln("用法: w12_federation directory <port> <mode> | register <dirPort> <domain> <region> <epoch> <low> <high> | " +
@@ -317,6 +435,12 @@ main(args: Array<String>): Int64 {
     }
     if (mode == "topology" && args.size >= 2) {
         return topologyMode(args[1])
+    }
+    if (mode == "bench-forward" && args.size >= 4) {
+        return benchMode(Int32.parse(args[1]), "forward", Int64.parse(args[2]), Int64.parse(args[3]))
+    }
+    if (mode == "bench-resolve" && args.size >= 4) {
+        return benchMode(Int32.parse(args[1]), "resolve", Int64.parse(args[2]), Int64.parse(args[3]))
     }
     eprintln("未知模式: ${mode}")
     2
