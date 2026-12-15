@@ -588,3 +588,54 @@ cp -r /opt/cactor/logs $BACKUP_DIR/
 **CActor v1.3.0**
 
 *最后更新: 2026年5月6日*
+
+## 生产数据恢复演练（W20 / 计划 §12）
+
+### 演练范围与前置
+
+本演练用真实文件存储（`FileEventStore` 事件日志、`FileSnapshotStore` 快照、`FileCommitStore`
+运行事务日志、`FileDurableStateStore` 流、`FileArtifactStore` 制品）与 W07 迁移清单，在**隔离临时目录**
+执行；不触碰真实业务数据。演练入口为 `tools/w20_release_acceptance.py`，其中包含可独立复跑的各阶段：
+
+```bash
+source tools/env.sh
+python3 tools/w20_release_acceptance.py          # 全部阶段（独立进程 + 隔离临时目录）
+```
+
+脚本阶段（每步均为独立子进程，退出码 0 为通过）：
+
+1. **发布清单**：`cactor_examples.w20_recovery release-write` 生成 `ReleaseManifest` 文本（产物名/大小/sha256），
+   `release-check` 核对一致；篡改清单后必须失败（`RELEASE-PROBLEMS` 非 0）。
+2. **生产数据恢复**：`seed A` 写入确定性状态（5 条订单事件、最新快照、agent Run 5 步与费用账本、
+   durable stream 5 条、5 个制品对象）→ 拷贝备份 A → `append B` 再写 3 条（1..5 + 6..8）→
+   `damage` 模拟灾难（删除快照/运行/流/对象目录，并给事件日志尾部追加 5 字节残缺写入）→
+   `verify` 必须失败（明确报错）→ 从备份 A 恢复目录 → `verify` 通过且 `eventDigest` 与 A 逐字一致 →
+   重放 `append 6 3` → `verify` 通过且所有状态（事件数/摘要/快照/运行状态/费用等式/流游标/对象）与 B 一致。
+3. **升级 / 回滚**：`export` 从 B 导出 W07 迁移清单（含完整 1..N 事件、最新快照与整体 sha256）→
+   `import` 到全新隔离目录 → `verify-events` 与 B 的事件数/摘要/快照一致（隔离目标不覆盖旧数据）；
+   篡改清单（改一个字节或改 schema 版本）后 `check-manifest` 必须失败。源日志 `deleteTo`/压缩时导出显式拒绝
+   （W07 既有语义，见 `docs/zh/MIGRATION.md`）。回滚方式见 `docs/zh/MIGRATION.md`「升级与回滚操作手册」。
+4. **兼容矩阵**：`compat` 输出 `cactor.sharding.hash=2`、`cactor.sharding.protocol=2`、
+   `cactor.cluster.gossip=2`、`cactor.ddata.protocol=3`；同键同值被接受、任一值不符被拒、
+   旧版本缺少兼容信息被拒（来自 `cactor_cluster.membership.joinIncompatibility`）。
+5. **容量边界报告**：只在本机执行一次 `typed_spawn_bench` 冒烟并打印主机核数/内存与明确声明
+   「不代表 S1–S5」；详细容量边界与已知限制见 `docs/zh/TROUBLESHOOTING.md`。
+6. **文档门禁**：核对本文件、`docs/zh/MIGRATION.md`、`docs/zh/TROUBLESHOOTING.md` 的中英文版本存在
+   并包含本章节要求的约定（恢复演练、升级/回滚、容量边界与已知限制）。
+
+### 演练通过判据（W20 验收清单）
+
+- [ ] `tools/w20_release_acceptance.py` 全部阶段退出码 0（独立复跑一次结果相同）；
+- [ ] 备份恢复后 `eventDigest`、快照序号、费用账本等式、流游标、对象摘要与备份点完全一致；
+- [ ] 重放同一批事件后产生**相同版本与相同快照**（naive 重放不重复计入）；
+- [ ] 损坏存储/篡改清单被明确拒绝（不是静默跳过或返回旧值）；
+- [ ] 升级导入拒绝覆盖非空目标，回滚到备份不丢失已确认历史；
+- [ ] 兼容矩阵与容量边界在发布记录中签收（明示未验证的规模级别）。
+
+### 数据保全规则
+
+- 备份必须是**隔离副本**（不同目录/存储），演练与回滚前不得先删原目录再验证；
+- 事件日志尾部残缺记录由 `FileEventStore` 启动/读取时截断并记录 WARN；**不要手工编辑日志文件**；
+- W07 清单 `importEvents` 要求目标 stream 为空；恢复目标必须是隔离目录，失败时废弃目标目录重新导入；
+- 实际生产恢复前先在副本环境演练并记录命令、退出码与 `STATE`/`STATE-EVENTS` 行。
+

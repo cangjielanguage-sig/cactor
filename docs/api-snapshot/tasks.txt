@@ -1,0 +1,208 @@
+# CActor 公开 API 快照：modules/tasks（tools/api_snapshot.py 生成，勿手改）
+# 有意修改公开 API 后执行 python3 tools/api_snapshot.py --update，并在 CHANGELOG 记录
+cactor_tasks :: ArtifactStore.func delete(tenant: String, objectId: String, nowMillis: Int64): Unit
+cactor_tasks :: ArtifactStore.func meta(tenant: String, objectId: String, nowMillis: Int64): ObjectRef
+cactor_tasks :: ArtifactStore.func objectCount(): Int64
+cactor_tasks :: ArtifactStore.func pin(tenant: String, objectId: String, pinId: String, ttlMillis: Int64, nowMillis: Int64): ObjectPin
+cactor_tasks :: ArtifactStore.func put(ref: ObjectRef, bytes: Array<UInt8>): ObjectRef
+cactor_tasks :: ArtifactStore.func readAll(tenant: String, objectId: String, nowMillis: Int64): Array<UInt8>
+cactor_tasks :: ArtifactStore.func readRange(tenant: String, objectId: String, offset: Int64, length: Int64, nowMillis: Int64): ObjectRange
+cactor_tasks :: ArtifactStore.func sweep(nowMillis: Int64): Array<String>
+cactor_tasks :: ArtifactStore.func unpin(tenant: String, objectId: String, pinId: String): Unit
+cactor_tasks :: ArtifactStore.func usageBytes(): Int64
+cactor_tasks :: FileArtifactStore.public func delete(tenant: String, objectId: String, nowMillis: Int64): Unit
+cactor_tasks :: FileArtifactStore.public func meta(tenant: String, objectId: String, nowMillis: Int64): ObjectRef
+cactor_tasks :: FileArtifactStore.public func objectCount(): Int64
+cactor_tasks :: FileArtifactStore.public func pin(tenant: String, objectId: String, pinId: String, ttlMillis: Int64, nowMillis: Int64): ObjectPin
+cactor_tasks :: FileArtifactStore.public func put(ref: ObjectRef, bytes: Array<UInt8>): ObjectRef
+cactor_tasks :: FileArtifactStore.public func readAll(tenant: String, objectId: String, nowMillis: Int64): Array<UInt8>
+cactor_tasks :: FileArtifactStore.public func readRange(tenant: String, objectId: String, offset: Int64, length: Int64, nowMillis: Int64): ObjectRange
+cactor_tasks :: FileArtifactStore.public func sweep(nowMillis: Int64): Array<String>
+cactor_tasks :: FileArtifactStore.public func unpin(tenant: String, objectId: String, pinId: String): Unit
+cactor_tasks :: FileArtifactStore.public func usageBytes(): Int64
+cactor_tasks :: FileArtifactStore.public init(basePath: String, maxBytesPerTenant!: Int64 = 8 * 1024 * 1024)
+cactor_tasks :: LocalTaskExecutor.public func awaitResult(taskId: String, timeout: Duration): TaskResult
+cactor_tasks :: LocalTaskExecutor.public func completedTotal(): Int64
+cactor_tasks :: LocalTaskExecutor.public func expireOrphans(): Array<String>
+cactor_tasks :: LocalTaskExecutor.public func pendingCount(): Int64
+cactor_tasks :: LocalTaskExecutor.public func preempt(taskId: String): Bool
+cactor_tasks :: LocalTaskExecutor.public func resultOf(taskId: String): Option<TaskResult>
+cactor_tasks :: LocalTaskExecutor.public func shutdown(): Unit
+cactor_tasks :: LocalTaskExecutor.public func specOf(taskId: String): TaskSpec
+cactor_tasks :: LocalTaskExecutor.public func start(): Unit
+cactor_tasks :: LocalTaskExecutor.public func stateOf(taskId: String): Option<TaskState>
+cactor_tasks :: LocalTaskExecutor.public func submit(spec: TaskSpec): TaskHandle
+cactor_tasks :: LocalTaskExecutor.public func toString(): String
+cactor_tasks :: LocalTaskExecutor.public init(registry: TaskHandlerRegistry, workers!: Int64 = 1, maxPending!: Int64 = 64, pool!: Option<ResourcePool>= None<ResourcePool>, clock!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()})
+cactor_tasks :: MemoryArtifactStore.public func delete(tenant: String, objectId: String, nowMillis: Int64): Unit
+cactor_tasks :: MemoryArtifactStore.public func meta(tenant: String, objectId: String, nowMillis: Int64): ObjectRef
+cactor_tasks :: MemoryArtifactStore.public func objectCount(): Int64
+cactor_tasks :: MemoryArtifactStore.public func pin(tenant: String, objectId: String, pinId: String, ttlMillis: Int64, nowMillis: Int64): ObjectPin
+cactor_tasks :: MemoryArtifactStore.public func put(ref: ObjectRef, bytes: Array<UInt8>): ObjectRef
+cactor_tasks :: MemoryArtifactStore.public func readAll(tenant: String, objectId: String, nowMillis: Int64): Array<UInt8>
+cactor_tasks :: MemoryArtifactStore.public func readRange(tenant: String, objectId: String, offset: Int64, length: Int64, nowMillis: Int64): ObjectRange
+cactor_tasks :: MemoryArtifactStore.public func sweep(nowMillis: Int64): Array<String>
+cactor_tasks :: MemoryArtifactStore.public func unpin(tenant: String, objectId: String, pinId: String): Unit
+cactor_tasks :: MemoryArtifactStore.public func usageBytes(): Int64
+cactor_tasks :: MemoryArtifactStore.public init(maxBytesPerTenant!: Int64 = 8 * 1024 * 1024, maxObjectsPerTenant!: Int64 = 1024, maxPinsPerTenant!: Int64 = 256)
+cactor_tasks :: ObjectDigestMismatchException.public init(expected: String, actual: String)
+cactor_tasks :: ObjectExpiredException.public init(tenant: String, objectId: String, expiresAt: Int64)
+cactor_tasks :: ObjectNotFoundException.public init(tenant: String, objectId: String)
+cactor_tasks :: ObjectPin.public func toString(): String
+cactor_tasks :: ObjectPin.public init(tenant: String, objectId: String, pinId: String, expiresAt: Int64)
+cactor_tasks :: ObjectPin.public let expiresAt: Int64
+cactor_tasks :: ObjectPin.public let objectId: String
+cactor_tasks :: ObjectPin.public let pinId: String
+cactor_tasks :: ObjectPin.public let tenant: String
+cactor_tasks :: ObjectPinnedException.public init(message: String)
+cactor_tasks :: ObjectRange.public func toString(): String
+cactor_tasks :: ObjectRange.public init(bytes: Array<UInt8>, digest: String, totalSize: Int64, offset: Int64)
+cactor_tasks :: ObjectRange.public let bytes: Array<UInt8>
+cactor_tasks :: ObjectRange.public let digest: String
+cactor_tasks :: ObjectRange.public let offset: Int64
+cactor_tasks :: ObjectRange.public let totalSize: Int64
+cactor_tasks :: ObjectRef.public func toString(): String
+cactor_tasks :: ObjectRef.public init(tenant: String, objectId: String, digest: String, size: Int64, codec: String, locations: Array<String>, expiryAt: Int64, capability: String)
+cactor_tasks :: ObjectRef.public let capability: String
+cactor_tasks :: ObjectRef.public let codec: String
+cactor_tasks :: ObjectRef.public let digest: String
+cactor_tasks :: ObjectRef.public let expiryAt: Int64
+cactor_tasks :: ObjectRef.public let locations: Array<String>
+cactor_tasks :: ObjectRef.public let objectId: String
+cactor_tasks :: ObjectRef.public let size: Int64
+cactor_tasks :: ObjectRef.public let tenant: String
+cactor_tasks :: ObjectStoreException.public init(message: String)
+cactor_tasks :: QuotaExceededException.public init(message: String)
+cactor_tasks :: ReservationException.public init(message: String)
+cactor_tasks :: ReservationStatus.public func isActive(): Bool
+cactor_tasks :: ReservationStatus.public func toString(): String
+cactor_tasks :: ReservationStatus.public operator func
+cactor_tasks :: ReservationStatus.public operator func !=(other: ReservationStatus): Bool
+cactor_tasks :: ReservationStatus.| Committed
+cactor_tasks :: ReservationStatus.| Dispatched
+cactor_tasks :: ReservationStatus.| Expired
+cactor_tasks :: ReservationStatus.| Preempted
+cactor_tasks :: ReservationStatus.| Prepared
+cactor_tasks :: ReservationStatus.| Released
+cactor_tasks :: ResourceExhaustedException.public init(message: String)
+cactor_tasks :: ResourcePool.public func activeCount(): Int64
+cactor_tasks :: ResourcePool.public func availableCpu(): Int64
+cactor_tasks :: ResourcePool.public func availableGpu(): Int64
+cactor_tasks :: ResourcePool.public func availableMemory(): Int64
+cactor_tasks :: ResourcePool.public func checkInvariant(): Bool
+cactor_tasks :: ResourcePool.public func commit(reservationId: String, nowMillis: Int64): ResourceReservation
+cactor_tasks :: ResourcePool.public func dispatch(reservationId: String, nowMillis: Int64): ResourceReservation
+cactor_tasks :: ResourcePool.public func expireOrphans(nowMillis: Int64): Array<String>
+cactor_tasks :: ResourcePool.public func preempt(reservationId: String, nowMillis: Int64): ResourceReservation
+cactor_tasks :: ResourcePool.public func preemptFor(request: ResourceRequest, nowMillis: Int64, minPriority: Int64): Bool
+cactor_tasks :: ResourcePool.public func prepare(reservationId: String, request: ResourceRequest, nowMillis: Int64, priority!: Int64 = 0, ttlMillis!: Int64 = 0): ResourceReservation
+cactor_tasks :: ResourcePool.public func release(reservationId: String, nowMillis: Int64): ResourceReservation
+cactor_tasks :: ResourcePool.public func reservation(id: String): Option<ResourceReservation>
+cactor_tasks :: ResourcePool.public func toString(): String
+cactor_tasks :: ResourcePool.public func totalCpuValue(): Int64
+cactor_tasks :: ResourcePool.public func totalGpuValue(): Int64
+cactor_tasks :: ResourcePool.public func totalMemoryValue(): Int64
+cactor_tasks :: ResourcePool.public func usedCpuValue(): Int64
+cactor_tasks :: ResourcePool.public func usedGpuValue(): Int64
+cactor_tasks :: ResourcePool.public func usedMemoryValue(): Int64
+cactor_tasks :: ResourcePool.public init(totalCpu: Int64, totalMemoryBytes: Int64, totalGpu!: Int64 = 0, gpuType!: String = "", defaultTtlMillis!: Int64 = 30_000)
+cactor_tasks :: ResourceRequest.public func toString(): String
+cactor_tasks :: ResourceRequest.public init(cpu!: Int64 = 0, memoryBytes!: Int64 = 0, gpuCount!: Int64 = 0, gpuType!: String = "")
+cactor_tasks :: ResourceRequest.public let cpu: Int64
+cactor_tasks :: ResourceRequest.public let gpuCount: Int64
+cactor_tasks :: ResourceRequest.public let gpuType: String
+cactor_tasks :: ResourceRequest.public let memoryBytes: Int64
+cactor_tasks :: ResourceRequest.public static func fromSpec(spec: TaskSpec): ResourceRequest
+cactor_tasks :: ResourceReservation.public func toString(): String
+cactor_tasks :: ResourceReservation.public init(reservationId: String, request: ResourceRequest, priority: Int64, expiresAt: Int64, status: ReservationStatus, createdAt: Int64)
+cactor_tasks :: ResourceReservation.public let createdAt: Int64
+cactor_tasks :: ResourceReservation.public let expiresAt: Int64
+cactor_tasks :: ResourceReservation.public let priority: Int64
+cactor_tasks :: ResourceReservation.public let request: ResourceRequest
+cactor_tasks :: ResourceReservation.public let reservationId: String
+cactor_tasks :: ResourceReservation.public let status: ReservationStatus
+cactor_tasks :: TaskConflictException.public init(message: String)
+cactor_tasks :: TaskException.public init(message: String)
+cactor_tasks :: TaskExpiredException.public init(message: String)
+cactor_tasks :: TaskHandle.public func await(timeout!: Duration = Duration.second * 10): TaskResult
+cactor_tasks :: TaskHandle.public func deadlineAt(): Int64
+cactor_tasks :: TaskHandle.public func toString(): String
+cactor_tasks :: TaskHandle.public let taskId: String
+cactor_tasks :: TaskHandlerNotFoundException.public init(kind: String, version: Int64)
+cactor_tasks :: TaskHandlerRegistry.public func lookup(kind: String, version: Int64): Option<TaskHandler>
+cactor_tasks :: TaskHandlerRegistry.public func register(kind: String, version: Int64, handler: TaskHandler): Unit
+cactor_tasks :: TaskHandlerRegistry.public func registered(): Array<String>
+cactor_tasks :: TaskHandlerRegistry.public func require(kind: String, version: Int64): TaskHandler
+cactor_tasks :: TaskHandlerRegistry.public init()
+cactor_tasks :: TaskQueueFullException.public init(message: String)
+cactor_tasks :: TaskResult.public func toString(): String
+cactor_tasks :: TaskResult.public init(taskId: String, state: TaskState, output: String, error: String)
+cactor_tasks :: TaskResult.public let error: String
+cactor_tasks :: TaskResult.public let output: String
+cactor_tasks :: TaskResult.public let state: TaskState
+cactor_tasks :: TaskResult.public let taskId: String
+cactor_tasks :: TaskRetryClass.public func toString(): String
+cactor_tasks :: TaskRetryClass.public operator func
+cactor_tasks :: TaskRetryClass.public operator func !=(other: TaskRetryClass): Bool
+cactor_tasks :: TaskRetryClass.| NoRetry
+cactor_tasks :: TaskRetryClass.| RetryOperator
+cactor_tasks :: TaskRetryClass.| RetryTransient
+cactor_tasks :: TaskSpec.public func toString(): String
+cactor_tasks :: TaskSpec.public init(taskId: String, kind: String, version: Int64, deps!: Array<String>= Array<String>(), retryClass!: TaskRetryClass = TaskRetryClass.NoRetry, cpu!: Int64 = 1, memoryBytes!: Int64 = 64 * 1024, gpuCount!: Int64 = 0, gpuType!: String = "", region!: String = "", priority!: Int64 = 0, deadlineAt!: Int64 = 0, input!: String = "")
+cactor_tasks :: TaskSpec.public let cpu: Int64
+cactor_tasks :: TaskSpec.public let deadlineAt: Int64
+cactor_tasks :: TaskSpec.public let deps: Array<String>
+cactor_tasks :: TaskSpec.public let gpuCount: Int64
+cactor_tasks :: TaskSpec.public let gpuType: String
+cactor_tasks :: TaskSpec.public let input: String
+cactor_tasks :: TaskSpec.public let kind: String
+cactor_tasks :: TaskSpec.public let memoryBytes: Int64
+cactor_tasks :: TaskSpec.public let priority: Int64
+cactor_tasks :: TaskSpec.public let region: String
+cactor_tasks :: TaskSpec.public let retryClass: TaskRetryClass
+cactor_tasks :: TaskSpec.public let taskId: String
+cactor_tasks :: TaskSpec.public let version: Int64
+cactor_tasks :: TaskSpecException.public init(message: String)
+cactor_tasks :: TaskState.public func isTerminal(): Bool
+cactor_tasks :: TaskState.public func toString(): String
+cactor_tasks :: TaskState.public operator func
+cactor_tasks :: TaskState.public operator func !=(other: TaskState): Bool
+cactor_tasks :: TaskState.| Expired
+cactor_tasks :: TaskState.| Failed
+cactor_tasks :: TaskState.| Pending
+cactor_tasks :: TaskState.| Preempted
+cactor_tasks :: TaskState.| Running
+cactor_tasks :: TaskState.| Succeeded
+cactor_tasks :: public class FileArtifactStore <: ArtifactStore
+cactor_tasks :: public class LocalTaskExecutor <: ToString
+cactor_tasks :: public class MemoryArtifactStore <: ArtifactStore
+cactor_tasks :: public class ObjectDigestMismatchException <: ObjectStoreException
+cactor_tasks :: public class ObjectExpiredException <: ObjectStoreException
+cactor_tasks :: public class ObjectNotFoundException <: ObjectStoreException
+cactor_tasks :: public class ObjectPin <: ToString
+cactor_tasks :: public class ObjectPinnedException <: ObjectStoreException
+cactor_tasks :: public class ObjectRange <: ToString
+cactor_tasks :: public class ObjectRef <: ToString
+cactor_tasks :: public class QuotaExceededException <: ObjectStoreException
+cactor_tasks :: public class ReservationException <: TaskException
+cactor_tasks :: public class ResourceExhaustedException <: TaskException
+cactor_tasks :: public class ResourcePool <: ToString
+cactor_tasks :: public class ResourceRequest <: ToString
+cactor_tasks :: public class ResourceReservation <: ToString
+cactor_tasks :: public class TaskConflictException <: TaskException
+cactor_tasks :: public class TaskExpiredException <: TaskException
+cactor_tasks :: public class TaskHandle <: ToString
+cactor_tasks :: public class TaskHandlerNotFoundException <: TaskException
+cactor_tasks :: public class TaskHandlerRegistry
+cactor_tasks :: public class TaskQueueFullException <: TaskException
+cactor_tasks :: public class TaskResult <: ToString
+cactor_tasks :: public class TaskSpec <: ToString
+cactor_tasks :: public class TaskSpecException <: TaskException
+cactor_tasks :: public enum ReservationStatus <: ToString & Equatable<ReservationStatus>
+cactor_tasks :: public enum TaskRetryClass <: ToString & Equatable<TaskRetryClass>
+cactor_tasks :: public enum TaskState <: ToString & Equatable<TaskState>
+cactor_tasks :: public func makeObjectRef(tenant: String, objectId: String, bytes: Array<UInt8>, codec!: String = "", expiryAt!: Int64 = 0, capability!: String = ""): ObjectRef
+cactor_tasks :: public interface ArtifactStore
+cactor_tasks :: public open class ObjectStoreException <: TaskException
+cactor_tasks :: public open class TaskException <: Exception
+cactor_tasks :: public type TaskHandler

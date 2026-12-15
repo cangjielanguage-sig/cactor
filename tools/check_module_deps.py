@@ -27,9 +27,13 @@ LAYERS = {
     "cactor_cluster": 5,
     "cactor_cstate": 6,
     "cactor_platform": 6,
+    "cactor_agent": 6,
+    "cactor_adapters": 7,
+    "cactor_tasks": 7,
+    "cactor_ops": 7,
     "cactor_bootstrap": 6,
-    "cactor_tests": 7,
-    "cactor_examples": 7,
+    "cactor_tests": 8,
+    "cactor_examples": 8,
 }
 
 # stdx（外部二进制依赖，需要 OpenSSL 等运行环境）只允许出现在这些模块：

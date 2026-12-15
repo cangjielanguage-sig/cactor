@@ -445,3 +445,44 @@ println("内存使用变化: ${memoryAfter - memoryBefore} bytes")
 **CActor v1.2.0 - 快速诊断，高效解决！** 🔧
 
 *最后更新: 2026年5月6日*
+
+## 容量边界与已知限制（W20 签收）
+
+### 已验证边界（本机、本轮可复核）
+
+| 项目 | 结论 | 证据 |
+|---|---|---|
+| 单机功能验收 | W01–W16 已验收；W17 运营原语已落地（不计分） | `docs/plan/20261212.md`、`docs/plan/20261213.md` |
+| 数据恢复 / 升级回滚 | 隔离目录独立进程演练通过 | `tools/w20_release_acceptance.py` |
+| 集群小规模 soak | 2 轮 × 8 并行，344/344 通过、0 崩溃 | `tools/cluster_parallel_soak.sh 2 8` |
+| 本地消息吞吐 | 仅本机冒烟数值（参考，不作承诺） | `tools/w20_release_acceptance.py` 容量报告 |
+| 单机 Actor 规模 | 50,000 Actor 规模测试（参考） | `cactor_examples.scale_test` |
+
+### 未验证 / 明确不宣称的规模
+
+- **S1**（1,000 R / 10,000 E）：未验证；控制流量 ≤2 KiB/s、RSS 与 24 小时稳态未测。
+- **S2**（10,000 R / 100,000 E，10 域）：未验证；跨域目录/网关在 10 域规模下的 p99 未测。
+- **S3**（100,000 R / 1,000,000 E，3 区域，72 小时）：**未验证**；W17 的自动伸缩/发布包只交付原语与清单。
+- **S4**（1,000,000 R / 10,000,000 E）：未验证。
+- **S5**（10,000,000 R）：未验证；本仓库不含 1000 万独立运行时的容量证据。
+
+以上任一规模均不使用缩小规模或模拟连接的结果冒充通过；若容量不足，停在已验证级别并公开限制。
+
+### 已知限制与签收注意
+
+1. **存储与文件实现**：`FileEventStore` 跨进程写需显式 `crossProcessLock: true`；`FileCommitStore`
+   journal 为整文件原子替换（提交数 O(n²)），`FileOwnershipDirectory` 不做跨进程互斥（跨进程请用 TCP `DirectoryService`）；
+   `FileToolPort` 的外部执行与回执写非原子；`FileArtifactStore` 无跨进程锁、pin 为进程内租约；
+   `DurableStateStore`/`DurableStream` 的 `delete` 已修复修订号语义（传当前修订号）。
+2. **网络与安全协议**：`mux-stream` 是自研协议、不声明 QUIC 兼容；联邦目录/网关/中继/联邦服务为明文自研文本协议，
+   委托令牌为共享密钥 HMAC，不含共识算法；TLS 证书主体校验非 OCSP/CRL 在线吊销。
+3. **Agent 边界**（定位护栏）：不含 LLM/模型路由/提示词/工具 schema 注册/长期记忆/向量索引；
+   `AgentPlan` 等业务编排 DSL 已删除；`cactor_adapters` 的 MCP client 仅本地 transport 与 JSON-RPC 映射、
+   A2A 仅薄数据映射；`cactor_tasks` 是本地单进程执行器，资源声明仅调度计数，无 Ray/GPU/分布式对象存储。
+4. **运营原语**：`cactor_ops` 只输出指标文本与伸缩建议，不含抓取端/告警/长期存储/真实云自动伸缩后端；
+   trace 为进程内有界采样，未接 OpenTelemetry 等后端；发布清单只做本地核对，无实际上传/签名。
+5. **领域语义差异**：ddata `WriteConsistency.WriteMajority` 按本地 peer 视图算多数，断网落单节点会算成 1/1；
+   分区副本集层需自行按该代固定目标集判定 quorum（W11 用例覆盖）；pruning 丢弃版本向量后先 cleanup 才能防旧值复活。
+6. **显式失败优先**：终端损坏、清单篡改、兼容键不符、旧代写入、配额耗尽均必须失败并给出原因，不静默跳过；
+   恢复演练若要生产执行须在副本环境先演练并留存 `STATE`/`STATE-EVENTS` 日志与退出码。
+

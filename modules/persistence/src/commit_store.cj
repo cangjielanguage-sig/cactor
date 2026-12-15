@@ -76,6 +76,35 @@ public class CommitReceipt {
     }
 }
 
+/**
+ * 一条已提交记录（只读视图，按修订号顺序重放用）。
+ * 与内部 CommitRecord 不同：这是不可变快照，不含内部摘要，可安全暴露给上层。
+ */
+public class CommittedEntry {
+    public let resource: String
+    public let operationId: String
+    public let epoch: Int64
+    public let revision: Int64
+    public let effects: Array<CommitEffect>
+    public let inboxKey: Option<String>
+    public let outbox: Array<CommitEffect>
+
+    public init(resource: String, operationId: String, epoch: Int64, revision: Int64,
+        effects: Array<CommitEffect>, inboxKey: Option<String>, outbox: Array<CommitEffect>) {
+        this.resource = resource
+        this.operationId = operationId
+        this.epoch = epoch
+        this.revision = revision
+        this.effects = effects
+        this.inboxKey = inboxKey
+        this.outbox = outbox
+    }
+
+    public func toString(): String {
+        "CommittedEntry(${operationId} e=${epoch} rev=${revision} effects=${effects.size})"
+    }
+}
+
 /** 修订号冲突（expectedRevision 不符） */
 public class CommitConflictException <: PersistenceException {
     public init(message: String) {
@@ -151,6 +180,13 @@ public interface CommitStore {
 
     /** 查询某操作是否已提交（UnknownOutcome 的查询口） */
     func receiptOf(operationId: String): Option<CommitReceipt>
+
+    /**
+     * 某资源已提交记录的有序视图（按修订号升序，同修订号内按提交顺序）。
+     * 供上层从提交日志重建领域状态（事件重放 / 恢复）：只返回已落盘/已提交的记录，
+     * 不含台账元数据；对同一资源重放结果与提交顺序一致。
+     */
+    func committedHistory(resource: String): Array<CommittedEntry>
 }
 
 // ---- 提交记录编码：resource、operationId、epoch、revision、effects、inboxKey、outbox、内容摘要 ----
@@ -527,6 +563,28 @@ public class FileCommitStore <: CommitStore {
         }
     }
 
+    public func committedHistory(resource: String): Array<CommittedEntry> {
+        synchronized(mutex) {
+            let out = ArrayList<CommittedEntry>()
+            for (rec in readJournal(resource)) {
+                out.add(CommittedEntry(rec.resource, rec.operationId, rec.epoch, rec.revision, rec.effects,
+                    rec.inboxKey, rec.outbox))
+            }
+            // 按修订号升序（稳定：相同修订号保持 journal 顺序）
+            let arr = out.toArray()
+            for (i in 1..arr.size) {
+                let cur = arr[i]
+                var j = i - 1
+                while (j >= 0 && arr[j].revision > cur.revision) {
+                    arr[j + 1] = arr[j]
+                    j--
+                }
+                arr[j + 1] = cur
+            }
+            arr
+        }
+    }
+
     public func pendingOutbox(): Array<(String, CommitEffect)> {
         synchronized(mutex) {
             ensureAllLoaded()
@@ -570,6 +628,7 @@ public class MemoryCommitStore <: CommitStore {
     private let revisions = HashMap<String, Int64>()
     private let ownership = HashMap<String, InstalledOwnership>()
     private let outboxPending = HashMap<String, Array<CommitEffect>>()
+    private let history = HashMap<String, ArrayList<CommittedEntry>>()
 
     public init() {}
 
@@ -647,6 +706,15 @@ public class MemoryCommitStore <: CommitStore {
             if (!request.outbox.isEmpty()) {
                 outboxPending[request.operationId] = request.outbox
             }
+            let entry = CommittedEntry(grant.resource, request.operationId, grant.epoch, revision,
+                request.effects, request.inboxKey, request.outbox)
+            match (history.get(grant.resource)) {
+                case Some(list) => list.add(entry)
+                case None =>
+                    let list = ArrayList<CommittedEntry>()
+                    list.add(entry)
+                    history[grant.resource] = list
+            }
             receipt
         }
     }
@@ -675,6 +743,15 @@ public class MemoryCommitStore <: CommitStore {
             match (receipts.get(operationId)) {
                 case Some((r, _)) => Some(r)
                 case None => None<CommitReceipt>
+            }
+        }
+    }
+
+    public func committedHistory(resource: String): Array<CommittedEntry> {
+        synchronized(mutex) {
+            match (history.get(resource)) {
+                case Some(list) => list.toArray()
+                case None => Array<CommittedEntry>()
             }
         }
     }

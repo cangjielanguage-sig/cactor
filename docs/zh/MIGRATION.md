@@ -471,3 +471,56 @@ class MigrationBenchmark {
 **CActor v1.2.0 - 平滑迁移，无缝升级！** 🔄
 
 *最后更新: 2026年5月6日*
+
+## 升级与回滚操作手册（W20 / 计划 §12）
+
+### 兼容矩阵与版本约束
+
+| 兼容键 | 当前值 | 约束 |
+|---|---|---|
+| `cactor.sharding.hash` | `2` | 固定版本哈希；分片映射不可跨版本混部 |
+| `cactor.sharding.protocol` | `2` | 分片移交协议 |
+| `cactor.cluster.gossip` | `2` | 成员表编码 |
+| `cactor.ddata.protocol` | `3` | ddata 值编码（v3 合并前校验成员地址与启动 UID） |
+
+`cactor_cluster.membership.joinIncompatibility` 要求键集合与取值**完全一致**；旧版本不提供兼容记录、
+或任一键值不符都必须拒绝加入（不得靠伪造版本号混部）。`python3 tools/ddata_upgrade.py` 实跑验证
+v2/v3 停机升级与双向拒绝混部。兼容矩阵的自动核对在 `tools/w20_release_acceptance.py` 的 `compat` 阶段。
+
+### 升级步骤（停机整组升级）
+
+1. 冻结写入并停止旧版本节点；确认所有节点已停止（无旧代继续写）。
+2. 备份数据目录（事件日志、快照、运行 `CommitStore`、durable stream、制品、所有权目录），备份必须是隔离副本。
+3. 运行新版门禁：`source tools/env.sh && tools/ci.sh`、`python3 tools/api_snapshot.py`、
+   `python3 tools/check_module_deps.py`、`bash tools/negative_tests.sh`、`tools/cluster_parallel_soak.sh 2 8`。
+4. 启动新版本节点并以相同兼容矩阵加入；`joinIncompatibility` 会拒绝混部。
+5. 用 `python3 tools/w20_release_acceptance.py` 在隔离目录复核恢复/升级/回滚路径。
+6. 放开写入并观测 `cactor_ops` 指标与健康报告（`OpsMetrics`、`HealthRegistry`）。
+
+### 数据迁移（隔离恢复）
+
+```bash
+source tools/env.sh
+# 1. 冻结写入后导出（W07 清单；源日志 deleteTo/压缩会被显式拒绝）
+./target/release/bin/cactor_examples.w20_recovery export <源目录> /tmp/cactor-migration.w07
+# 2. 校验清单
+./target/release/bin/cactor_examples.w20_recovery check-manifest /tmp/cactor-migration.w07
+# 3. 导入到全新隔离目录（目标非空会被拒绝）
+./target/release/bin/cactor_examples.w20_recovery import /tmp/cactor-migration.w07 <新目录>
+# 4. 核对事件与快照摘要
+./target/release/bin/cactor_examples.w20_recovery verify-events <新目录>
+```
+
+清单自带 schema 版本、源节点、epoch、逐条摘要与整体 sha256；篡改任一字节、尾部追加、schema 不符都会拒绝。
+`importAll` 跨事件/快照/ddata 三个存储非原子，失败时废弃隔离目录重新导入，不向旧目录写入。
+
+### 回滚手册
+
+- **切流前失败**：丢弃隔离目标目录，旧版本与旧数据目录保持原样继续服务（旧数据未被改写）。
+- **切流后需要回退**：停止新版本写入 → 从升级前的隔离备份恢复原数据目录 →
+  `cactor_examples.w20_recovery verify <目录>` 核对 `STATE` 行（事件数、`eventDigest`、快照序号、
+  运行状态/费用等式、流游标、对象摘要）与备份点一致 → 用旧版本启动并重新核对兼容矩阵。
+- **禁止**用旧快照覆盖新提交：若新版本已产生不可逆新写，先冻结写入并前向修复，或将新写反向投影到旧格式后
+  在隔离环境验证，再切换。
+- 生产恢复演练脚本与通过判据见 `docs/zh/DEPLOYMENT.md`「生产数据恢复演练（W20）」。
+

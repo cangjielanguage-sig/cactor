@@ -583,3 +583,57 @@ cp -r /opt/cactor/logs $BACKUP_DIR/
 **CActor v1.3.0** 🚀
 
 *最后更新: 2025年7月3日*
+
+## Production Data Recovery Drill (W20 / plan section 12)
+
+### Scope and prerequisites
+
+The drill uses real file storage (`FileEventStore`, `FileSnapshotStore`, `FileCommitStore`,
+`FileDurableStateStore`, `FileArtifactStore`) and the W07 migration manifest inside an **isolated
+temporary directory**; it never touches production data. Entry point: `tools/w20_release_acceptance.py`:
+
+```bash
+source tools/env.sh
+python3 tools/w20_release_acceptance.py
+```
+
+Stages (each is a separate child process; exit code 0 means pass):
+
+1. **Release manifest**: `cactor_examples.w20_recovery release-write` emits a deterministic
+   `ReleaseManifest` (artifact name/size/sha256); `release-check` verifies it; a tampered manifest
+   must fail (`RELEASE-PROBLEMS` non-zero).
+2. **Recovery**: `seed A` writes deterministic state (5 order events, latest snapshot, an agent
+   Run with 5 steps and cost ledger, 5 durable stream records, 5 artifact objects) -> copy backup A ->
+   `append B` writes 3 more -> `damage` simulates disaster (removes snapshots/runs/streams/objects and
+   appends a 5-byte torn tail to the event journal) -> `verify` must fail -> restore backup A ->
+   `verify` passes with the same `eventDigest` as A -> replay `append 6 3` -> `verify` matches B.
+3. **Upgrade / rollback**: `export` writes a W07 manifest from B (complete 1..N history, latest
+   snapshot, whole-manifest sha256) -> `import` into a fresh isolated directory -> `verify-events`
+   matches B's event count/digest/snapshot; tampered manifest/schema must fail `check-manifest`.
+   Source journals with `deleteTo`/compaction are explicitly rejected at export (W07 semantics).
+4. **Compatibility matrix**: `compat` reports `cactor.sharding.hash=2`,
+   `cactor.sharding.protocol=2`, `cactor.cluster.gossip=2`, `cactor.ddata.protocol=3`; equal values
+   are accepted, any mismatch or missing compatibility record is rejected.
+5. **Capacity boundary report**: runs a local `typed_spawn_bench` smoke test and prints host cores /
+   memory with an explicit statement that it is **not** S1–S5 verification. See
+   `docs/TROUBLESHOOTING.md` for the full boundary and known-limitations sign-off.
+6. **Documentation gate**: checks both Chinese and English versions of
+   `DEPLOYMENT.md`, `MIGRATION.md`, `TROUBLESHOOTING.md` contain the required sections.
+
+### Pass criteria (W20 sign-off checklist)
+
+- [ ] All stages of `tools/w20_release_acceptance.py` exit 0 (rerun independently with identical result);
+- [ ] After restore, `eventDigest`, snapshot sequence, cost ledger invariant, stream offset and object
+      digest exactly match the backup point;
+- [ ] Replaying the same events yields the same versions and snapshot (idempotent replay);
+- [ ] Corrupted storage / tampered manifests fail explicitly (no silent skip or stale value);
+- [ ] Upgrade import refuses non-empty targets; rollback to backup does not lose acknowledged history;
+- [ ] Compatibility matrix and capacity boundary are signed off with unverified scale levels disclosed.
+
+### Data safety rules
+
+- Backups must be isolated copies; never delete the source before verifying a restore;
+- Torn tails in event journals are truncated with a WARN by `FileEventStore`; do not edit journals by hand;
+- W07 `importEvents` requires an empty target stream; restore into an isolated directory and discard it on failure;
+- Record commands, exit codes and `STATE`/`STATE-EVENTS` lines before any production recovery.
+

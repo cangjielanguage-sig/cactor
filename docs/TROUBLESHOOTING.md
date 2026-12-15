@@ -463,3 +463,47 @@ println("内存使用变化: ${memoryAfter - memoryBefore} bytes")
 `attachFaultInjectionRoutes(mgmt, transport)` 挂上 `/cluster/blackhole?addr=host:port`、`/cluster/heal[?addr=]`、`/cluster/faults`。
 `tools/cluster_chaos.sh` 用 3 个真进程把整条链路跑一遍：黑洞 node0 -> node2 后，**node2 会先把 node0 判为不可达**（单向黑洞只让收不到心跳的一端报警），
 `droppedCount` 增长；`heal` 之后三节点重新收敛。排障时同样可以先 `curl /cluster/status` 看 `unreachable`，再决定要不要注入。
+
+## Capacity Boundary and Known Limitations (W20 sign-off)
+
+### Verified boundary (reproducible on this host)
+
+| Area | Status | Evidence |
+|---|---|---|
+| Single-node features | W01–W16 accepted; W17 ops primitives landed (not counted) | `docs/plan/20261212.md`, `docs/plan/20261213.md` |
+| Recovery / upgrade-rollback | isolated-process drill passes | `tools/w20_release_acceptance.py` |
+| Small cluster soak | 2 rounds x 8 parallel, 344/344 pass, 0 crashes | `tools/cluster_parallel_soak.sh 2 8` |
+| Local message throughput | smoke number only (not a guarantee) | capacity report in `tools/w20_release_acceptance.py` |
+| Single-node actor scale | 50,000-actor scale test (reference) | `cactor_examples.scale_test` |
+
+### Unverified / explicitly not claimed scale
+
+- **S1** (1,000 R / 10,000 E): not verified; control traffic <=2 KiB/s, RSS and 24h steady state untested.
+- **S2** (10,000 R / 100,000 E, 10 domains): not verified; cross-domain p99 untested.
+- **S3** (100,000 R / 1,000,000 E, 3 regions, 72h): **not verified**; W17 delivers primitives and manifests only.
+- **S4** (1,000,000 R / 10,000,000 E): not verified.
+- **S5** (10,000,000 R): not verified; no capacity evidence for 10M independent runtimes in this repository.
+
+No unverified scale may be claimed via smaller runs or simulated connections; if capacity is insufficient,
+stop at the verified level and disclose the limit.
+
+### Known limitations and sign-off notes
+
+1. **Storage / file backends**: cross-process `FileEventStore` writers need `crossProcessLock: true`;
+   `FileCommitStore` journals are rewritten atomically per commit (O(n^2)); `FileOwnershipDirectory` is not
+   cross-process; `FileToolPort` external effect and receipt write are not atomic; `FileArtifactStore` has no
+   cross-process lock and pins are in-process leases; `DurableStreamRegistry.delete` passes the current revision.
+2. **Network / security protocols**: `mux-stream` is a self-developed protocol, not QUIC-compatible; federation
+   directory/gateway/relay use plaintext self-developed text protocols with shared-secret HMAC tokens and no
+   consensus; TLS peer-subject checks have no OCSP/CRL online revocation.
+3. **Agent boundary**: no LLM client/model routing/prompts/tool schema registry/long-term memory/vector index;
+   `AgentPlan` was removed; `cactor_adapters` MCP client is local-transport + JSON-RPC mapping, A2A is a thin
+   data mapping; `cactor_tasks` is a local single-process executor without Ray/GPU/distributed object storage.
+4. **Ops primitives**: `cactor_ops` exports text metrics and scaling advice only (no scraper, alerting, long-term
+   storage or cloud autoscaling backend); traces are bounded in-process sampling without an external backend;
+   release manifest is local verification only (no upload/signing).
+5. **Domain semantics**: ddata `WriteMajority` counts local peers (an isolated node sees 1/1); partition replica
+   sets must judge quorum against the fixed target set (W11 tests); pruning drops version vectors—cleanup before merge.
+6. **Fail explicitly**: torn journals, tampered manifests, incompatible compatibility keys, stale-epoch writes and
+   exhausted quotas fail with a reason; run recovery drills on a copy first and keep `STATE`/`STATE-EVENTS` logs and exit codes.
+

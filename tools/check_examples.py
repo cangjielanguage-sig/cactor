@@ -67,6 +67,8 @@ NOT_RUN = {
     "w10_p2p": "multi-process：由 tools/w10_p2p_e2e.py 独立进程编排（中继与 DHT 服务）",
     "w11_partition": "multi-process：由 tools/w11_partition_e2e.py 独立进程编排（多节点副本集）",
     "w12_federation": "multi-process：由 tools/w12_federation_e2e.py 独立进程编排（区域目录 + 域登记/网关/迁移 + 同二进制三拓扑）",
+    "w14_agent": "multi-process：由 tools/w14_agent_e2e.py 独立进程编排（多个崩溃切点 flow/status/resume）",
+    "w20_recovery": "multi-process：由 tools/w20_release_acceptance.py 独立进程编排（恢复演练/升级回滚/兼容矩阵）",
 }
 
 EX_BIN = re.compile(r"cactor_examples\.([a-z0-9_]+)")

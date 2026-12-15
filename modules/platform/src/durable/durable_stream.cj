@@ -256,19 +256,21 @@ public class DurableStreamRegistry {
         synchronized(lock) {
             synchronized(appendLockFor(path)) {
                 let meta = loadMeta(path)
+                // DurableStateStore.delete 的 revision 参数要求等于当前修订号（checkRevision 语义），
+                // 不是 nextRevision；传 revisionOf(k)+1 会一直触发并发冲突，导致流永远删不掉。
                 for (off in 1..meta.nextOffset) {
                     let k = recordKey(path, off)
                     if (store.get(k).isSome()) {
-                        store.delete(k, store.revisionOf(k) + 1)
+                        store.delete(k, store.revisionOf(k))
                     }
                 }
                 let pk = producerKey(path)
                 if (store.get(pk).isSome()) {
-                    store.delete(pk, store.revisionOf(pk) + 1)
+                    store.delete(pk, store.revisionOf(pk))
                 }
                 let mk = metaKey(path)
                 if (store.get(mk).isSome()) {
-                    store.delete(mk, store.revisionOf(mk) + 1)
+                    store.delete(mk, store.revisionOf(mk))
                 }
             }
         }

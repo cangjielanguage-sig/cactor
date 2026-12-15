@@ -93,10 +93,20 @@ cactor_persistence :: CommitRequest.public let operationId: String
 cactor_persistence :: CommitRequest.public let outbox: Array<CommitEffect>
 cactor_persistence :: CommitStore.func acknowledgeOutbox(operationId: String): Unit
 cactor_persistence :: CommitStore.func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: CommitStore.func committedHistory(resource: String): Array<CommittedEntry>
 cactor_persistence :: CommitStore.func currentOwnership(resource: String): Option<OwnershipGrant>
 cactor_persistence :: CommitStore.func installOwnership(grant: OwnershipGrant): Unit
 cactor_persistence :: CommitStore.func pendingOutbox(): Array<(String, CommitEffect)>
 cactor_persistence :: CommitStore.func receiptOf(operationId: String): Option<CommitReceipt>
+cactor_persistence :: CommittedEntry.public func toString(): String
+cactor_persistence :: CommittedEntry.public init(resource: String, operationId: String, epoch: Int64, revision: Int64, effects: Array<CommitEffect>, inboxKey: Option<String>, outbox: Array<CommitEffect>)
+cactor_persistence :: CommittedEntry.public let effects: Array<CommitEffect>
+cactor_persistence :: CommittedEntry.public let epoch: Int64
+cactor_persistence :: CommittedEntry.public let inboxKey: Option<String>
+cactor_persistence :: CommittedEntry.public let operationId: String
+cactor_persistence :: CommittedEntry.public let outbox: Array<CommitEffect>
+cactor_persistence :: CommittedEntry.public let resource: String
+cactor_persistence :: CommittedEntry.public let revision: Int64
 cactor_persistence :: CompletedFuture.public func get(): T
 cactor_persistence :: CompletedFuture.public func isCompleted(): Bool
 cactor_persistence :: CompletedFuture.public func onComplete(callback: (T)->Unit): Unit
@@ -228,6 +238,7 @@ cactor_persistence :: FencingTokenStore.func fenced(resource: String, token: Int
 cactor_persistence :: FencingTokenStore.func highestToken(resource: String): Int64
 cactor_persistence :: FileCommitStore.public func acknowledgeOutbox(operationId: String): Unit
 cactor_persistence :: FileCommitStore.public func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: FileCommitStore.public func committedHistory(resource: String): Array<CommittedEntry>
 cactor_persistence :: FileCommitStore.public func currentOwnership(resource: String): Option<OwnershipGrant>
 cactor_persistence :: FileCommitStore.public func installOwnership(grant: OwnershipGrant): Unit
 cactor_persistence :: FileCommitStore.public func pendingOutbox(): Array<(String, CommitEffect)>
@@ -283,6 +294,7 @@ cactor_persistence :: JournalConflictException.public let persistenceId: String
 cactor_persistence :: LeaseNotHeldException.public init(resource: String)
 cactor_persistence :: MemoryCommitStore.public func acknowledgeOutbox(operationId: String): Unit
 cactor_persistence :: MemoryCommitStore.public func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: MemoryCommitStore.public func committedHistory(resource: String): Array<CommittedEntry>
 cactor_persistence :: MemoryCommitStore.public func currentOwnership(resource: String): Option<OwnershipGrant>
 cactor_persistence :: MemoryCommitStore.public func installOwnership(grant: OwnershipGrant): Unit
 cactor_persistence :: MemoryCommitStore.public func pendingOutbox(): Array<(String, CommitEffect)>
@@ -493,6 +505,7 @@ cactor_persistence :: public class CommitConflictException <: PersistenceExcepti
 cactor_persistence :: public class CommitDuplicateException <: PersistenceException
 cactor_persistence :: public class CommitReceipt
 cactor_persistence :: public class CommitRequest
+cactor_persistence :: public class CommittedEntry
 cactor_persistence :: public class CompletedFuture<T> <: Future<T>
 cactor_persistence :: public class CounterDecrementedEvent <: EventPayload
 cactor_persistence :: public class CounterIncrementedEvent <: EventPayload

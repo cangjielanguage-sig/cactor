@@ -1,0 +1,398 @@
+# CActor 公开 API 快照：modules/agent（tools/api_snapshot.py 生成，勿手改）
+# 有意修改公开 API 后执行 python3 tools/api_snapshot.py --update，并在 CHANGELOG 记录
+cactor_agent :: AgentException.public init(message: String)
+cactor_agent :: ApprovalInvalidException.public init(message: String)
+cactor_agent :: ApprovalRecord.public func toString(): String
+cactor_agent :: ApprovalRecord.public init(approvalId: String, stepId: String, scope: String, subject: String, paramsDigest: String, policyVersion: Int64, expiresAt: Int64, status: ApprovalStatus, approver: String, reason: String)
+cactor_agent :: ApprovalRecord.public let approvalId: String
+cactor_agent :: ApprovalRecord.public let approver: String
+cactor_agent :: ApprovalRecord.public let expiresAt: Int64
+cactor_agent :: ApprovalRecord.public let paramsDigest: String
+cactor_agent :: ApprovalRecord.public let policyVersion: Int64
+cactor_agent :: ApprovalRecord.public let reason: String
+cactor_agent :: ApprovalRecord.public let scope: String
+cactor_agent :: ApprovalRecord.public let status: ApprovalStatus
+cactor_agent :: ApprovalRecord.public let stepId: String
+cactor_agent :: ApprovalRecord.public let subject: String
+cactor_agent :: ApprovalStatus.public func toString(): String
+cactor_agent :: ApprovalStatus.public operator func
+cactor_agent :: ApprovalStatus.public operator func !=(other: ApprovalStatus): Bool
+cactor_agent :: ApprovalStatus.| Denied
+cactor_agent :: ApprovalStatus.| Granted
+cactor_agent :: ApprovalStatus.| Requested
+cactor_agent :: ApprovalStatus.| Revoked
+cactor_agent :: BudgetExceededException.public init(message: String)
+cactor_agent :: ChildState.public func toString(): String
+cactor_agent :: ChildState.public init(childRunId: String, completed: Bool)
+cactor_agent :: ChildState.public let childRunId: String
+cactor_agent :: ChildState.public let completed: Bool
+cactor_agent :: CompensationState.public func toString(): String
+cactor_agent :: CompensationState.public init(stepId: String, effectIndex: Int64, compensationTool: String, argsDigest: String, idempotencyKey: String, status: CompensationStatus, resultDigest: String, reason: String, retryable: Bool)
+cactor_agent :: CompensationState.public let argsDigest: String
+cactor_agent :: CompensationState.public let compensationTool: String
+cactor_agent :: CompensationState.public let effectIndex: Int64
+cactor_agent :: CompensationState.public let idempotencyKey: String
+cactor_agent :: CompensationState.public let reason: String
+cactor_agent :: CompensationState.public let resultDigest: String
+cactor_agent :: CompensationState.public let retryable: Bool
+cactor_agent :: CompensationState.public let status: CompensationStatus
+cactor_agent :: CompensationState.public let stepId: String
+cactor_agent :: CompensationStatus.public func toString(): String
+cactor_agent :: CompensationStatus.public operator func
+cactor_agent :: CompensationStatus.public operator func !=(other: CompensationStatus): Bool
+cactor_agent :: CompensationStatus.| Completed
+cactor_agent :: CompensationStatus.| Failed
+cactor_agent :: CompensationStatus.| ReconciledExecuted
+cactor_agent :: CompensationStatus.| ReconciledNotExecuted
+cactor_agent :: CompensationStatus.| Requested
+cactor_agent :: CompensationStatus.| Unknown
+cactor_agent :: CostAccount.public func adjustTotal(newTotal: Int64): CostAccount
+cactor_agent :: CostAccount.public func available(): Int64
+cactor_agent :: CostAccount.public func checkInvariant(): Bool
+cactor_agent :: CostAccount.public func release(reservationId: String): CostAccount
+cactor_agent :: CostAccount.public func reservation(reservationId: String): Option<CostReservation>
+cactor_agent :: CostAccount.public func reserve(reservationId: String, stepId: String, amount: Int64): CostAccount
+cactor_agent :: CostAccount.public func reserved(): Int64
+cactor_agent :: CostAccount.public func settle(reservationId: String, actual: Int64): CostAccount
+cactor_agent :: CostAccount.public func toString(): String
+cactor_agent :: CostAccount.public init(total: Int64, consumed: Int64, reservations: Array<CostReservation>)
+cactor_agent :: CostAccount.public let consumed: Int64
+cactor_agent :: CostAccount.public let reservations: Array<CostReservation>
+cactor_agent :: CostAccount.public let total: Int64
+cactor_agent :: CostAccount.public static func create(total: Int64): CostAccount
+cactor_agent :: CostReservation.public func toString(): String
+cactor_agent :: CostReservation.public init(reservationId: String, stepId: String, amount: Int64)
+cactor_agent :: CostReservation.public let amount: Int64
+cactor_agent :: CostReservation.public let reservationId: String
+cactor_agent :: CostReservation.public let stepId: String
+cactor_agent :: DuplicateEffectException.public init(message: String)
+cactor_agent :: EffectDelivery.public func toString(): String
+cactor_agent :: EffectDelivery.public operator func
+cactor_agent :: EffectDelivery.public operator func !=(other: EffectDelivery): Bool
+cactor_agent :: EffectDelivery.| AtMostOnce
+cactor_agent :: EffectDelivery.| Idempotent
+cactor_agent :: EffectDelivery.| Reconcile
+cactor_agent :: EffectState.public func toString(): String
+cactor_agent :: EffectState.public init(stepId: String, effectIndex: Int64, attempt: Int64, toolName: String, argsDigest: String, delivery: EffectDelivery, idempotencyKey: String, status: EffectStatus, resultDigest: String, reason: String, retryable: Bool)
+cactor_agent :: EffectState.public let argsDigest: String
+cactor_agent :: EffectState.public let attempt: Int64
+cactor_agent :: EffectState.public let delivery: EffectDelivery
+cactor_agent :: EffectState.public let effectIndex: Int64
+cactor_agent :: EffectState.public let idempotencyKey: String
+cactor_agent :: EffectState.public let reason: String
+cactor_agent :: EffectState.public let resultDigest: String
+cactor_agent :: EffectState.public let retryable: Bool
+cactor_agent :: EffectState.public let status: EffectStatus
+cactor_agent :: EffectState.public let stepId: String
+cactor_agent :: EffectState.public let toolName: String
+cactor_agent :: EffectStatus.public func isExecuted(): Bool
+cactor_agent :: EffectStatus.public func isPending(): Bool
+cactor_agent :: EffectStatus.public func toString(): String
+cactor_agent :: EffectStatus.public operator func
+cactor_agent :: EffectStatus.public operator func !=(other: EffectStatus): Bool
+cactor_agent :: EffectStatus.| Completed
+cactor_agent :: EffectStatus.| Failed
+cactor_agent :: EffectStatus.| ReconciledExecuted
+cactor_agent :: EffectStatus.| ReconciledNotExecuted
+cactor_agent :: EffectStatus.| Requested
+cactor_agent :: EffectStatus.| Unknown
+cactor_agent :: FileToolPort.public func failNextSubmissions(n: Int64): Unit
+cactor_agent :: FileToolPort.public func query(idempotencyKey: String): ToolOutcome
+cactor_agent :: FileToolPort.public func setQueryUnknown(unknown: Bool): Unit
+cactor_agent :: FileToolPort.public func submit(request: ToolRequest): Unit
+cactor_agent :: FileToolPort.public init(basePath: String, executions!: Bool = true)
+cactor_agent :: InvalidRunTransitionException.public init(message: String)
+cactor_agent :: ManualRunClock.public func advance(millis: Int64): Unit
+cactor_agent :: ManualRunClock.public func nowMillis(): Int64
+cactor_agent :: ManualRunClock.public func set(millis: Int64): Unit
+cactor_agent :: ManualRunClock.public init(startMillis!: Int64 = 1_700_000_000_000)
+cactor_agent :: MemoryToolPort.public func failNextSubmissions(n: Int64): Unit
+cactor_agent :: MemoryToolPort.public func hasReceipt(idempotencyKey: String): Bool
+cactor_agent :: MemoryToolPort.public func query(idempotencyKey: String): ToolOutcome
+cactor_agent :: MemoryToolPort.public func receipt(idempotencyKey: String): Option<String>
+cactor_agent :: MemoryToolPort.public func setQueryUnknown(unknown: Bool): Unit
+cactor_agent :: MemoryToolPort.public func submissionCount(): Int64
+cactor_agent :: MemoryToolPort.public func submissions(): Array<String>
+cactor_agent :: MemoryToolPort.public func submit(request: ToolRequest): Unit
+cactor_agent :: MemoryToolPort.public init(executions!: Bool = true)
+cactor_agent :: RecoveryItem.public func toString(): String
+cactor_agent :: RecoveryItem.public init(stepId: String, effectIndex: Int64, attempt: Int64, idempotencyKey: String, toolName: String, outcome: ToolOutcome, compensation: Bool)
+cactor_agent :: RecoveryItem.public let attempt: Int64
+cactor_agent :: RecoveryItem.public let compensation: Bool
+cactor_agent :: RecoveryItem.public let effectIndex: Int64
+cactor_agent :: RecoveryItem.public let idempotencyKey: String
+cactor_agent :: RecoveryItem.public let outcome: ToolOutcome
+cactor_agent :: RecoveryItem.public let stepId: String
+cactor_agent :: RecoveryItem.public let toolName: String
+cactor_agent :: RecoveryReport.public func executed(): Array<RecoveryItem>
+cactor_agent :: RecoveryReport.public func hasUnknown(): Bool
+cactor_agent :: RecoveryReport.public func notExecuted(): Array<RecoveryItem>
+cactor_agent :: RecoveryReport.public func toString(): String
+cactor_agent :: RecoveryReport.public func unknown(): Array<RecoveryItem>
+cactor_agent :: RecoveryReport.public init(snapshot: RunSnapshot, effects: Array<RecoveryItem>, compensations: Array<RecoveryItem>)
+cactor_agent :: RecoveryReport.public let compensations: Array<RecoveryItem>
+cactor_agent :: RecoveryReport.public let effects: Array<RecoveryItem>
+cactor_agent :: RecoveryReport.public let snapshot: RunSnapshot
+cactor_agent :: RunAction.public func kindName(): String
+cactor_agent :: RunAction.public func request(): ToolRequest
+cactor_agent :: RunAction.public func toString(): String
+cactor_agent :: RunAction.| CompensationSubmit(ToolRequest)
+cactor_agent :: RunAction.| ToolSubmit(ToolRequest)
+cactor_agent :: RunAlreadyExistsException.public init(runId: String)
+cactor_agent :: RunClock.func nowMillis(): Int64
+cactor_agent :: RunCommand.public func kindName(): String
+cactor_agent :: RunCommand.public func toString(): String
+cactor_agent :: RunCommand.| AdjustBudget(Int64, String)
+cactor_agent :: RunCommand.| Admit
+cactor_agent :: RunCommand.| Cancel(String)
+cactor_agent :: RunCommand.| CompleteChild(String)
+cactor_agent :: RunCommand.| CompleteCompensation(String, Int64, String)
+cactor_agent :: RunCommand.| CompleteStep(String, Int64, String, Int64)
+cactor_agent :: RunCommand.| CompleteTool(String, Int64, Int64, String)
+cactor_agent :: RunCommand.| Create(RunSpec, String)
+cactor_agent :: RunCommand.| Deny(String, String, String)
+cactor_agent :: RunCommand.| Fail(String)
+cactor_agent :: RunCommand.| FailCompensation(String, Int64, String, Bool)
+cactor_agent :: RunCommand.| FailStep(String, Int64, String)
+cactor_agent :: RunCommand.| FailTool(String, Int64, Int64, String, Bool)
+cactor_agent :: RunCommand.| Finish(String)
+cactor_agent :: RunCommand.| Grant(String, String, String)
+cactor_agent :: RunCommand.| MarkCompensationUnknown(String, Int64, String)
+cactor_agent :: RunCommand.| MarkUnknown(String, Int64, Int64, String)
+cactor_agent :: RunCommand.| Reconcile(String, Int64, Int64, Bool, String)
+cactor_agent :: RunCommand.| ReconcileCompensation(String, Int64, Bool, String)
+cactor_agent :: RunCommand.| ReleaseCost(String, String)
+cactor_agent :: RunCommand.| RequestApproval(String, String, String, String, String, Int64, Int64)
+cactor_agent :: RunCommand.| RequestCompensation(String, Int64, String, String, String)
+cactor_agent :: RunCommand.| RequestTool(String, Int64, Int64, String, String, EffectDelivery, String)
+cactor_agent :: RunCommand.| ReserveCost(String, String, Int64)
+cactor_agent :: RunCommand.| Revoke(String, String)
+cactor_agent :: RunCommand.| SettleCost(String, Int64)
+cactor_agent :: RunCommand.| Start
+cactor_agent :: RunCommand.| StartChild(String)
+cactor_agent :: RunCommand.| StartStep(String, Int64, String, Int64, Int64, Int64)
+cactor_agent :: RunEngine.public func acknowledge(actionCommandId: String): Unit
+cactor_agent :: RunEngine.public func compensationOutcomeCommand(stepId: String, effectIndex: Int64, outcome: ToolOutcome): RunCommand
+cactor_agent :: RunEngine.public func create(grant: OwnershipGrant, spec: RunSpec, inputDigest: String): String
+cactor_agent :: RunEngine.public func execute(grant: OwnershipGrant, envelope: RunEnvelope, expectedRevision!: Option<Int64>= None<Int64>): RunStepResult
+cactor_agent :: RunEngine.public func outcomeCommand(stepId: String, effectIndex: Int64, attempt: Int64, outcome: ToolOutcome): RunCommand
+cactor_agent :: RunEngine.public func pendingOutbox(): Array<(String, RunEvent)>
+cactor_agent :: RunEngine.public func portValue(): ToolPort
+cactor_agent :: RunEngine.public func revision(): Int64
+cactor_agent :: RunEngine.public func runIdValue(): String
+cactor_agent :: RunEngine.public func snapshot(): RunSnapshot
+cactor_agent :: RunEngine.public func storeValue(): RunStore
+cactor_agent :: RunEngine.public func tenantId(): String
+cactor_agent :: RunEngine.public init(store: RunStore, port: ToolPort, clock: RunClock, tenant: String, runId: String)
+cactor_agent :: RunEnvelope.public func toString(): String
+cactor_agent :: RunEnvelope.public init(commandId: String, command: RunCommand)
+cactor_agent :: RunEnvelope.public let command: RunCommand
+cactor_agent :: RunEnvelope.public let commandId: String
+cactor_agent :: RunEvent.public func kindName(): String
+cactor_agent :: RunEvent.public func toString(): String
+cactor_agent :: RunEvent.| ApprovalDenied(String, String, String)
+cactor_agent :: RunEvent.| ApprovalGranted(String, String, String)
+cactor_agent :: RunEvent.| ApprovalRequested(String, String, String, String, String, Int64, Int64)
+cactor_agent :: RunEvent.| ApprovalRevoked(String, String)
+cactor_agent :: RunEvent.| BudgetAdjusted(Int64, String)
+cactor_agent :: RunEvent.| CancelRequested(String)
+cactor_agent :: RunEvent.| ChildCompleted(String)
+cactor_agent :: RunEvent.| ChildStarted(String)
+cactor_agent :: RunEvent.| CompensationCompleted(String, Int64, String)
+cactor_agent :: RunEvent.| CompensationFailed(String, Int64, String, Bool)
+cactor_agent :: RunEvent.| CompensationOutcomeUnknown(String, Int64, String)
+cactor_agent :: RunEvent.| CompensationReconciled(String, Int64, Bool, String)
+cactor_agent :: RunEvent.| CompensationRequested(String, Int64, String, String, String)
+cactor_agent :: RunEvent.| CostReleased(String, String)
+cactor_agent :: RunEvent.| CostReserved(String, String, Int64)
+cactor_agent :: RunEvent.| CostSettled(String, Int64)
+cactor_agent :: RunEvent.| RunAdmitted
+cactor_agent :: RunEvent.| RunCancelled(String)
+cactor_agent :: RunEvent.| RunCompleted(String)
+cactor_agent :: RunEvent.| RunCreated(String, String, String, String, Int64, String, String, Int64, Int64)
+cactor_agent :: RunEvent.| RunFailed(String)
+cactor_agent :: RunEvent.| RunStarted
+cactor_agent :: RunEvent.| StepCompleted(String, Int64, String, Int64)
+cactor_agent :: RunEvent.| StepFailed(String, Int64, String)
+cactor_agent :: RunEvent.| StepStarted(String, Int64, String, Int64, Int64, Int64)
+cactor_agent :: RunEvent.| ToolCompleted(String, Int64, Int64, String)
+cactor_agent :: RunEvent.| ToolFailed(String, Int64, Int64, String, Bool)
+cactor_agent :: RunEvent.| ToolOutcomeUnknown(String, Int64, Int64, String)
+cactor_agent :: RunEvent.| ToolReconciled(String, Int64, Int64, Bool, String)
+cactor_agent :: RunEvent.| ToolRequested(String, Int64, Int64, String, String, EffectDelivery, String)
+cactor_agent :: RunEventCodecException.public init(message: String)
+cactor_agent :: RunNotFoundException.public init(runId: String)
+cactor_agent :: RunRecoverer.public func inspect(tenant: String, runId: String): RecoveryReport
+cactor_agent :: RunRecoverer.public func replay(tenant: String, runId: String): Option<RunSnapshot>
+cactor_agent :: RunRecoverer.public init(store: RunStore, port: ToolPort)
+cactor_agent :: RunReducer.public static func apply(base: RunSnapshot, event: RunEvent): RunSnapshot
+cactor_agent :: RunReducer.public static func reduce(snapshot: Option<RunSnapshot>, event: RunEvent): RunSnapshot
+cactor_agent :: RunRequestConflictException.public init(tenant: String, clientRequestId: String, existingDigest: String, incomingDigest: String)
+cactor_agent :: RunSnapshot.public func approval(approvalId: String): Option<ApprovalRecord>
+cactor_agent :: RunSnapshot.public func compensation(stepId: String, effectIndex: Int64): Option<CompensationState>
+cactor_agent :: RunSnapshot.public func dispatchableEffects(): Array<EffectState>
+cactor_agent :: RunSnapshot.public func effect(stepId: String, effectIndex: Int64): Option<EffectState>
+cactor_agent :: RunSnapshot.public func hasPendingEffects(): Bool
+cactor_agent :: RunSnapshot.public func pendingApprovals(): Array<ApprovalRecord>
+cactor_agent :: RunSnapshot.public func pendingCompensations(): Array<CompensationState>
+cactor_agent :: RunSnapshot.public func pendingEffects(): Array<EffectState>
+cactor_agent :: RunSnapshot.public func step(stepId: String): Option<StepState>
+cactor_agent :: RunSnapshot.public func toString(): String
+cactor_agent :: RunSnapshot.public func unknownEffects(): Array<EffectState>
+cactor_agent :: RunSnapshot.public init(runId: String, tenant: String, clientRequestId: String, inputDigest: String, workflowVersion: Int64, parentRunId: String, traceId: String, deadlineAt: Int64, revision: Int64, state: RunState, cost: CostAccount, steps: Array<StepState>, effects: Array<EffectState>, approvals: Array<ApprovalRecord>, children: Array<ChildState>, compensations: Array<CompensationState>, cancelRequested: Bool, cancelReason: String, terminalReason: String, terminalDigest: String)
+cactor_agent :: RunSnapshot.public let approvals: Array<ApprovalRecord>
+cactor_agent :: RunSnapshot.public let cancelReason: String
+cactor_agent :: RunSnapshot.public let cancelRequested: Bool
+cactor_agent :: RunSnapshot.public let children: Array<ChildState>
+cactor_agent :: RunSnapshot.public let clientRequestId: String
+cactor_agent :: RunSnapshot.public let compensations: Array<CompensationState>
+cactor_agent :: RunSnapshot.public let cost: CostAccount
+cactor_agent :: RunSnapshot.public let deadlineAt: Int64
+cactor_agent :: RunSnapshot.public let effects: Array<EffectState>
+cactor_agent :: RunSnapshot.public let inputDigest: String
+cactor_agent :: RunSnapshot.public let parentRunId: String
+cactor_agent :: RunSnapshot.public let revision: Int64
+cactor_agent :: RunSnapshot.public let runId: String
+cactor_agent :: RunSnapshot.public let state: RunState
+cactor_agent :: RunSnapshot.public let steps: Array<StepState>
+cactor_agent :: RunSnapshot.public let tenant: String
+cactor_agent :: RunSnapshot.public let terminalDigest: String
+cactor_agent :: RunSnapshot.public let terminalReason: String
+cactor_agent :: RunSnapshot.public let traceId: String
+cactor_agent :: RunSnapshot.public let workflowVersion: Int64
+cactor_agent :: RunSpec.public func toString(): String
+cactor_agent :: RunSpec.public init(tenant: String, clientRequestId: String, workflowVersion: Int64, parentRunId!: String = "", traceId!: String = "", totalBudget!: Int64 = 0, deadlineAt!: Int64 = 0)
+cactor_agent :: RunSpec.public let clientRequestId: String
+cactor_agent :: RunSpec.public let deadlineAt: Int64
+cactor_agent :: RunSpec.public let parentRunId: String
+cactor_agent :: RunSpec.public let tenant: String
+cactor_agent :: RunSpec.public let totalBudget: Int64
+cactor_agent :: RunSpec.public let traceId: String
+cactor_agent :: RunSpec.public let workflowVersion: Int64
+cactor_agent :: RunState.public func isTerminal(): Bool
+cactor_agent :: RunState.public func toString(): String
+cactor_agent :: RunState.public operator func
+cactor_agent :: RunState.public operator func !=(other: RunState): Bool
+cactor_agent :: RunState.| Admitted
+cactor_agent :: RunState.| Cancelled
+cactor_agent :: RunState.| Cancelling
+cactor_agent :: RunState.| Completed
+cactor_agent :: RunState.| Created
+cactor_agent :: RunState.| Failed
+cactor_agent :: RunState.| NeedsReconciliation
+cactor_agent :: RunState.| Running
+cactor_agent :: RunState.| WaitingApproval
+cactor_agent :: RunState.| WaitingChild
+cactor_agent :: RunState.| WaitingTool
+cactor_agent :: RunStepResult.public func toString(): String
+cactor_agent :: RunStepResult.public init(snapshot: RunSnapshot, committedEvents: Array<RunEvent>, actions: Array<RunAction>, actionFailure: Option<String>)
+cactor_agent :: RunStepResult.public let actionFailure: Option<String>
+cactor_agent :: RunStepResult.public let actions: Array<RunAction>
+cactor_agent :: RunStepResult.public let committedEvents: Array<RunEvent>
+cactor_agent :: RunStepResult.public let snapshot: RunSnapshot
+cactor_agent :: RunStore.public func acknowledgeOutbox(commandId: String): Unit
+cactor_agent :: RunStore.public func commitEvent(grant: OwnershipGrant, tenant: String, runId: String, commandId: String, expectedRevision: Int64, event: RunEvent): CommitReceipt
+cactor_agent :: RunStore.public func commitStore(): CommitStore
+cactor_agent :: RunStore.public func create(grant: OwnershipGrant, spec: RunSpec, inputDigest: String, nowMillis: Int64): String
+cactor_agent :: RunStore.public func eventTexts(tenant: String, runId: String): Array<String>
+cactor_agent :: RunStore.public func load(tenant: String, runId: String): Option<RunSnapshot>
+cactor_agent :: RunStore.public func loadForTenant(tenant: String, runId: String): Option<RunSnapshot>
+cactor_agent :: RunStore.public func pendingOutbox(): Array<(String, CommitEffect)>
+cactor_agent :: RunStore.public func receiptOf(commandId: String): Option<CommitReceipt>
+cactor_agent :: RunStore.public func resource(tenant: String, runId: String): String
+cactor_agent :: RunStore.public func toString(): String
+cactor_agent :: RunStore.public init(commits: CommitStore)
+cactor_agent :: StaleAttemptException.public init(message: String)
+cactor_agent :: StepState.public func toString(): String
+cactor_agent :: StepState.public init(stepId: String, attempt: Int64, inputDigest: String, policyVersion: Int64, costCeiling: Int64, deadlineAt: Int64, status: StepStatus, outputDigest: String, reason: String)
+cactor_agent :: StepState.public let attempt: Int64
+cactor_agent :: StepState.public let costCeiling: Int64
+cactor_agent :: StepState.public let deadlineAt: Int64
+cactor_agent :: StepState.public let inputDigest: String
+cactor_agent :: StepState.public let outputDigest: String
+cactor_agent :: StepState.public let policyVersion: Int64
+cactor_agent :: StepState.public let reason: String
+cactor_agent :: StepState.public let status: StepStatus
+cactor_agent :: StepState.public let stepId: String
+cactor_agent :: StepStatus.public func toString(): String
+cactor_agent :: StepStatus.public operator func
+cactor_agent :: StepStatus.public operator func !=(other: StepStatus): Bool
+cactor_agent :: StepStatus.| Completed
+cactor_agent :: StepStatus.| Failed
+cactor_agent :: StepStatus.| Started
+cactor_agent :: SystemRunClock.public func nowMillis(): Int64
+cactor_agent :: SystemRunClock.public init()
+cactor_agent :: TenantMismatchException.public init(expected: String, actual: String)
+cactor_agent :: ToolOutcome.public func toString(): String
+cactor_agent :: ToolOutcome.| Executed(String)
+cactor_agent :: ToolOutcome.| NotExecuted
+cactor_agent :: ToolOutcome.| Unknown(String)
+cactor_agent :: ToolPort.func query(idempotencyKey: String): ToolOutcome
+cactor_agent :: ToolPort.func submit(request: ToolRequest): Unit
+cactor_agent :: ToolRequest.public func toString(): String
+cactor_agent :: ToolRequest.public init(idempotencyKey: String, toolName: String, argsDigest: String, payload: String, delivery: EffectDelivery)
+cactor_agent :: ToolRequest.public let argsDigest: String
+cactor_agent :: ToolRequest.public let delivery: EffectDelivery
+cactor_agent :: ToolRequest.public let idempotencyKey: String
+cactor_agent :: ToolRequest.public let payload: String
+cactor_agent :: ToolRequest.public let toolName: String
+cactor_agent :: UnknownReservationException.public init(message: String)
+cactor_agent :: public class ApprovalInvalidException <: AgentException
+cactor_agent :: public class ApprovalRecord <: ToString
+cactor_agent :: public class BudgetExceededException <: AgentException
+cactor_agent :: public class ChildState <: ToString
+cactor_agent :: public class CompensationState <: ToString
+cactor_agent :: public class CostAccount <: ToString
+cactor_agent :: public class CostReservation <: ToString
+cactor_agent :: public class DuplicateEffectException <: AgentException
+cactor_agent :: public class EffectState <: ToString
+cactor_agent :: public class FileToolPort <: ToolPort
+cactor_agent :: public class InvalidRunTransitionException <: AgentException
+cactor_agent :: public class ManualRunClock <: RunClock
+cactor_agent :: public class MemoryToolPort <: ToolPort
+cactor_agent :: public class RecoveryItem <: ToString
+cactor_agent :: public class RecoveryReport <: ToString
+cactor_agent :: public class RunAlreadyExistsException <: AgentException
+cactor_agent :: public class RunEngine
+cactor_agent :: public class RunEnvelope <: ToString
+cactor_agent :: public class RunEventCodecException <: AgentException
+cactor_agent :: public class RunNotFoundException <: AgentException
+cactor_agent :: public class RunRecoverer
+cactor_agent :: public class RunReducer
+cactor_agent :: public class RunRequestConflictException <: AgentException
+cactor_agent :: public class RunSnapshot <: ToString
+cactor_agent :: public class RunSpec <: ToString
+cactor_agent :: public class RunStepResult <: ToString
+cactor_agent :: public class RunStore <: ToString
+cactor_agent :: public class StaleAttemptException <: AgentException
+cactor_agent :: public class StepState <: ToString
+cactor_agent :: public class SystemRunClock <: RunClock
+cactor_agent :: public class TenantMismatchException <: AgentException
+cactor_agent :: public class ToolRequest <: ToString
+cactor_agent :: public class UnknownReservationException <: AgentException
+cactor_agent :: public enum ApprovalStatus <: ToString & Equatable<ApprovalStatus>
+cactor_agent :: public enum CompensationStatus <: ToString & Equatable<CompensationStatus>
+cactor_agent :: public enum EffectDelivery <: ToString & Equatable<EffectDelivery>
+cactor_agent :: public enum EffectStatus <: ToString & Equatable<EffectStatus>
+cactor_agent :: public enum RunAction <: ToString
+cactor_agent :: public enum RunCommand <: ToString
+cactor_agent :: public enum RunEvent <: ToString
+cactor_agent :: public enum RunState <: ToString & Equatable<RunState>
+cactor_agent :: public enum StepStatus <: ToString & Equatable<StepStatus>
+cactor_agent :: public enum ToolOutcome <: ToString
+cactor_agent :: public func commandInboxKey(tenant: String, runId: String, commandId: String): String
+cactor_agent :: public func compensationIdempotencyKey(tenant: String, runId: String, stepId: String, effectIndex: Int64): String
+cactor_agent :: public func decodeRunEvent(text: String): RunEvent
+cactor_agent :: public func deriveCommandId(engine: RunEngine, command: RunCommand): String
+cactor_agent :: public func deriveRunId(tenant: String, clientRequestId: String): String
+cactor_agent :: public func effectIdempotencyKey(tenant: String, runId: String, stepId: String, effectIndex: Int64): String
+cactor_agent :: public func encodeRunEvent(event: RunEvent): String
+cactor_agent :: public func outboxOf(event: RunEvent): Array<CommitEffect>
+cactor_agent :: public func runActorBehavior(engine: RunEngine, grantOf: ()->OwnershipGrant): TypedBehavior<RunEnvelope>
+cactor_agent :: public func runResource(tenant: String, runId: String): String
+cactor_agent :: public func toolResultDigest(request: ToolRequest): String
+cactor_agent :: public func validateApproval(snapshot: RunSnapshot, approvalId: String, subject: String, paramsDigest: String, policyVersion: Int64, nowMillis: Int64): ApprovalRecord
+cactor_agent :: public interface RunClock
+cactor_agent :: public interface ToolPort
+cactor_agent :: public let RUN_EVENT_KEY
+cactor_agent :: public open class AgentException <: Exception

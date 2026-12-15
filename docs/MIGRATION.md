@@ -524,3 +524,57 @@ class MigrationBenchmark {
 **CActor v1.2.0 - 平滑迁移，无缝升级！** 🔄
 
 *最后更新: 2025年7月3日*
+
+## Upgrade and Rollback Runbook (W20 / plan section 12)
+
+### Compatibility matrix
+
+| Key | Value | Constraint |
+|---|---|---|
+| `cactor.sharding.hash` | `2` | fixed-version hash; no mixed-version sharding |
+| `cactor.sharding.protocol` | `2` | shard handoff protocol |
+| `cactor.cluster.gossip` | `2` | membership encoding |
+| `cactor.ddata.protocol` | `3` | ddata value encoding (v3 validates address + boot UID) |
+
+`cactor_cluster.membership.joinIncompatibility` requires an exact key/value match: older nodes without
+a compatibility record or any mismatch are rejected. `python3 tools/ddata_upgrade.py` exercises the
+v2/v3 stop-the-world upgrade and bidirectional rejection. The matrix is re-checked automatically by
+the `compat` stage of `tools/w20_release_acceptance.py`.
+
+### Upgrade procedure (stop, upgrade all nodes)
+
+1. Freeze writes and stop all old-version nodes; confirm no old holder is still writing.
+2. Back up data directories (event journals, snapshots, run `CommitStore`, durable streams, artifacts,
+   ownership directory) to an **isolated copy**.
+3. Run the release gate: `source tools/env.sh && tools/ci.sh`, `python3 tools/api_snapshot.py`,
+   `python3 tools/check_module_deps.py`, `bash tools/negative_tests.sh`,
+   `tools/cluster_parallel_soak.sh 2 8`.
+4. Start new nodes with the same compatibility matrix; mixed versions are rejected by `joinIncompatibility`.
+5. Re-verify recovery/upgrade/rollback in an isolated directory with `python3 tools/w20_release_acceptance.py`.
+6. Re-open writes and watch `cactor_ops` metrics and health reports.
+
+### Data migration (isolated restore)
+
+```bash
+source tools/env.sh
+./target/release/bin/cactor_examples.w20_recovery export <srcDir> /tmp/cactor-migration.w07
+./target/release/bin/cactor_examples.w20_recovery check-manifest /tmp/cactor-migration.w07
+./target/release/bin/cactor_examples.w20_recovery import /tmp/cactor-migration.w07 <newDir>
+./target/release/bin/cactor_examples.w20_recovery verify-events <newDir>
+```
+
+Export requires a complete 1..N history (source journals compacted with `deleteTo` are rejected).
+Import refuses non-empty target streams; `importAll` is not atomic across events/snapshots/ddata, so
+discard and recreate the isolated directory on failure.
+
+### Rollback runbook
+
+- **Failure before cutover**: discard the isolated target directory; old version and old data keep serving.
+- **Rollback after cutover**: stop new writes -> restore the pre-upgrade isolated backup ->
+  `cactor_examples.w20_recovery verify <dir>` (check `STATE`: event count, `eventDigest`, snapshot seq,
+  run state/cost invariant, stream offset, object digest) matches the backup point -> start old version
+  and re-check the compatibility matrix.
+- **Never** overwrite new commits with an old snapshot; if irreversible writes occurred, freeze writes and
+  forward-fix or back-project new writes into the old format and verify in an isolated environment first.
+- The recovery drill and pass criteria are in `docs/DEPLOYMENT.md` "Production Data Recovery Drill (W20)".
+

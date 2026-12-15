@@ -1,0 +1,15 @@
+[package]
+name = "cactor_agent"
+version = "1.3.0"
+description = "可恢复执行原语：运行事件归约、预算账本、审批、取消、补偿与崩溃恢复对账（不含模型/提示词/记忆）"
+cjc-version = "1.2.0"
+license = ["MIT"]
+repository = "https://gitcode.com/Cangjie-SIG/cactor.git"
+output-type = "static"
+
+# 计划 20261213 §4.1：单机可用，只依赖 foundation/core/persistence。
+# 禁止依赖 remote/cluster/platform/stdx/任何模型 HTTP SDK。
+[dependencies]
+cactor_foundation = { path = "../foundation" }
+cactor_core = { path = "../core" }
+cactor_persistence = { path = "../persistence" }

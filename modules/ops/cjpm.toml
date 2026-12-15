@@ -1,0 +1,13 @@
+[package]
+name = "cactor_ops"
+version = "1.3.0"
+description = "运营原语：有界基数指标、脱敏 tracing 采样、健康检查、自动伸缩信号与发布清单"
+cjc-version = "1.2.0"
+license = ["MIT"]
+repository = "https://gitcode.com/Cangjie-SIG/cactor.git"
+output-type = "static"
+
+# 计划 20261213 §7 W17：只做运营原语（指标/Trace/健康/伸缩信号/发布清单），
+# 不绑定具体云服务、Prometheus 服务端或外部 tracing 后端。
+[dependencies]
+cactor_foundation = { path = "../foundation" }

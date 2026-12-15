@@ -1,0 +1,198 @@
+# CActor 公开 API 快照：modules/ops（tools/api_snapshot.py 生成，勿手改）
+# 有意修改公开 API 后执行 python3 tools/api_snapshot.py --update，并在 CHANGELOG 记录
+cactor_ops :: Autoscaler.public func commit(decision: ScaleDecision, nowMillis: Int64): Unit
+cactor_ops :: Autoscaler.public func policyValue(): ScalePolicy
+cactor_ops :: Autoscaler.public func propose(inputs: ScaleInputs): ScaleDecision
+cactor_ops :: Autoscaler.public func replicas(): Int64
+cactor_ops :: Autoscaler.public func stats(): Array<Int64>
+cactor_ops :: Autoscaler.public func toString(): String
+cactor_ops :: Autoscaler.public init(policy: ScalePolicy, initialReplicas: Int64)
+cactor_ops :: CertificateExpiryGuard.public func evaluate(nowMillis: Int64): ComponentHealth
+cactor_ops :: CertificateExpiryGuard.public func reportInto(registry: HealthRegistry, nowMillis: Int64): Unit
+cactor_ops :: CertificateExpiryGuard.public func toString(): String
+cactor_ops :: CertificateExpiryGuard.public init(component: String, subject: String, notAfterMillis: Int64, warnWindowMillis!: Int64 = 7 * 24 * 3600 * 1000)
+cactor_ops :: ComponentHealth.public func toString(): String
+cactor_ops :: ComponentHealth.public init(component: String, status: HealthStatus, detail: String, checkedAt: Int64, required!: Bool = true)
+cactor_ops :: ComponentHealth.public let checkedAt: Int64
+cactor_ops :: ComponentHealth.public let component: String
+cactor_ops :: ComponentHealth.public let detail: String
+cactor_ops :: ComponentHealth.public let required: Bool
+cactor_ops :: ComponentHealth.public let status: HealthStatus
+cactor_ops :: HealthRegistry.public func componentHealth(name: String): Option<ComponentHealth>
+cactor_ops :: HealthRegistry.public func markHealthy(component: String, checkedAt: Int64, required!: Bool = true): Unit
+cactor_ops :: HealthRegistry.public func markUnhealthy(component: String, detail: String, checkedAt: Int64, required!: Bool = true): Unit
+cactor_ops :: HealthRegistry.public func overall(): HealthReport
+cactor_ops :: HealthRegistry.public func report(component: String, status: HealthStatus, detail: String, checkedAt: Int64, required!: Bool = true): Unit
+cactor_ops :: HealthRegistry.public func toString(): String
+cactor_ops :: HealthRegistry.public init()
+cactor_ops :: HealthReport.public func component(name: String): Option<ComponentHealth>
+cactor_ops :: HealthReport.public func renderJson(): String
+cactor_ops :: HealthReport.public func toString(): String
+cactor_ops :: HealthReport.public init(overall: HealthStatus, components: Array<ComponentHealth>)
+cactor_ops :: HealthReport.public let components: Array<ComponentHealth>
+cactor_ops :: HealthReport.public let overall: HealthStatus
+cactor_ops :: HealthStatus.public func toString(): String
+cactor_ops :: HealthStatus.public func worst(other: HealthStatus): HealthStatus
+cactor_ops :: HealthStatus.public operator func
+cactor_ops :: HealthStatus.public operator func !=(other: HealthStatus): Bool
+cactor_ops :: HealthStatus.| Degraded
+cactor_ops :: HealthStatus.| Healthy
+cactor_ops :: HealthStatus.| Unhealthy
+cactor_ops :: MetricLabels.public func toString(): String
+cactor_ops :: MetricLabels.public init(region!: String = "", role!: String = "", mode!: String = "", result!: String = "")
+cactor_ops :: MetricLabels.public let mode: String
+cactor_ops :: MetricLabels.public let region: String
+cactor_ops :: MetricLabels.public let result: String
+cactor_ops :: MetricLabels.public let role: String
+cactor_ops :: OpsException.public init(message: String)
+cactor_ops :: OpsMetric.public func isContinuous(): Bool
+cactor_ops :: OpsMetric.public func metricName(): String
+cactor_ops :: OpsMetric.public func toString(): String
+cactor_ops :: OpsMetric.public operator func
+cactor_ops :: OpsMetric.public operator func !=(other: OpsMetric): Bool
+cactor_ops :: OpsMetric.| BudgetExhausted
+cactor_ops :: OpsMetric.| Connections
+cactor_ops :: OpsMetric.| DeliveryCredit
+cactor_ops :: OpsMetric.| DirectoryLatency
+cactor_ops :: OpsMetric.| ModelCalls
+cactor_ops :: OpsMetric.| OwnershipConflicts
+cactor_ops :: OpsMetric.| PathMigrations
+cactor_ops :: OpsMetric.| ReassemblyBytes
+cactor_ops :: OpsMetric.| RelayRatio
+cactor_ops :: OpsMetric.| RunsCompleted
+cactor_ops :: OpsMetric.| RunsFailed
+cactor_ops :: OpsMetric.| RunsStarted
+cactor_ops :: OpsMetric.| ShardBacklog
+cactor_ops :: OpsMetric.| TaskQueueDepth
+cactor_ops :: OpsMetric.| ToolCalls
+cactor_ops :: OpsMetric.| UnknownSideEffects
+cactor_ops :: OpsMetrics.public func add(metric: OpsMetric, labels: MetricLabels, delta!: Int64 = 1): Unit
+cactor_ops :: OpsMetrics.public func counterValue(metric: OpsMetric, labels: MetricLabels): Int64
+cactor_ops :: OpsMetrics.public func exportPrometheus(): String
+cactor_ops :: OpsMetrics.public func gaugeValue(metric: OpsMetric, labels: MetricLabels): Int64
+cactor_ops :: OpsMetrics.public func labelCombinationCount(): Int64
+cactor_ops :: OpsMetrics.public func observe(metric: OpsMetric, labels: MetricLabels, value: Int64): Unit
+cactor_ops :: OpsMetrics.public func set(metric: OpsMetric, labels: MetricLabels, value: Int64): Unit
+cactor_ops :: OpsMetrics.public func toString(): String
+cactor_ops :: OpsMetrics.public init()
+cactor_ops :: Redactor.public func isSensitive(key: String): Bool
+cactor_ops :: Redactor.public func redact(key: String, value: String): String
+cactor_ops :: Redactor.public func redactFields(fields: HashMap<String, String>): HashMap<String, String>
+cactor_ops :: Redactor.public init(extraKeys!: Array<String>= Array<String>())
+cactor_ops :: ReleaseArtifact.public func toString(): String
+cactor_ops :: ReleaseArtifact.public init(name: String, role: String, sizeBytes: Int64, sha256Hex: String)
+cactor_ops :: ReleaseArtifact.public let name: String
+cactor_ops :: ReleaseArtifact.public let role: String
+cactor_ops :: ReleaseArtifact.public let sha256Hex: String
+cactor_ops :: ReleaseArtifact.public let sizeBytes: Int64
+cactor_ops :: ReleaseManifest.public func canonicalText(): String
+cactor_ops :: ReleaseManifest.public func digest(): String
+cactor_ops :: ReleaseManifest.public func toString(): String
+cactor_ops :: ReleaseManifest.public func verify(files: Array<ReleaseArtifact>): Array<String>
+cactor_ops :: ReleaseManifest.public init(version: String, commit: String, buildTime: String, platform: String, compiler: String, artifacts: Array<ReleaseArtifact>)
+cactor_ops :: ReleaseManifest.public let artifacts: Array<ReleaseArtifact>
+cactor_ops :: ReleaseManifest.public let buildTime: String
+cactor_ops :: ReleaseManifest.public let commit: String
+cactor_ops :: ReleaseManifest.public let compiler: String
+cactor_ops :: ReleaseManifest.public let platform: String
+cactor_ops :: ReleaseManifest.public let version: String
+cactor_ops :: ReleaseManifest.public static func parse(text: String): ReleaseManifest
+cactor_ops :: ScaleAction.public func toString(): String
+cactor_ops :: ScaleAction.public operator func
+cactor_ops :: ScaleAction.public operator func !=(other: ScaleAction): Bool
+cactor_ops :: ScaleAction.| NoChange
+cactor_ops :: ScaleAction.| ScaleIn
+cactor_ops :: ScaleAction.| ScaleOut
+cactor_ops :: ScaleDecision.public func toString(): String
+cactor_ops :: ScaleDecision.public init(action: ScaleAction, desiredReplicas: Int64, reason: String, drainFirst!: Bool = false, blockedBySaturation!: Bool = false)
+cactor_ops :: ScaleDecision.public let action: ScaleAction
+cactor_ops :: ScaleDecision.public let blockedBySaturation: Bool
+cactor_ops :: ScaleDecision.public let desiredReplicas: Int64
+cactor_ops :: ScaleDecision.public let drainFirst: Bool
+cactor_ops :: ScaleDecision.public let reason: String
+cactor_ops :: ScaleInputs.public func memoryRatio(): Float64
+cactor_ops :: ScaleInputs.public func toString(): String
+cactor_ops :: ScaleInputs.public init(currentReplicas: Int64, queueAgeMs: Int64, latencyP99Us: Int64, memoryUsedBytes!: Int64 = 0, memoryLimitBytes!: Int64 = 1, downstreamCreditAvailable!: Int64 = 1, gpuQueueDepth!: Int64 = 0, nowMillis!: Int64 = 0)
+cactor_ops :: ScaleInputs.public let currentReplicas: Int64
+cactor_ops :: ScaleInputs.public let downstreamCreditAvailable: Int64
+cactor_ops :: ScaleInputs.public let gpuQueueDepth: Int64
+cactor_ops :: ScaleInputs.public let latencyP99Us: Int64
+cactor_ops :: ScaleInputs.public let memoryLimitBytes: Int64
+cactor_ops :: ScaleInputs.public let memoryUsedBytes: Int64
+cactor_ops :: ScaleInputs.public let nowMillis: Int64
+cactor_ops :: ScaleInputs.public let queueAgeMs: Int64
+cactor_ops :: ScalePolicy.public func toString(): String
+cactor_ops :: ScalePolicy.public init(minReplicas!: Int64 = 1, maxReplicas!: Int64 = 16, targetQueueAgeMs!: Int64 = 100, targetLatencyUs!: Int64 = 20_000, targetGpuQueue!: Int64 = 2, highMemoryRatio!: Float64 = 0.85, lowMemoryRatio!: Float64 = 0.5, triggerRatio!: Float64 = 1.2, scaleDownRatio!: Float64 = 0.5, scaleUpCooldownMs!: Int64 = 1000, scaleDownCooldownMs!: Int64 = 5000, maxStep!: Int64 = 2)
+cactor_ops :: ScalePolicy.public let highMemoryRatio: Float64
+cactor_ops :: ScalePolicy.public let lowMemoryRatio: Float64
+cactor_ops :: ScalePolicy.public let maxReplicas: Int64
+cactor_ops :: ScalePolicy.public let maxStep: Int64
+cactor_ops :: ScalePolicy.public let minReplicas: Int64
+cactor_ops :: ScalePolicy.public let scaleDownCooldownMs: Int64
+cactor_ops :: ScalePolicy.public let scaleDownRatio: Float64
+cactor_ops :: ScalePolicy.public let scaleUpCooldownMs: Int64
+cactor_ops :: ScalePolicy.public let targetGpuQueue: Int64
+cactor_ops :: ScalePolicy.public let targetLatencyUs: Int64
+cactor_ops :: ScalePolicy.public let targetQueueAgeMs: Int64
+cactor_ops :: ScalePolicy.public let triggerRatio: Float64
+cactor_ops :: TenantBuckets.public func bucketCount(): Int64
+cactor_ops :: TenantBuckets.public func bucketOf(tenant: String): String
+cactor_ops :: TenantBuckets.public func containsRawTenant(text: String): Bool
+cactor_ops :: TenantBuckets.public func knownTenants(): Array<String>
+cactor_ops :: TenantBuckets.public init(maxBuckets!: Int64 = 64)
+cactor_ops :: TenantRollup.public func increment(tenant: String, metric: String, delta!: Int64 = 1): Unit
+cactor_ops :: TenantRollup.public func render(): String
+cactor_ops :: TenantRollup.public func toString(): String
+cactor_ops :: TenantRollup.public func value(tenant: String, metric: String): Int64
+cactor_ops :: TenantRollup.public init(buckets: TenantBuckets)
+cactor_ops :: TraceEntry.public func toString(): String
+cactor_ops :: TraceEntry.public init(traceId: String, operation: String, stage: TraceStage, result: String, durationUs: Int64, sampledReason: String, fields: HashMap<String, String>, recordedAt: Int64)
+cactor_ops :: TraceEntry.public let durationUs: Int64
+cactor_ops :: TraceEntry.public let fields: HashMap<String, String>
+cactor_ops :: TraceEntry.public let operation: String
+cactor_ops :: TraceEntry.public let recordedAt: Int64
+cactor_ops :: TraceEntry.public let result: String
+cactor_ops :: TraceEntry.public let sampledReason: String
+cactor_ops :: TraceEntry.public let stage: TraceStage
+cactor_ops :: TraceEntry.public let traceId: String
+cactor_ops :: TraceSampler.public func droppedCount(): Int64
+cactor_ops :: TraceSampler.public func find(traceId: String): Array<TraceEntry>
+cactor_ops :: TraceSampler.public func record(traceId: String, operation: String, stage: TraceStage, result: String, durationUs: Int64, fields!: HashMap<String, String>= HashMap<String, String>(), nowMillis!: Int64 = 0): Bool
+cactor_ops :: TraceSampler.public func retainedCount(): Int64
+cactor_ops :: TraceSampler.public func retainedErrors(): Int64
+cactor_ops :: TraceSampler.public func retainedSlow(): Int64
+cactor_ops :: TraceSampler.public func toString(): String
+cactor_ops :: TraceSampler.public func totalSeen(): Int64
+cactor_ops :: TraceSampler.public init(capacity!: Int64 = 1024, slowThresholdUs!: Int64 = 50_000, sampleEvery!: Int64 = 100, redactor!: Redactor = Redactor())
+cactor_ops :: TraceStage.public func toString(): String
+cactor_ops :: TraceStage.public operator func
+cactor_ops :: TraceStage.public operator func !=(other: TraceStage): Bool
+cactor_ops :: TraceStage.| Enqueue
+cactor_ops :: TraceStage.| Ingress
+cactor_ops :: TraceStage.| ModelOrTool
+cactor_ops :: TraceStage.| Persist
+cactor_ops :: TraceStage.| Process
+cactor_ops :: TraceStage.| Resolve
+cactor_ops :: TraceStage.| Stream
+cactor_ops :: public class Autoscaler <: ToString
+cactor_ops :: public class CertificateExpiryGuard <: ToString
+cactor_ops :: public class ComponentHealth <: ToString
+cactor_ops :: public class HealthRegistry <: ToString
+cactor_ops :: public class HealthReport <: ToString
+cactor_ops :: public class MetricLabels <: ToString
+cactor_ops :: public class OpsMetrics <: ToString
+cactor_ops :: public class Redactor
+cactor_ops :: public class ReleaseArtifact <: ToString
+cactor_ops :: public class ReleaseManifest <: ToString
+cactor_ops :: public class ScaleDecision <: ToString
+cactor_ops :: public class ScaleInputs <: ToString
+cactor_ops :: public class ScalePolicy <: ToString
+cactor_ops :: public class TenantBuckets
+cactor_ops :: public class TenantRollup <: ToString
+cactor_ops :: public class TraceEntry <: ToString
+cactor_ops :: public class TraceSampler <: ToString
+cactor_ops :: public enum HealthStatus <: ToString & Equatable<HealthStatus>
+cactor_ops :: public enum OpsMetric <: ToString & Equatable<OpsMetric>
+cactor_ops :: public enum ScaleAction <: ToString & Equatable<ScaleAction>
+cactor_ops :: public enum TraceStage <: ToString & Equatable<TraceStage>
+cactor_ops :: public open class OpsException <: Exception

@@ -21,6 +21,10 @@ cactor_platform = { path = "../platform" }
 cactor_cstate = { path = "../cstate" }
 cactor_testkit = { path = "../testkit" }
 cactor_bootstrap = { path = "../bootstrap" }
+cactor_agent = { path = "../agent" }
+cactor_adapters = { path = "../adapters" }
+cactor_tasks = { path = "../tasks" }
+cactor_ops = { path = "../ops" }
 # 真实示例（ex01–ex05）需要对外 HTTP/SSE 能力：直接复用已实现的 Lou Web 框架，
 # 不再自建 HTTP 门面（docs/plan/2026117-lz.md §2.1 的 G-1 由此解决）。
 lou = { git = "https://gitcode.com/catorai/lou.git", tag = "v2.0.0" }
@@ -216,6 +220,21 @@ output-type = "executable"
 output-type = "executable"
 
 [package.package-configuration."cactor_examples.w13_dx"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w14_agent"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w15_ports"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w16_tasks"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w17_ops"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w20_recovery"]
 output-type = "executable"
 
 [package.package-configuration."cactor_examples.llm_http_demo"]

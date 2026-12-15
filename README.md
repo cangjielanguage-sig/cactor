@@ -26,7 +26,7 @@ CActor 当前为 **1.3.0 开发版本**，公开 API 仍在演进。1.x 期间�
 
 CActor 是仓颉的 **Actor 运行时**和常用并发、分布式原语库。它把“共享内存 + 锁”换成“隔离状态 + 消息”：每个 Actor 持有私有状态，外部只能往它的邮箱投消息，Actor 一次处理一条，失败交给监督树决定重启、恢复、停止还是上报。
 
-它由 15 个 cjpm 模块组成，从单机消息传递一路覆盖到远程通信、集群分片、事件溯源和背压流。应用可以只依赖 `cactor_core` 写几个 Actor，也可以按需叠加 `streams`、`remote`、`persistence`、`cluster` 和 `platform`。
+它由 21 个 cjpm 工作区模块组成（19 个库模块发布到中心仓），从单机消息传递一路覆盖到远程通信、集群分片、事件溯源、背压流和可恢复执行原语。应用可以只依赖 `cactor_core` 写几个 Actor，也可以按需叠加 `streams`、`remote`、`persistence`、`cluster`、`platform`、`agent`、`adapters`、`tasks` 和 `ops`。
 
 CActor 不替代语言自带的协程与线程原语，也不内置业务编排或模型调用。它是一层基础设施：调度、隔离、容错、位置透明由运行时负责，“做什么”由应用决定。设计参考 Akka Typed、Apache Pekko、Orleans 与 Proto.Actor，见[与成熟项目的设计对应](#与成熟项目的设计对应)。
 
@@ -57,8 +57,8 @@ CActor 不替代语言自带的协程与线程原语，也不内置业务编排�
 
 | 项 | 内容 |
 | --- | --- |
-| 模块 | 15 个 workspace 模块；其中 12 个库模块发布到[仓颉中心仓](https://pkg.cangjie-lang.cn) |
-| 示例 | 127 个示例目录，CI 自检 115 个，覆盖从入门到多节点故障恢复 |
+| 模块 | 21 个 workspace 模块；其中 19 个库模块发布到[仓颉中心仓](https://pkg.cangjie-lang.cn) |
+| 示例 | 140 个示例目录，CI 自检 119 个，覆盖从入门到多节点故障恢复 |
 | 工具链 | 仓颉 SDK 1.2.0（`cjc` / `cjpm`），支持 Linux 与 macOS 的 x86_64 / Arm64 目标 |
 | 许可证 | [MIT](LICENSE) |
 
@@ -86,7 +86,7 @@ cactor = { path = "/path/to/cactor/modules/cactor" }
 cactor_core = { path = "/path/to/cactor/modules/core" }
 ```
 
-也可以从[仓颉中心仓](https://pkg.cangjie-lang.cn)安装，将两个路径依赖换成中心仓已提供的相同版本。仓库的[发布脚本](tools/publish.sh)覆盖 12 个库模块。`cactor_platform` 随源码 workspace 提供。依赖 `cactor_remote` 的应用（包括经由 `cactor_patterns` 或 `cactor_cluster` 间接依赖）需要把 `CANGJIE_STDX_PATH` 指向对应平台的 `static/stdx` 目录。
+也可以从[仓颉中心仓](https://pkg.cangjie-lang.cn)安装，将两个路径依赖换成中心仓已提供的相同版本。仓库的[发布脚本](tools/publish.sh)覆盖 19 个库模块。`cactor_platform` 随源码 workspace 提供。依赖 `cactor_remote` 的应用（包括经由 `cactor_patterns` 或 `cactor_cluster` 间接依赖）需要把 `CANGJIE_STDX_PATH` 指向对应平台的 `static/stdx` 目录。
 
 ### 第一个类型化 Actor
 
@@ -173,7 +173,7 @@ CActorSystemFactory → typedActorOf → TypedActorRef
                                Mailbox → Dispatcher → Behavior
 ```
 
-15 个 workspace 模块按职责分层。`foundation` 提供队列、配置、日志和序列化等基础设施，`core` 定义 Actor 和消息抽象，`runtime` 实现邮箱、调度器和生命周期，`cactor` 提供应用入口。其上可组合 `patterns`、`streams`、`remote`、`persistence`、`cluster`、`platform` 和 `cstate`。`macros` 和 `testkit` 分别支持 DSL 与测试，`examples` 和 `tests` 验证这些能力。完整依赖以 [workspace 清单](cjpm.toml) 和 [分层检查](tools/check_module_deps.py) 为准。
+21 个 workspace 模块按职责分层。`foundation` 提供队列、配置、日志和序列化等基础设施，`core` 定义 Actor 和消息抽象，`runtime` 实现邮箱、调度器和生命周期，`cactor` 提供应用入口。其上可组合 `patterns`、`streams`、`remote`、`persistence`、`cluster`、`platform` 和 `cstate`。`macros` 和 `testkit` 分别支持 DSL 与测试，`examples` 和 `tests` 验证这些能力。完整依赖以 [workspace 清单](cjpm.toml) 和 [分层检查](tools/check_module_deps.py) 为准。
 
 | 模块 | 包名 | 职责 |
 | --- | --- | --- |

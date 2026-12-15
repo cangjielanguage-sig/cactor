@@ -1,0 +1,213 @@
+# CActor 公开 API 快照：modules/adapters（tools/api_snapshot.py 生成，勿手改）
+# 有意修改公开 API 后执行 python3 tools/api_snapshot.py --update，并在 CHANGELOG 记录
+cactor_adapters :: A2AArtifact.public func toString(): String
+cactor_adapters :: A2AArtifact.public init(artifactId: String, name: String, digest: String, size: Int64)
+cactor_adapters :: A2AArtifact.public let artifactId: String
+cactor_adapters :: A2AArtifact.public let digest: String
+cactor_adapters :: A2AArtifact.public let name: String
+cactor_adapters :: A2AArtifact.public let size: Int64
+cactor_adapters :: A2ABridge.public func cancelCommand(taskId: String, reason: String): RunCommand
+cactor_adapters :: A2ABridge.public func card(agentId: String, name: String, description: String, skills: Array<String>): String
+cactor_adapters :: A2ABridge.public func fromSnapshot(task: A2ATask, snapshot: RunSnapshot): A2ATask
+cactor_adapters :: A2ABridge.public func inputDigest(task: A2ATask): String
+cactor_adapters :: A2ABridge.public func parseTask(json: String): A2ATask
+cactor_adapters :: A2ABridge.public func renderTask(task: A2ATask): String
+cactor_adapters :: A2ABridge.public func statusOf(snapshot: RunSnapshot): A2ATaskState
+cactor_adapters :: A2ABridge.public func streamCursor(snapshot: RunSnapshot): Int64
+cactor_adapters :: A2ABridge.public func toRunSpec(task: A2ATask, tenant: String, workflowVersion: Int64, totalBudget!: Int64 = 0, deadlineAt!: Int64 = 0): RunSpec
+cactor_adapters :: A2ABridge.public init()
+cactor_adapters :: A2AMessage.public func toString(): String
+cactor_adapters :: A2AMessage.public init(role: String, parts: Array<String>)
+cactor_adapters :: A2AMessage.public let parts: Array<String>
+cactor_adapters :: A2AMessage.public let role: String
+cactor_adapters :: A2AProtocolException.public init(message: String)
+cactor_adapters :: A2ATask.public func toString(): String
+cactor_adapters :: A2ATask.public init(id: String, contextId: String, state: A2ATaskState, messages: Array<A2AMessage>, artifacts: Array<A2AArtifact>)
+cactor_adapters :: A2ATask.public let artifacts: Array<A2AArtifact>
+cactor_adapters :: A2ATask.public let contextId: String
+cactor_adapters :: A2ATask.public let id: String
+cactor_adapters :: A2ATask.public let messages: Array<A2AMessage>
+cactor_adapters :: A2ATask.public let state: A2ATaskState
+cactor_adapters :: A2ATaskState.public func toString(): String
+cactor_adapters :: A2ATaskState.public operator func
+cactor_adapters :: A2ATaskState.public operator func !=(other: A2ATaskState): Bool
+cactor_adapters :: A2ATaskState.public static func parse(value: String): Option<A2ATaskState>
+cactor_adapters :: A2ATaskState.| Canceled
+cactor_adapters :: A2ATaskState.| Completed
+cactor_adapters :: A2ATaskState.| Failed
+cactor_adapters :: A2ATaskState.| InputRequired
+cactor_adapters :: A2ATaskState.| Submitted
+cactor_adapters :: A2ATaskState.| Working
+cactor_adapters :: AllowListAuthorizer.public func authorize(toolName: String, argsJson: String): Bool
+cactor_adapters :: AllowListAuthorizer.public init(allowed: Array<String>)
+cactor_adapters :: FileModelAdapter.public func cancel(requestId: String): Bool
+cactor_adapters :: FileModelAdapter.public func complete(request: ModelRequest): TypedPromise<ModelReply>
+cactor_adapters :: FileModelAdapter.public func ledger(): Array<ModelLedgerEntry>
+cactor_adapters :: FileModelAdapter.public func stream(request: ModelRequest): TypedPromise<Array<ModelChunk>>
+cactor_adapters :: FileModelAdapter.public init(basePath: String)
+cactor_adapters :: JsonFormatException.public init(message: String)
+cactor_adapters :: JsonNode.public func asArray(): Option<Array<JsonNode>>
+cactor_adapters :: JsonNode.public func asBool(): Option<Bool>
+cactor_adapters :: JsonNode.public func asInt(): Option<Int64>
+cactor_adapters :: JsonNode.public func asString(): Option<String>
+cactor_adapters :: JsonNode.public func encode(): String
+cactor_adapters :: JsonNode.public func get(key: String): Option<JsonNode>
+cactor_adapters :: JsonNode.public func toString(): String
+cactor_adapters :: JsonNode.public static func parse(text: String): JsonNode
+cactor_adapters :: JsonNode.| JArr(Array<JsonNode>)
+cactor_adapters :: JsonNode.| JBool(Bool)
+cactor_adapters :: JsonNode.| JInt(Int64)
+cactor_adapters :: JsonNode.| JNull
+cactor_adapters :: JsonNode.| JObj(Array<(String, JsonNode)>)
+cactor_adapters :: JsonNode.| JStr(String)
+cactor_adapters :: McpClient.public func callTool(toolName: String, argsJson: String, authorizer: ToolAuthorizer, context: ToolCallContext): McpToolCallResult
+cactor_adapters :: McpClient.public func initialize(): McpClientInfo
+cactor_adapters :: McpClient.public func listTools(): Array<McpToolInfo>
+cactor_adapters :: McpClient.public func toString(): String
+cactor_adapters :: McpClient.public init(transport: McpTransport, path!: String = "", clientName!: String = "", clientVersion!: String = "", localCredential!: Option<String>= None<String>)
+cactor_adapters :: McpClientException.public init(message: String)
+cactor_adapters :: McpClientInfo.public func toString(): String
+cactor_adapters :: McpClientInfo.public init(protocolVersion: String, serverName: String, serverVersion: String, toolsSupported: Bool)
+cactor_adapters :: McpClientInfo.public let protocolVersion: String
+cactor_adapters :: McpClientInfo.public let serverName: String
+cactor_adapters :: McpClientInfo.public let serverVersion: String
+cactor_adapters :: McpClientInfo.public let toolsSupported: Bool
+cactor_adapters :: McpProtocolException.public init(message: String)
+cactor_adapters :: McpRpcException.public init(code: Int64, message: String)
+cactor_adapters :: McpRpcException.public let code: Int64
+cactor_adapters :: McpServerTransport.public func send(path: String, request: McpWireRequest): McpWireResponse
+cactor_adapters :: McpServerTransport.public init(server: McpServer)
+cactor_adapters :: McpToolArgumentException.public init(message: String)
+cactor_adapters :: McpToolCallResult.public func toString(): String
+cactor_adapters :: McpToolCallResult.public init(text: String, isError: Bool)
+cactor_adapters :: McpToolCallResult.public let isError: Bool
+cactor_adapters :: McpToolCallResult.public let text: String
+cactor_adapters :: McpToolForbiddenException.public init(toolName: String, reason: String)
+cactor_adapters :: McpToolInfo.public func toString(): String
+cactor_adapters :: McpToolInfo.public init(name: String, description: String, inputSchemaJson: String)
+cactor_adapters :: McpToolInfo.public let description: String
+cactor_adapters :: McpToolInfo.public let inputSchemaJson: String
+cactor_adapters :: McpToolInfo.public let name: String
+cactor_adapters :: McpTransport.func send(path: String, request: McpWireRequest): McpWireResponse
+cactor_adapters :: McpTransportException.public init(status: Int64, message: String)
+cactor_adapters :: McpWireRequest.public func toString(): String
+cactor_adapters :: McpWireRequest.public init(body: String, headers!: HashMap<String, String>= HashMap<String, String>())
+cactor_adapters :: McpWireRequest.public let body: String
+cactor_adapters :: McpWireRequest.public let headers: HashMap<String, String>
+cactor_adapters :: McpWireResponse.public func toString(): String
+cactor_adapters :: McpWireResponse.public init(status: Int64, body: String)
+cactor_adapters :: McpWireResponse.public let body: String
+cactor_adapters :: McpWireResponse.public let status: Int64
+cactor_adapters :: MemoryModelAdapter.public func cancel(requestId: String): Bool
+cactor_adapters :: MemoryModelAdapter.public func complete(request: ModelRequest): TypedPromise<ModelReply>
+cactor_adapters :: MemoryModelAdapter.public func fail(requestId: String, reason: String): Bool
+cactor_adapters :: MemoryModelAdapter.public func history(): Array<ModelLedgerEntry>
+cactor_adapters :: MemoryModelAdapter.public func stream(request: ModelRequest): TypedPromise<Array<ModelChunk>>
+cactor_adapters :: MemoryModelAdapter.public func succeed(requestId: String, outputText: String, tokensUsed!: Int64 = 16): Bool
+cactor_adapters :: MemoryModelAdapter.public init(manual!: Bool = false, autoFailWith!: Option<String>= None<String>)
+cactor_adapters :: ModelCancelledException.public init(requestId: String)
+cactor_adapters :: ModelChunk.public func toString(): String
+cactor_adapters :: ModelChunk.| ModelCancelledChunk
+cactor_adapters :: ModelChunk.| ModelDelta(String)
+cactor_adapters :: ModelChunk.| ModelDone(String)
+cactor_adapters :: ModelChunk.| ModelError(String)
+cactor_adapters :: ModelLedgerEntry.public func toString(): String
+cactor_adapters :: ModelLedgerEntry.public init(requestId: String, tenant: String, model: String, promptDigest: String, paramsDigest: String, outputDigest: String, tokensUsed: Int64, status: ModelReplyStatus)
+cactor_adapters :: ModelLedgerEntry.public let model: String
+cactor_adapters :: ModelLedgerEntry.public let outputDigest: String
+cactor_adapters :: ModelLedgerEntry.public let paramsDigest: String
+cactor_adapters :: ModelLedgerEntry.public let promptDigest: String
+cactor_adapters :: ModelLedgerEntry.public let requestId: String
+cactor_adapters :: ModelLedgerEntry.public let status: ModelReplyStatus
+cactor_adapters :: ModelLedgerEntry.public let tenant: String
+cactor_adapters :: ModelLedgerEntry.public let tokensUsed: Int64
+cactor_adapters :: ModelPort.func cancel(requestId: String): Bool
+cactor_adapters :: ModelPort.func complete(request: ModelRequest): TypedPromise<ModelReply>
+cactor_adapters :: ModelPort.func stream(request: ModelRequest): TypedPromise<Array<ModelChunk>>
+cactor_adapters :: ModelReply.public func toString(): String
+cactor_adapters :: ModelReply.public init(requestId: String, status: ModelReplyStatus, outputDigest: String, outputText!: String = "", tokensUsed!: Int64 = 0)
+cactor_adapters :: ModelReply.public let outputDigest: String
+cactor_adapters :: ModelReply.public let outputText: String
+cactor_adapters :: ModelReply.public let requestId: String
+cactor_adapters :: ModelReply.public let status: ModelReplyStatus
+cactor_adapters :: ModelReply.public let tokensUsed: Int64
+cactor_adapters :: ModelReplyStatus.public func toString(): String
+cactor_adapters :: ModelReplyStatus.public operator func
+cactor_adapters :: ModelReplyStatus.public operator func !=(other: ModelReplyStatus): Bool
+cactor_adapters :: ModelReplyStatus.| ModelCancelled
+cactor_adapters :: ModelReplyStatus.| ModelFailed
+cactor_adapters :: ModelReplyStatus.| ModelOk
+cactor_adapters :: ModelRequest.public func toString(): String
+cactor_adapters :: ModelRequest.public init(requestId: String, tenant: String, model: String, promptDigest: String, paramsDigest!: String = "", payload!: String = "", maxTokens!: Int64 = 0, deadlineAt!: Int64 = 0)
+cactor_adapters :: ModelRequest.public let deadlineAt: Int64
+cactor_adapters :: ModelRequest.public let maxTokens: Int64
+cactor_adapters :: ModelRequest.public let model: String
+cactor_adapters :: ModelRequest.public let paramsDigest: String
+cactor_adapters :: ModelRequest.public let payload: String
+cactor_adapters :: ModelRequest.public let promptDigest: String
+cactor_adapters :: ModelRequest.public let requestId: String
+cactor_adapters :: ModelRequest.public let tenant: String
+cactor_adapters :: ModelRequestException.public init(message: String)
+cactor_adapters :: RecordingMcpTransport.public func count(): Int64
+cactor_adapters :: RecordingMcpTransport.public func recorded(): Array<McpWireRequest>
+cactor_adapters :: RecordingMcpTransport.public func send(path: String, request: McpWireRequest): McpWireResponse
+cactor_adapters :: RecordingMcpTransport.public init(inner: McpTransport)
+cactor_adapters :: TenantIsolationException.public init(message: String)
+cactor_adapters :: TenantStreamScope.public func append(name: String, payload: String, producerId!: String = ""): Int64
+cactor_adapters :: TenantStreamScope.public func delete(name: String): Unit
+cactor_adapters :: TenantStreamScope.public func exists(name: String): Bool
+cactor_adapters :: TenantStreamScope.public func pathOf(name: String): String
+cactor_adapters :: TenantStreamScope.public func readByPath(path: String, fromOffset: Int64, maxRows!: Int64 = 64): StreamRead
+cactor_adapters :: TenantStreamScope.public func readPage(name: String, fromOffset: Int64, maxRows!: Int64 = 64): StreamRead
+cactor_adapters :: TenantStreamScope.public func resume(name: String, nextOffsetFromLastPage: Int64, maxRows!: Int64 = 64): StreamRead
+cactor_adapters :: TenantStreamScope.public func stream(name: String, ttlSeconds!: Int64 = 0): DurableStream
+cactor_adapters :: TenantStreamScope.public func tenant(): String
+cactor_adapters :: TenantStreamScope.public func toString(): String
+cactor_adapters :: TenantStreamScope.public init(registry: DurableStreamRegistry, tenant: String)
+cactor_adapters :: ToolAuthorizer.func authorize(toolName: String, argsJson: String): Bool
+cactor_adapters :: ToolCallContext.public func toString(): String
+cactor_adapters :: ToolCallContext.public init(tenant: String, subject: String, callerToken!: Option<String>= None<String>)
+cactor_adapters :: ToolCallContext.public let callerToken: Option<String>
+cactor_adapters :: ToolCallContext.public let subject: String
+cactor_adapters :: ToolCallContext.public let tenant: String
+cactor_adapters :: public class A2AArtifact <: ToString
+cactor_adapters :: public class A2ABridge
+cactor_adapters :: public class A2AMessage <: ToString
+cactor_adapters :: public class A2AProtocolException <: Exception
+cactor_adapters :: public class A2ATask <: ToString
+cactor_adapters :: public class AllowListAuthorizer <: ToolAuthorizer
+cactor_adapters :: public class FileModelAdapter <: ModelPort
+cactor_adapters :: public class JsonFormatException <: Exception
+cactor_adapters :: public class McpClient <: ToString
+cactor_adapters :: public class McpClientInfo <: ToString
+cactor_adapters :: public class McpProtocolException <: McpClientException
+cactor_adapters :: public class McpRpcException <: McpClientException
+cactor_adapters :: public class McpServerTransport <: McpTransport
+cactor_adapters :: public class McpToolArgumentException <: McpClientException
+cactor_adapters :: public class McpToolCallResult <: ToString
+cactor_adapters :: public class McpToolForbiddenException <: McpClientException
+cactor_adapters :: public class McpToolInfo <: ToString
+cactor_adapters :: public class McpTransportException <: McpClientException
+cactor_adapters :: public class McpWireRequest <: ToString
+cactor_adapters :: public class McpWireResponse <: ToString
+cactor_adapters :: public class MemoryModelAdapter <: ModelPort
+cactor_adapters :: public class ModelCancelledException <: Exception
+cactor_adapters :: public class ModelLedgerEntry <: ToString
+cactor_adapters :: public class ModelReply <: ToString
+cactor_adapters :: public class ModelRequest <: ToString
+cactor_adapters :: public class ModelRequestException <: Exception
+cactor_adapters :: public class RecordingMcpTransport <: McpTransport
+cactor_adapters :: public class TenantIsolationException <: Exception
+cactor_adapters :: public class TenantStreamScope <: ToString
+cactor_adapters :: public class ToolCallContext <: ToString
+cactor_adapters :: public enum A2ATaskState <: ToString & Equatable<A2ATaskState>
+cactor_adapters :: public enum JsonNode <: ToString
+cactor_adapters :: public enum ModelChunk <: ToString
+cactor_adapters :: public enum ModelReplyStatus <: ToString & Equatable<ModelReplyStatus>
+cactor_adapters :: public func jget(node: JsonNode, key: String): JsonNode
+cactor_adapters :: public func jisObject(node: JsonNode): Bool
+cactor_adapters :: public func jstr(node: JsonNode, key: String, fallback!: String = ""): String
+cactor_adapters :: public interface McpTransport
+cactor_adapters :: public interface ModelPort
+cactor_adapters :: public interface ToolAuthorizer
+cactor_adapters :: public open class McpClientException <: Exception

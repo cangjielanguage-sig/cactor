@@ -387,5 +387,10 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `w11_partition` | — | multi-process：由 tools/w11_partition_e2e.py 独立进程编排（多节点副本集） |
 | `w12_federation` | — | multi-process：由 tools/w12_federation_e2e.py 独立进程编排（区域目录 + 域登记/网关/迁移 + 同二进制三拓扑） |
 | `w13_dx` | ✅ 运行 | 自检退出码 0 |
+| `w14_agent` | — | multi-process：由 tools/w14_agent_e2e.py 独立进程编排（多个崩溃切点 flow/status/resume） |
+| `w15_ports` | ✅ 运行 | 自检退出码 0 |
+| `w16_tasks` | ✅ 运行 | 自检退出码 0 |
+| `w17_ops` | ✅ 运行 | 自检退出码 0 |
+| `w20_recovery` | — | multi-process：由 tools/w20_release_acceptance.py 独立进程编排（恢复演练/升级回滚/兼容矩阵） |
 
 <!-- END:example-index -->
