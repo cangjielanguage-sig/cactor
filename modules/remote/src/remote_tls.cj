@@ -33,6 +33,9 @@ import stdx.crypto.common.{Certificate, PrivateKey}
 import stdx.net.tls.{TlsSocket, TlsServerConfig, TlsClientConfig, TlsClientIdentificationMode}
 import stdx.net.tls.common.{CertificateVerifyMode, TlsVersion}
 
+// 握手在校验回调所在线程完成；校验通过时记录对端主体，随后由传输层在同一线程取走
+let VERIFIED_SUBJECT: ThreadLocal<String> = ThreadLocal<String>()
+
 /** 只信任配置的 CA 的证书链校验（两端共用）；失败次数供诊断与测试 */
 class TrustedCaVerifier {
     private let base: VerifyOption
@@ -47,9 +50,15 @@ class TrustedCaVerifier {
 
     /** chain：对端出示的证书链，叶子证书在前 */
     func verify(chain: Array<Certificate>): Bool {
-        let ok = verifyX509(toX509(chain))
+        let certs = toX509(chain)
+        let ok = verifyX509(certs)
         if (!ok) {
             rejected.fetchAdd(1)
+        } else {
+            match (certs[0].subject.commonName) {
+                case Some(cn) => VERIFIED_SUBJECT.set(cn)
+                case None => ()
+            }
         }
         ok
     }
@@ -159,6 +168,14 @@ public class RemoteTls <: TransportSecurity {
         mutual
     }
 
+    /** 本端证书的主体（CN），用于证书轮换时的主体判定 */
+    public func certificateSubject(): String {
+        match (chain[0].subject.commonName) {
+            case Some(cn) => cn
+            case None => subject
+        }
+    }
+
     /** 本端证书校验失败的次数（对端证书不是信任的 CA 签发、已过期或不是 X.509） */
     public func rejectedPeerCertificates(): Int64 {
         verifier.rejected.load()
@@ -174,6 +191,18 @@ public class RemoteTls <: TransportSecurity {
 
     public func secureInbound(socket: TcpSocket, timeout: Duration): StreamingSocket {
         handshake(TlsSocket.server(socket, serverConfig: serverConfig), timeout)
+    }
+
+    /**
+     * 取走本线程最近一次握手校验通过的对端主体。只采信本端 CA 校验回调看到的证书：
+     * 仓颉 1.2 的 stdx 未开放 peerCertificate，直接读 certificate 无法区分本端与对端。
+     * 单向认证或会话恢复跳过证书校验时返回 None
+     */
+    public func takePeerSubject(): Option<String> {
+        match (VERIFIED_SUBJECT.get()) {
+            case Some(cn) where cn.isEmpty() => None<String>
+            case other => other
+        }
     }
 
     private static func handshake(t: TlsSocket, timeout: Duration): StreamingSocket {

@@ -59,6 +59,14 @@ NOT_RUN = {
     "micro_benchmark": "measurement：仓颉原语微基准，供 bench/compare.sh 使用",
     "idle_probe": "measurement：空闲调度探测（3 秒采样），用于调参而非门禁",
     "mem_profile": "measurement：内存剖析，输出为参考值",
+    # ---- W06–W12 端到端示例：需要独立进程编排，由 tools/wXX_*_e2e.py 运行 ----
+    "ownership_directory": "multi-process：由 tools/w06_ownership_e2e.py 独立进程编排（目录服务与客户端各起进程）",
+    "w07_migration": "multi-process：由 tools/w07_migration_e2e.py 独立进程编排（导出/导入/回退三进程）",
+    "w08_discovery": "multi-process：由 tools/w08_discovery_e2e.py 独立进程编排（引导文件 + 真实 TCP 发现）",
+    "w09_mux": "multi-process：由 tools/w09_transport_e2e.py 独立进程编排（多路流/数据报/MTU 监听端）",
+    "w10_p2p": "multi-process：由 tools/w10_p2p_e2e.py 独立进程编排（中继与 DHT 服务）",
+    "w11_partition": "multi-process：由 tools/w11_partition_e2e.py 独立进程编排（多节点副本集）",
+    "w12_federation": "multi-process：由 tools/w12_federation_e2e.py 独立进程编排（区域目录 + 域登记/网关/迁移 + 同二进制三拓扑）",
 }
 
 EX_BIN = re.compile(r"cactor_examples\.([a-z0-9_]+)")

@@ -68,6 +68,59 @@ func f5ReadFrame(s: TcpSocket): Array<UInt8> {
 
 @Test
 public class WireProtocolF5Test {
+    @TestCase
+    public func connectionScopedReassembly(): Unit {
+        let node = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let receiver = node.getReceiver()
+        @ExpectThrows[IllegalArgumentException](receiver.configureReassembly(0, 2, T5S))
+        receiver.configureReassembly(6, 2, Duration.second * 2)
+        node.start()
+        let a = TcpSocket("127.0.0.1", UInt16(node.getLocalAddress().port))
+        let b = TcpSocket("127.0.0.1", UInt16(node.getLocalAddress().port))
+        let send = { socket: TcpSocket, id: String, index: Int64, total: Int64, bytes: Array<UInt8> =>
+            let part = ChunkedPayload(id, index, total, CHUNK_TARGET, bytes)
+            socket.write(encodeFrame(NetworkMessageSerializer().serialize(NetworkMessage(CHUNK_TARGET, part, None<String>))))
+        }
+        try {
+            @ExpectThrows[IllegalStateException](receiver.configureReassembly(4, 1, T5S))
+            var port = 7400
+            for (socket in [a, b]) {
+                port++
+                socket.connect()
+                socket.readTimeout = T5S
+                socket.write(encodeFrame("HELLO|1|127.0.0.1:${port}|99|0|${node.getLocalAddress().toString()}|-".toArray()))
+                @Assert(String.fromUtf8(f5ReadFrame(socket)).startsWith("HELLO-ACK"))
+                send(socket, "same", 0, 2, [1u8, 2u8])
+            }
+            @Assert(awaitCondition(T5S, { => receiver.reassemblyStats()[0] == 2 }))
+            send(b, "same", 0, 2, [1u8, 2u8])
+            send(b, "extra", 0, 2, [1u8])
+            @Assert(awaitCondition(T5S, { => receiver.reassemblyStats()[2] == 1 }))
+            @Expect(receiver.reassemblyStats()[1], 4)
+            a.close()
+            @Assert(awaitCondition(Duration.second, { => receiver.reassemblyStats()[1] == 2 }))
+            @Expect(receiver.reassemblyStats()[3], 0)
+            send(b, "large", 0, 2, [1u8, 2u8, 3u8, 4u8, 5u8])
+            send(b, "same", 1, 3, [1u8])
+            send(b, "conflict", 0, 2, [1u8])
+            send(b, "conflict", 0, 2, [2u8])
+            @Assert(awaitCondition(T5S, { => receiver.reassemblyStats()[2] == 4 }))
+            @Expect(receiver.reassemblyStats()[1], 0)
+            send(b, "missing", 1, 2, [1u8])
+            @Assert(awaitCondition(T5S, { => receiver.reassemblyStats()[3] == 1 }))
+            @Expect(receiver.reassemblyStats()[0], 0)
+            @Expect(receiver.reassemblyStats()[1], 0)
+            send(b, "stop", 0, 2, [3u8])
+            @Assert(awaitCondition(T5S, { => receiver.reassemblyStats()[1] == 1 }))
+            node.stop()
+            @Expect(receiver.reassemblyStats()[1], 0)
+        } finally {
+            a.close()
+            b.close()
+            node.stop()
+        }
+    }
+
     /** 握手协商单帧上限；大消息按协商值分片送达，不触发 FrameTooLarge */
     @TestCase
     public func handshakeNegotiatesMaxFrameBytes(): Unit {

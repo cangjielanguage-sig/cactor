@@ -19,11 +19,13 @@ import std.collection.*
 import std.math.*
 import cactor_foundation.logging.{Logger, Logging, LogRateLimiter}
 
-public class TcpTransport <: NetworkTransport {
+public class TcpTransport <: TransportWithHealth {
     private let requestedAddress: NetworkAddress
     private var boundPort: Int32
     private let isRunning: AtomicBool
     private var dataHandler: Option<(Array<UInt8>) -> Unit>
+    private let inboundSequence = AtomicInt64(1)
+    private var connectionHandler: Option<((InboundConnection, Array<UInt8>) -> Unit, (Int64) -> Unit)> = None
     private let mutex: Mutex
     private var server: Option<TcpServerSocket>
     private let outbound: HashMap<String, OutboundConnection>
@@ -188,6 +190,16 @@ public class TcpTransport <: NetworkTransport {
     public func setDataHandler(handler: (Array<UInt8>) -> Unit): Unit {
         synchronized(mutex) {
             dataHandler = Some(handler)
+            connectionHandler = None
+        }
+    }
+
+    /** 启动前设置。编号只在当前传输实例中唯一，不能用于认证；证书主体由安全层给出。 */
+    public func setConnectionHandler(onFrame: (InboundConnection, Array<UInt8>) -> Unit, onClose: (Int64) -> Unit): Unit {
+        synchronized(mutex) {
+            if (isRunning.load()) { throw IllegalStateException("请在 TCP 启动前设置连接回调") }
+            connectionHandler = Some((onFrame, onClose))
+            dataHandler = None
         }
     }
 
@@ -276,6 +288,36 @@ public class TcpTransport <: NetworkTransport {
 
     public func isActive(): Bool {
         isRunning.load()
+    }
+
+    /** 本传输自身的健康状态（不产生网络流量） */
+    public func health(): TransportHealth {
+        if (!isRunning.load()) {
+            return TransportHealth(false, "传输未启动", 0)
+        }
+        let failures = counters.consecutiveConnectFailures.load()
+        if (failures > 0) {
+            TransportHealth(false, "连续连接失败 ${failures} 次", failures)
+        } else {
+            TransportHealth(true, "", 0)
+        }
+    }
+
+    /**
+     * 主动探测到 peer 是否可达：做一次真实的 TCP 连接尝试（用完即弃，不影响既有连接）。
+     * 失败累计连续失败次数；成功清零。回退路由用它判断主链路是不是真的不通了。
+     */
+    public func probeHealth(peer: NetworkAddress, timeout: Duration): TransportHealth {
+        try {
+            let s = TcpSocket(peer.host, UInt16(peer.port))
+            s.connect(timeout: timeout)
+            s.close()
+            counters.consecutiveConnectFailures.store(0)
+            TransportHealth(true, "", 0)
+        } catch (e: Exception) {
+            let n = counters.consecutiveConnectFailures.fetchAdd(1) + 1
+            TransportHealth(false, "连接 ${peer.toString()} 失败: ${e.message}", n)
+        }
     }
 
     /** 已入队的帧数（含之后因连接失败被丢弃的） */
@@ -403,10 +445,13 @@ public class TcpTransport <: NetworkTransport {
     private func readLoop(client: Channel): Unit {
         let header = Array<UInt8>(4, repeat: 0)
         let reader = FrameReader(client)
+        var subject = None<String>
         if (let Some(sec) <- currentSecurity()) {
             // 明文连接、证书不通过或握手超时：断开，帧不会交给握手与数据回调
             let ok = try {
-                client.upgrade(sec.secureInbound(client.raw, HANDSHAKE_READ_TIMEOUT))
+                let secured = sec.secureInbound(client.raw, HANDSHAKE_READ_TIMEOUT)
+                client.upgrade(secured)
+                subject = try { sec.takePeerSubject() } catch (_: Exception) { None<String> }
                 counters.securedConnections.fetchAdd(1)
                 true
             } catch (e: Exception) {
@@ -423,7 +468,7 @@ public class TcpTransport <: NetworkTransport {
             }
         }
         if (let Some(h) <- currentHandshake()) {
-            if (!acceptHandshake(client, reader, h)) {
+            if (!acceptHandshake(client, reader, h, subject)) {
                 counters.handshakeRejected.fetchAdd(1)
                 synchronized(mutex) {
                     inbound.removeIf({ c => refEq(c, client) })
@@ -432,6 +477,13 @@ public class TcpTransport <: NetworkTransport {
                 return
             }
         }
+        // 仅在连接建立时复制握手结果，不能从业务帧或后续重连的对端表推断。
+        var peer = None<String>
+        synchronized(mutex) {
+            for ((channel, key) in inboundPeers where refEq(channel, client)) { peer = Some(key) }
+        }
+        let connection = InboundConnection(inboundSequence.fetchAdd(1), peer, subject)
+        let callbacks = synchronized(mutex) { connectionHandler }
         try {
             while (isRunning.load()) {
                 if (!reader.readFully(header)) {
@@ -460,7 +512,7 @@ public class TcpTransport <: NetworkTransport {
                 // 对端在帧中途 RST 或停机关闭 socket 时 read 会抛异常，漏还一次就永久少一帧的预算
                 var delivered = false
                 try {
-                    delivered = readAndDeliver(reader, len)
+                    delivered = readAndDeliver(reader, len, connection)
                 } finally {
                     counters.releaseInboundBytes(len)
                 }
@@ -477,10 +529,11 @@ public class TcpTransport <: NetworkTransport {
             inboundPeers.removeIf({ p => refEq(p[0], client) })
         }
         client.close()
+        if (let Some(pair) <- callbacks) { pair[1](connection.id) }
     }
 
     /** 在帧时限内读完负载并交给回调；对端关闭返回 false，超时与 I/O 异常向上抛出以关闭连接 */
-    private func readAndDeliver(reader: FrameReader, len: Int64): Bool {
+    private func readAndDeliver(reader: FrameReader, len: Int64, connection: InboundConnection): Bool {
         let payload = Array<UInt8>(len, repeat: 0)
         if (len > 0) {
             let deadline = MonoTime.now() + limits.inboundFrameReadTimeout
@@ -499,23 +552,26 @@ public class TcpTransport <: NetworkTransport {
             }
         }
         framesReceived.fetchAdd(1)
-        let handler = synchronized(mutex) { dataHandler }
-        if (let Some(h) <- handler) {
-            try {
+        let (handler, callbacks) = synchronized(mutex) { (dataHandler, connectionHandler) }
+        try {
+            if (let Some(pair) <- callbacks) {
+                pair[0](connection, payload)
+            } else if (let Some(h) <- handler) {
                 h(payload)
-            } catch (e: Exception) {
-                log_transport.error("TCP 数据处理回调失败: ${e.message}")
             }
+        } catch (e: Exception) {
+            log_transport.error("TCP 数据处理回调失败: ${e.message}")
         }
         true
     }
 
     /** 入站握手：限时读第一帧交给 accept，通过则回应答帧并登记对端标识 */
-    private func acceptHandshake(client: Channel, reader: FrameReader, h: TransportHandshake): Bool {
+    private func acceptHandshake(client: Channel, reader: FrameReader, h: TransportHandshake,
+        subject: Option<String>): Bool {
         try {
             client.setReadTimeout(HANDSHAKE_READ_TIMEOUT)
             let accepted = match (readFrameLimited(reader, MAX_HANDSHAKE_FRAME)) {
-                case Some(first) => h.accept(first)
+                case Some(first) => h.acceptWithPeer(first, subject)
                 case None => None<(Array<UInt8>, String)>
             }
             client.setReadTimeout(None)

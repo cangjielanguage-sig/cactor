@@ -493,9 +493,10 @@ public let DEFAULT_PRUNING_MARKER_TTL: Duration = Duration.hour * 6
 
 /**
  * Replicator 协议版本：2 = 增量 / 整值报文带（来源, 键）序号（DL / DQ），一致性读写与反熵报文附带 pruning 标记（E64）。
+ * 3 = 所有报文以版本、类型、远程地址和启动 UID 开头，含原先无来源的反熵整值 S。
  * 作为内置兼容键 cactor.ddata.protocol 参与集群加入检查（E42）：报文格式不同的节点不能混部
  */
-public let REPLICATOR_PROTOCOL_VERSION: String = "2"
+public let REPLICATOR_PROTOCOL_VERSION: String = "3"
 
 /** 默认每隔多久检查一次 pruning（扫描全部键；Akka 默认 120 s，这里的扫描只看节点集合，代价小得多） */
 public let DEFAULT_PRUNING_INTERVAL: Duration = Duration.second * 5

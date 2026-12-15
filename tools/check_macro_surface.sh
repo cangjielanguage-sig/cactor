@@ -7,13 +7,14 @@
 #   @actorReceive  —— @actor 的兼容别名（保留一个版本周期）
 #   @Message       —— 生成 messageType、二进制编解码器、registerCodec
 #   @StateMachine  —— 状态枚举 + 转换表 → 状态机骨架与编译期检查
+#   @Protocol      —— 类型协议（枚举即协议）→ 稳定编号清单、ProtocolMessage 与协议 codec（W13）
 # 说明：原计划的 @within / @retry 因属性宏表达式歧义（§12 假设 B 证伪）改为运行时组合子
 #       （cactor_core.dsl.within / retry），因此不再出现在宏包里。
 set -uo pipefail
 
 cd "$(dirname "$0")/.."
 
-ALLOWED="actor actorReceive Message StateMachine"
+ALLOWED="actor actorReceive Message StateMachine Protocol"
 
 # 不用 mapfile / readarray：它们是 bash 4+ 内建，而 macOS 自带的 /bin/bash 是 3.2。
 # tools/ci.sh 用 `bash tools/...` 调子脚本时拿到的是 PATH 里的 bash（本机 3.2），

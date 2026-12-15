@@ -26,5 +26,6 @@ macro package cactor_macros
 public import cactor_macros.message.*
 public import cactor_macros.actormacro.*
 public import cactor_macros.statemachine.*
+public import cactor_macros.protocol.*
 // 注意：宏包内不能再有与宏同名的子包/顶层声明（如名为 actor 的子包会与宏 @actor 冲突：
 // "top-level declaration 'actor' is conflicted with possible sub-package"），故子包命名为 actormacro。

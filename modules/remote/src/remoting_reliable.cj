@@ -264,7 +264,7 @@ func parseChannelPrefix(prefix: String): Option<(String, UInt64)> {
 
 class InChannel {
     var expected: Int64 = 1
-    let buffer = HashMap<Int64, ReliableEnvelope>()
+    let buffer = HashMap<Int64, (ReliableEnvelope, String, Option<String>, Option<String>)>()
     var duplicates: Int64 = 0
 }
 
@@ -355,6 +355,11 @@ class RemoteHandshake <: TransportHandshake {
     }
 
     public func accept(hello: Array<UInt8>): Option<(Array<UInt8>, String)> {
+        acceptWithPeer(hello, None<String>)
+    }
+
+    /** 带 TLS 对端证书主体。主体与配置的地址要求不符时拒绝，不进入成员或 CRDT 状态 */
+    public func acceptWithPeer(hello: Array<UInt8>, subject: Option<String>): Option<(Array<UInt8>, String)> {
         let parts = String.fromUtf8(hello).split("|")
         if (parts.size != 7 || parts[0] != HELLO_KIND || parts[1] != HANDSHAKE_VERSION) {
             return core.rejectHandshake("非法的握手帧")
@@ -365,13 +370,16 @@ class RemoteHandshake <: TransportHandshake {
             case None => return core.rejectHandshake("握手中的启动标识非法")
         }
         let body = "${parts[0]}|${parts[1]}|${addr}|${uidText}|${tsText}|${parts[5]}"
-        if (!core.verifyMac(body, mac, tsText)) {
+        if (!core.verifyInbound(body, mac, tsText)) {
             return core.rejectHandshake("来自 ${addr} 的握手鉴权失败")
         }
         // 鉴权之后再看协议版本：未鉴权的帧不值得记录版本拒绝原因
         let wire = core.parseWireField(parts[5])
         if (let Some(reason) <- core.wireRejection(addr, wire)) {
             return core.rejectHandshake(reason)
+        }
+        if (!core.subjectAccepted(addr, quarantineKey(addr, uid), subject)) {
+            return core.rejectHandshake("${addr} 的连接证书主体与配置不符")
         }
         if (!core.admitPeer(addr, uid, inbound: true)) {
             return core.rejectHandshake("${addr}#${uid} 已被隔离或对端状态容量已满")
@@ -384,6 +392,11 @@ class RemoteHandshake <: TransportHandshake {
     }
 
     public func confirm(peer: NetworkAddress, reply: Array<UInt8>): Bool {
+        confirmWithPeer(peer, reply, None<String>)
+    }
+
+    /** 带服务端证书主体；与配置要求不符时不确认连接 */
+    public func confirmWithPeer(peer: NetworkAddress, reply: Array<UInt8>, subject: Option<String>): Bool {
         let parts = String.fromUtf8(reply).split("|")
         if (parts.size != 7 || parts[0] != HELLO_ACK_KIND || parts[1] != HANDSHAKE_VERSION) {
             core.rejectHandshake("${peer.toString()} 的握手应答非法") |> ignoreRejected
@@ -401,6 +414,10 @@ class RemoteHandshake <: TransportHandshake {
         }
         if (let Some(reason) <- core.wireRejection(peer.toString(), wire)) {
             core.rejectHandshake(reason) |> ignoreRejected
+            return false
+        }
+        if (!core.subjectAccepted(peer.toString(), quarantineKey(peer.toString(), uid), subject)) {
+            core.rejectHandshake("${peer.toString()} 的证书主体与配置不符") |> ignoreRejected
             return false
         }
         if (!core.admitPeer(peer.toString(), uid)) {
@@ -434,6 +451,15 @@ public class RemotingCore {
     let receiver: SimpleRemoteReceiver
     private var managerValue: Option<SimpleRemoteManager> = None<SimpleRemoteManager>
     private var settings: RemotingSettings = RemotingSettings.defaults()
+    private var inboundVerified = false
+
+    func verifyInbound(body: String, mac: String, timestamp: String): Bool {
+        synchronized(lock) {
+            if (!verifyMac(body, mac, timestamp)) { return false }
+            inboundVerified = true
+            true
+        }
+    }
     private let lock = Mutex()
     private let running = AtomicBool(false)
     private let incarnation: UInt64
@@ -478,6 +504,49 @@ public class RemotingCore {
     let gaveUp = AtomicInt64(0)
     let peerRestarts = AtomicInt64(0)
     let handshakesRejected = AtomicInt64(0)
+    // 地址 -> 该地址必须出示的证书主体；以及握手实际看到的 "地址#uid" -> 主体
+    private let expectedSubjects = HashMap<String, String>()
+    private let observedSubjects = HashMap<String, String>()
+
+    /** 登记某地址的 TLS 证书主体。只影响之后的握手；None 表示不要求 */
+    func requirePeerSubject(address: String, subject: String): Unit {
+        if (subject.isEmpty()) {
+            throw IllegalArgumentException("证书主体不能为空")
+        }
+        synchronized(lock) { expectedSubjects[address] = subject }
+    }
+
+    /** 握手时核对本次连接的主体；未配置要求时接受，但仍记录观察值 */
+    private func subjectAcceptedLocked(address: String, peerKey: String, subject: Option<String>): Bool {
+        match (subject) {
+            // 观察值是诊断信息：容量与已知对端一致，满了就不再记录，不能因此拒绝合法连接
+            case Some(s) => if (observedSubjects.contains(peerKey) || observedSubjects.size < settings.maxKnownPeers) {
+                observedSubjects[peerKey] = s
+            }
+            case None => ()
+        }
+        match (expectedSubjects.get(address)) {
+            case Some(expected) =>
+                match (subject) {
+                    case Some(s) => s == expected
+                    case None => false
+                }
+            case None => true
+        }
+    }
+
+    func observedSubject(peerKey: String): Option<String> {
+        synchronized(lock) { observedSubjects.get(peerKey) }
+    }
+
+    func subjectAccepted(address: String, peerKey: String, subject: Option<String>): Bool {
+        synchronized(lock) {
+            if (settings.requirePeerSubject && subject.isNone()) {
+                return false
+            }
+            subjectAcceptedLocked(address, peerKey, subject)
+        }
+    }
     // 节点级预算满额而丢弃的消息数
     let nodeBudgetDropped = AtomicInt64(0)
     // 因对端启动标识已被隔离而拒绝的旧代信封数
@@ -507,6 +576,9 @@ public class RemotingCore {
     var wireListener: Option<(WireIncompatibleEvent) -> Unit> = None<(WireIncompatibleEvent) -> Unit>
     // 可靠消息放弃监听（G1-13）：编码失败、通道/预算满额被拒的消息经此交给集成层（默认无监听，转发到系统死信）
     private let droppedListeners = ArrayList<(DroppedMessageEvent) -> Unit>()
+    // W05 processed 级确认：接收端收件箱（按 (通道, seq) 去重）与待回 PROC-ACK 登记
+    let inbox = IdempotentInbox()
+    let processedAcks = ProcessedAckRegistry()
     // P1-17：未注册监听时至少让丢失可见（限速 WARN）。独立使用远程模块不再只能靠计数器发现丢消息
     private let droppedWarn = LogRateLimiter(10, Duration.minute)
     // F5：GoAway 收发与超限帧计数；lastGoAway 供诊断与测试断言原因
@@ -543,6 +615,10 @@ public class RemotingCore {
 
     func configure(s: RemotingSettings): Unit {
         synchronized(lock) {
+            // 允许先绑定随机端口再配置，但不能把已通过明文握手的连接升级成已认证会话。
+            if (inboundVerified && s.secureCookie != settings.secureCookie) {
+                throw IllegalStateException("首次入站验证后修改共享密钥需要新建远程管理器")
+            }
             // 缩容不能靠删除序号/去重状态完成，必须在覆盖旧设置前拒绝。
             if (outChannels.size > s.maxOutboundReliableChannels || inChannels.size > s.maxInboundReliableChannels) {
                 throw IllegalArgumentException("可靠通道预算不能低于已保留的通道数量")
@@ -888,6 +964,10 @@ public class RemotingCore {
     // ---------------- 暴露与发送方 ----------------
 
     func expose(name: String, ref: ActorRef): Unit {
+        exposeWithAdmission(name, ref, None)
+    }
+
+    func exposeWithAdmission(name: String, ref: ActorRef, accept: Option<(Option<PeerSession>, Message) -> Bool>): Unit {
         if (name.contains("|")) {
             throw IllegalArgumentException("暴露的名称不能包含 '|': ${name}")
         }
@@ -895,7 +975,17 @@ public class RemotingCore {
             exposed[name] = ref
         }
         let me = this
-        receiver.registerHandler(name, { m: Message, from: Option<String> => me.deliverLocal(ref, m, from) })
+        receiver.registerHandler(name, { m: Message, from: Option<String> =>
+            if (let Some(check) <- accept) {
+                let session = match (RECEIVED_PEER.get()) {
+                    case Some(key) => Some(PeerSession(key, me.currentSettings().secureCookie.isSome(),
+                        RECEIVED_SUBJECT.get()))
+                    case None => None<PeerSession>
+                }
+                if (!check(session, m)) { return }
+            }
+            me.deliverLocal(ref, m, from)
+        })
     }
 
     func unexpose(name: String): Unit {
@@ -1576,7 +1666,9 @@ public class RemotingCore {
     }
 
     private func onEnvelope(targetActor: String, e: ReliableEnvelope): Unit {
-        let deliverable = ArrayList<ReliableEnvelope>()
+        let peer = RECEIVED_PEER.get()
+        let subject = RECEIVED_SUBJECT.get()
+        let deliverable = ArrayList<(ReliableEnvelope, String, Option<String>, Option<String>)>()
         let bufferLimit = settings.maxUnacked
         synchronized(lock) {
             // 被隔离的启动标识（对端重启后的旧实例、旧实例的在途信封）一律拒绝：
@@ -1619,17 +1711,29 @@ public class RemotingCore {
                 if (e.seq < ch.expected || ch.buffer.contains(e.seq)) {
                     duplicatesDropped.fetchAdd(1)
                 } else if (e.seq == ch.expected) {
-                    deliverable.add(e)
-                    ch.expected++
+                    // W05 幂等收件箱：重发到达但处理器已完成的（收件箱已记键）不再投递，
+                    // 仍按既有序号回 PROC-ACK，让发送端停止重发
+                    if (!inbox.admit(e.channelId, e.seq)) {
+                        duplicatesDropped.fetchAdd(1)
+                        processedAcks.record(e.channelId, e.replyAddress, e.seq)
+                    } else {
+                        deliverable.add((e, targetActor, peer, subject))
+                        ch.expected++
+                    }
                     while (let Some(next) <- ch.buffer.remove(ch.expected)) {
                         totalInboundBuffered.fetchSub(1)
-                        deliverable.add(next)
+                        if (inbox.admit(next[0].channelId, next[0].seq)) {
+                            deliverable.add(next)
+                        } else {
+                            duplicatesDropped.fetchAdd(1)
+                            processedAcks.record(next[0].channelId, next[0].replyAddress, next[0].seq)
+                        }
                         ch.expected++
                     }
                 } else if (ch.buffer.size < bufferLimit &&
                     totalInboundBuffered.load() < settings.maxInboundBuffered) {
                     // 节点级乱序缓冲上限：通道数多时每通道上限挡不住总量
-                    ch.buffer[e.seq] = e
+                    ch.buffer[e.seq] = (e, targetActor, peer, subject)
                     totalInboundBuffered.fetchAdd(1)
                 }
                 // 乱序缓冲已满时不缓存：发送端会重发，缺口补上后再按序收下
@@ -1637,9 +1741,24 @@ public class RemotingCore {
                 pendingAcks[e.channelId] = (e.replyAddress, ch.expected - 1)
             }
         }
-        for (d in deliverable) {
+        for ((d, destination, originalPeer, originalSubject) in deliverable) {
             let from = if (d.senderInfo.isEmpty()) { None<String> } else { Some(d.senderInfo) }
-            receiver.dispatch(targetActor, d.payload, from)
+            // 补齐缺口的连接不一定是先前乱序帧的来源。
+            RECEIVED_PEER.set(originalPeer)
+            RECEIVED_SUBJECT.set(originalSubject)
+            let ok = try {
+                receiver.dispatch(destination, d.payload, from)
+                true
+            } catch (e: Exception) {
+                log_processed.error("processed 投递回调异常（仍按投递完成确认）: ${e.message}")
+                false
+            }
+            if (ok) {
+                // 处理器已跑完（含同步投递结束）才登记 PROC-ACK；sendReliable 不受影响
+                processedAcks.record(d.channelId, d.replyAddress, d.seq)
+            }
+            RECEIVED_PEER.set(peer)
+            RECEIVED_SUBJECT.set(subject)
         }
     }
 
@@ -1663,6 +1782,11 @@ public class RemotingCore {
             }
             for ((id, addr, upTo) in acks) {
                 sendSysTo(addr, "ACK|${id}|${upTo}|${incarnation}")
+            }
+            // W05 processed 级累计确认：只在处理器完成后发出，让发送端未确认队列清空
+            let dones = processedAcks.drain()
+            for ((id, addr, upTo) in dones) {
+                sendSysTo(addr, "PROC-ACK|${id}|${upTo}|${incarnation}")
             }
             // 重发超时未确认的消息
             let now = MonoTime.now()
@@ -1899,6 +2023,12 @@ public class RemotingCore {
             case "DEATH" where parts.size >= 3 => deliverTerminated(parts[2], parts[1])
             case "SELECT" where parts.size >= 4 => respondSelection(parts[1], parts[2], parts[3])
             case "ACK" where parts.size >= 3 =>
+                if (let Some(n) <- Int64.tryParse(parts[2])) {
+                    onAck(parts[1], n, if (parts.size >= 4) { UInt64.tryParse(parts[3]) } else { None<UInt64> })
+                }
+            case "PROC-ACK" where parts.size >= 3 =>
+                // 语义与 ACK 相同（从未确认队列移除），但仅在业务处理器完成后才发。
+                // 发送端不区分二者：processed 的额外保证由"何时发出"实现，不在接收端存储额外状态
                 if (let Some(n) <- Int64.tryParse(parts[2])) {
                     onAck(parts[1], n, if (parts.size >= 4) { UInt64.tryParse(parts[3]) } else { None<UInt64> })
                 }

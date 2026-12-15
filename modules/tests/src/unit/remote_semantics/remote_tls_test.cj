@@ -25,6 +25,11 @@ func clusterTls(): RemoteTls {
     RemoteTls.fromPem(TEST_TLS_NODE_CERT, TEST_TLS_NODE_KEY, TEST_TLS_CA)
 }
 
+/** 同一测试 CA 签发、CN 不同的节点证书：用来区分"持有组密钥"和"某个具体节点" */
+func nodeBTls(): RemoteTls {
+    RemoteTls.fromPem(TEST_TLS_NODE_B_CERT, TEST_TLS_NODE_B_KEY, TEST_TLS_CA)
+}
+
 /** 冒充者：持有另一个 CA 签发的证书；它自己同时信任两个 CA，所以失败只来自对端的校验 */
 func rogueTls(): RemoteTls {
     RemoteTls.fromPem(TEST_TLS_ROGUE_CERT, TEST_TLS_ROGUE_KEY, TEST_TLS_CA + TEST_TLS_ROGUE_CA)
@@ -207,6 +212,53 @@ public class RemoteTlsTest {
         plain.stop()
         secured.stop()
         kit.shutdown()
+    }
+
+    /**
+     * 地址绑定证书主体：同一 CA 签发、主题不同的证书不能冒充被绑定的地址。
+     * 期望地址与证书主题一致时通过，不一致时握手被拒，且不依赖共享密钥。
+     */
+    @TestCase
+    public func peerSubjectBindsAddressToCertificate(): Unit {
+        let kit = ActorTestKit("e65-subject-bind")
+        let legitimate = tlsNode(Some(nodeBTls()))
+        let impostor = tlsNode(Some(clusterTls()))
+        let guard = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        // 启动后才知道对端地址，所以先起对端再配置守卫者；配置须在 start 之前
+        guard.requirePeerSubject(legitimate.getLocalAddress().toString(), "cactor-node-b")
+        guard.requirePeerSubject(impostor.getLocalAddress().toString(), "cactor-node-b")
+        guard.configure(FAST.withTls(clusterTls()).withPeerSubjectRequired())
+        guard.start()
+        let sink = Collect()
+        guard.exposeActor("sink", kit.actorOf({ => sink }, "sink"))
+        try {
+            // 主题匹配：连接通过并送达
+            legitimate.remoteActorOf(guard.getLocalAddress(), "sink").tell(StringMessage("from-b"))
+            @Assert(awaitCondition(T5S, { => sink.snapshot().size == 1 }))
+            // 主题不匹配：同一 CA、持有组密钥，但证书不是该地址绑定的主体，握手被拒
+            let before = guard.rejectedConnections()
+            impostor.remoteActorOf(guard.getLocalAddress(), "sink").tell(StringMessage("from-impostor"))
+            @Assert(awaitCondition(T5S, { => guard.rejectedConnections() > before }))
+            sleep(Duration.millisecond * 300)
+            @Expect(sink.snapshot().size, 1)
+        } finally {
+            legitimate.stop()
+            impostor.stop()
+            guard.stop()
+            kit.shutdown()
+        }
+    }
+
+    /** 要求证书主体却没有传输加密：配置立即报错，不会等到连接时才失败 */
+    @TestCase
+    public func requiringPeerSubjectNeedsTls(): Unit {
+        var rejected = false
+        try {
+            let _ = FAST.withSecureCookie("cookie").withPeerSubjectRequired()
+        } catch (e: IllegalArgumentException) {
+            rejected = true
+        }
+        @Expect(rejected, true)
     }
 
     /** 另一个 CA 签发的证书（主题、SAN 都与本集群证书相同）：作为客户端与作为服务端都被拒绝 */

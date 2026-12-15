@@ -181,6 +181,8 @@ class TransportCounters {
     let inboundFrameTimeouts = AtomicInt64(0)
     let framesDropped = AtomicInt64(0)
     let connectFailures = AtomicInt64(0)
+    /** 连续连接失败次数（成功连上后清零）：回退路由据此判断主链路是否真的不通 */
+    let consecutiveConnectFailures = AtomicInt64(0)
     let writes = AtomicInt64(0)
     // 出站握手失败（对端应答不通过或超时）
     let handshakeFailures = AtomicInt64(0)

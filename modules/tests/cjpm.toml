@@ -10,6 +10,7 @@ cactor_core = { path = "../core" }
 cactor_runtime = { path = "../runtime" }
 cactor_patterns = { path = "../patterns" }
 cactor_remote = { path = "../remote" }
+cactor_overlay = { path = "../overlay" }
 cactor_persistence = { path = "../persistence" }
 cactor_foundation = { path = "../foundation" }
 cactor = { path = "../cactor" }
@@ -19,3 +20,4 @@ cactor_cluster = { path = "../cluster" }
 cactor_platform = { path = "../platform" }
 cactor_streams = { path = "../streams" }
 cactor_cstate = { path = "../cstate" }
+cactor_bootstrap = { path = "../bootstrap" }

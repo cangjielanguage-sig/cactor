@@ -15,3 +15,12 @@ state_machine_unknown_state is not a member of enum fail
 state_machine_bad_transition 不在 states 清单里 fail
 state_machine_duplicate_state 重复列出 fail
 state_machine_unknown_guard 守卫方法 gateOpen fail
+protocol_duplicate_type_id 重复使用 fail
+protocol_missing_type_ids 没有显式类型编号 fail
+protocol_unsupported_field 不支持 fail
+protocol_extra_ctor_id 不存在的构造器 fail
+protocol_not_enum 只能用于 enum fail
+protocol_handwritten_message_type 不能手写 fail
+protocol_ok 编译通过 pass
+protocol_no_macro_ok 编译通过 pass
+macro_expansion_ok 编译通过 pass

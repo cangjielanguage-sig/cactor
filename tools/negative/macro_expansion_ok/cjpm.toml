@@ -1,0 +1,11 @@
+[package]
+name = "neg_macro_expansion_ok"
+version = "1.0.0"
+cjc-version = "1.2.0"
+output-type = "static"
+target-dir = "../../../target/negative"
+
+[dependencies]
+cactor_core = { path = "../../../modules/core" }
+cactor_foundation = { path = "../../../modules/foundation" }
+cactor_macros = { path = "../../../modules/macros" }

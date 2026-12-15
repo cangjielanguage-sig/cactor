@@ -218,6 +218,7 @@ cactor_examples.ex65_auth_gateway
 cactor_examples.ex66_kv_ddata
 cactor_examples.ex67_sleep_sessions
 cactor_examples.ex68_matchmaker
+cactor_examples.w13_dx
 "
 for ex in $EXAMPLES_SELF_CHECK; do
     CACTOR_LOG_LEVEL=error guard "./target/release/bin/${ex}" | tail -1

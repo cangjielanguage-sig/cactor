@@ -15,10 +15,12 @@ members = [
   "modules/macros",
   "modules/streams",
   "modules/remote",
+  "modules/overlay",
   "modules/persistence",
   "modules/cluster",
   "modules/cstate",
   "modules/platform",
+  "modules/bootstrap",
   "modules/tests",
   "modules/examples",
 ]

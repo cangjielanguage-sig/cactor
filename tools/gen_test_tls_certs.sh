@@ -34,21 +34,23 @@ ca() {
     openssl req -new -x509 -key "$tmp/$1-key.pem" -out "$tmp/$1.pem" -days 36500 -sha256 \
         -subj "/O=CActor Test/CN=$2" -config "$tmp/ext.cnf" -extensions v3_ca
 }
-node() {
+node() { # node <输出名> <CA名> [CN，默认与旧夹具一致]
     key "$tmp/$1-key.pem"
-    openssl req -new -key "$tmp/$1-key.pem" -out "$tmp/$1.csr" -subj "/O=CActor Test/CN=cactor-node"
+    openssl req -new -key "$tmp/$1-key.pem" -out "$tmp/$1.csr" -subj "/O=CActor Test/CN=${3:-cactor-node}"
     openssl x509 -req -in "$tmp/$1.csr" -CA "$tmp/$2.pem" -CAkey "$tmp/$2-key.pem" -CAcreateserial \
         -out "$tmp/$1.pem" -days 36500 -sha256 -extfile "$tmp/ext.cnf" -extensions v3_node 2>/dev/null
 }
 ca ca "CActor Test CA"
 node node ca
+# 同一 CA、不同 CN：用于验证"持有组密钥"不能替代具体节点身份
+node node-b ca cactor-node-b
 ca rogue-ca "Rogue CA"
 node rogue rogue-ca
-openssl verify -CAfile "$tmp/ca.pem" "$tmp/node.pem" >/dev/null
+openssl verify -CAfile "$tmp/ca.pem" "$tmp/node.pem" "$tmp/node-b.pem" >/dev/null
 ! openssl verify -CAfile "$tmp/ca.pem" "$tmp/rogue.pem" >/dev/null 2>&1
 
 mkdir -p "$OUT"
-for f in ca ca-key node node-key rogue-ca rogue rogue-key; do
+for f in ca ca-key node node-key node-b node-b-key rogue-ca rogue rogue-key; do
     cp "$tmp/$f.pem" "$OUT/$f.pem"
 done
 cat > "$OUT/README.md" <<'MD'
@@ -59,7 +61,8 @@ cat > "$OUT/README.md" <<'MD'
 | 文件 | 内容 |
 |---|---|
 | `ca.pem` / `ca-key.pem` | 测试 CA |
-| `node.pem` / `node-key.pem` | 测试 CA 签发的节点证书（serverAuth + clientAuth，SAN localhost / 127.0.0.1） |
+| `node.pem` / `node-key.pem` | 测试 CA 签发的节点证书（CN=cactor-node，serverAuth + clientAuth，SAN localhost / 127.0.0.1） |
+| `node-b.pem` / `node-b-key.pem` | 同一 CA 签发、CN=cactor-node-b 的证书，用于验证地址与证书主体绑定 |
 | `rogue-ca.pem` | 另一个 CA |
 | `rogue.pem` / `rogue-key.pem` | 另一个 CA 签发、主题与 SAN 都与节点证书相同的"冒充"证书（应被拒绝） |
 
@@ -86,5 +89,7 @@ HDR
     pem_const TEST_TLS_ROGUE_CA "$OUT/rogue-ca.pem"
     pem_const TEST_TLS_ROGUE_CERT "$OUT/rogue.pem"
     pem_const TEST_TLS_ROGUE_KEY "$OUT/rogue-key.pem"
+    pem_const TEST_TLS_NODE_B_CERT "$OUT/node-b.pem"
+    pem_const TEST_TLS_NODE_B_KEY "$OUT/node-b-key.pem"
 } > "$FIXTURE"
 echo "已生成 $OUT 与 $FIXTURE"

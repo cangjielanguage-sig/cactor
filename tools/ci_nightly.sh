@@ -6,6 +6,7 @@
 #   3. tools/cluster_parallel_soak.sh 10 8   集群套件 8 进程并行 10 轮（回归 N0：并行下零 SIGSEGV）
 #   4. tools/mixed_version_soak.sh     混合版本（旧线协议模拟 + kill -9 + 原端口重启）多进程验证（DA6 / DA4 / DA8）；
 #      MIXED_VERSION_DURATION=N 时改为 N 秒长压（周期性 kill/重启，成员反复移除与加入）
+#   5. python3 tools/ddata_upgrade.py   用真实 v2 和 v3 验证混部拒绝、整组升级与回滚，需保留基线提交 1565701
 #
 # 接线建议（atomgit 平台本机无法验证，按平台文档配置）：
 #   - PR 流水线：触发 tools/ci.sh（不带 --soak / --bench），必须绿色才允许合并；
@@ -75,6 +76,9 @@ run_step "$CLUSTER_TIMEOUT" "source tools/env.sh && tools/cluster_parallel_soak.
 
 run_step "$MIXED_TIMEOUT" "source tools/env.sh && MIXED_VERSION_DURATION=${MIXED_DURATION} tools/mixed_version_soak.sh" \
     || { echo "nightly：混合版本多进程验证失败"; fail=1; }
+
+run_step 1500 "source tools/env.sh && python3 tools/ddata_upgrade.py" \
+    || { echo "nightly：ddata 跨版本升级与回滚演练失败"; fail=1; }
 
 secs=$(( $(date +%s) - start ))
 if [ "$fail" = "0" ]; then

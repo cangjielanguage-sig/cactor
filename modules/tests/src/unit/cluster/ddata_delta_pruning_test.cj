@@ -17,9 +17,11 @@ import std.unittest.*
 import std.unittest.testmacro.*
 import cactor_foundation.network.{NetworkAddress, NetworkTransport, TcpTransport, TransportProtocol, TransportHandshake}
 import cactor_remote.*
+import cactor_core.message.StringMessage
 import cactor_cluster.ddata.*
 import cactor_cluster.membership.*
 import cactor_testkit.*
+import cactor_tests.unit.remote_semantics.{TEST_TLS_CA, TEST_TLS_NODE_CERT, TEST_TLS_NODE_KEY}
 
 let NO_ANTI_ENTROPY = Duration.second * 60
 let PRUNE_WAIT = Duration.second * 15
@@ -461,6 +463,111 @@ public class ReplicatorPruningTest {
         }
         a.shutdown()
         b.shutdown()
+    }
+
+    @TestCase
+    public func cookieSessionBindsReplicaFrames(): Unit {
+        let kitA = ActorTestKit("session-a")
+        let kitB = ActorTestKit("session-b")
+        let a = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let b = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let settings = RemotingSettings.defaults().withSecureCookie("replica-session-test")
+        try {
+            for (remote in [a, b]) { remote.configure(settings); remote.start() }
+            let ra = Replicator(kitA.system, a, NO_ANTI_ENTROPY)
+            let rb = Replicator(kitB.system, b, NO_ANTI_ENTROPY)
+            let target = b.remoteActorOf(a.getLocalAddress(), "replicator")
+            // 独立副本没有成员过滤，拒绝只能来自连接绑定。
+            let body = FieldWriter().put(1).put("wrong").done() + ReplicatedValue.PNCounterValue(PNCounter()).encode() +
+                FieldWriter().put(0).done()
+            let header = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(a.getLocalAddress().toString())
+                .put(b.selfUid().toString()).done()
+            target.tell(StringMessage(header + body))
+            let stale = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(b.getLocalAddress().toString())
+                .put((b.selfUid() ^ 1u64).toString()).done()
+            b.tellReliable(target, StringMessage(stale + body))
+            @Assert(awaitCondition(CONVERGE, { => ra.rejectedReplicaFrames() == 2 }))
+            @Expect(ra.get("wrong").isNone())
+            @ExpectThrows[IllegalStateException](a.configure(RemotingSettings.defaults()))
+            rb.join(a.getLocalAddress())
+            rb.incrementCounterWith("ok", 5, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(ra.counterValue("ok"), 5)
+            ra.stop()
+            rb.stop()
+        } finally {
+            b.stop()
+            a.stop()
+            kitB.shutdown()
+            kitA.shutdown()
+        }
+    }
+
+    /** 要求 mTLS 证书主体时，合法副本仍能同步；主体缺失的连接在远程层就进不来 */
+    @TestCase
+    public func tlsSubjectAdmitsReplicaFrames(): Unit {
+        let kitA = ActorTestKit("mtls-a")
+        let kitB = ActorTestKit("mtls-b")
+        let a = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let b = SimpleRemoteManager(NetworkAddress("127.0.0.1", 0), TransportProtocol.TCP)
+        let tls = RemoteTls.fromPem(TEST_TLS_NODE_CERT, TEST_TLS_NODE_KEY, TEST_TLS_CA)
+        try {
+            for (remote in [a, b]) {
+                remote.configure(RemotingSettings.defaults().withTls(tls).withPeerSubjectRequired())
+                remote.start()
+            }
+            @Expect(a.requiresPeerSubject(), true)
+            let ra = Replicator(kitA.system, a, NO_ANTI_ENTROPY)
+            let rb = Replicator(kitB.system, b, NO_ANTI_ENTROPY)
+            rb.join(a.getLocalAddress())
+            rb.incrementCounterWith("secure", 7, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(ra.counterValue("secure"), 7)
+            @Expect(ra.rejectedReplicaFrames(), 0)
+            ra.stop()
+            rb.stop()
+        } finally {
+            b.stop()
+            a.stop()
+            kitB.shutdown()
+            kitA.shutdown()
+        }
+    }
+
+    @TestCase
+    public func clusterAdmissionRejectsOutsiderAndStaleUid(): Unit {
+        let nodes = startCluster(2, "replica-admission", FAST)
+        let outsider = DNode("outside", NO_ANTI_ENTROPY)
+        let a = Replicator(nodes[0].kit.system, nodes[0].remote, NO_ANTI_ENTROPY)
+        let b = Replicator(nodes[1].kit.system, nodes[1].remote, NO_ANTI_ENTROPY, "custom-component")
+        try {
+            @Assert(awaitCondition(CLUSTER_WAIT, { => allUp(nodes, 2) }))
+            ClusterReplicatorBinding.bind(nodes[0].cluster, a)
+            ClusterReplicatorBinding.bind(nodes[1].cluster, b)
+            outsider.rep.join(nodes[0].addr())
+            let failure = consistencyFailure({ =>
+                outsider.rep.incrementCounterWith("outside", 9, WriteConsistency.WriteAll(DA5_SHORT)).get(CONVERGE)
+            })
+            @Expect(failure.isSome())
+            // 同一条 TCP 连接发送旧版整值和同址旧实例的整值，两者都不得触发合并。
+            let target = nodes[1].remote.remoteActorOf(nodes[0].addr(), "replicator")
+            let body = FieldWriter().put(1).put("stale").done() + ReplicatedValue.PNCounterValue(PNCounter()).encode() +
+                FieldWriter().put(0).done()
+            target.tell(StringMessage(FieldWriter().put("S").done() + body))
+            let stale = FieldWriter().put(REPLICATOR_PROTOCOL_VERSION).put("S").put(nodes[1].addr().toString())
+                .put((nodes[1].remote.selfUid() ^ 1u64).toString()).done()
+            target.tell(StringMessage(stale + body))
+            // 以拒绝计数确认 DL、W 和两条整值均已处理，避免在消息到达前断言。
+            @Expect(awaitCondition(CONVERGE, { => a.rejectedReplicaFrames() >= 4 }))
+            @Expect(a.get("outside").isNone())
+            @Expect(a.get("stale").isNone())
+            @Expect(a.stats()[2], 0)
+            b.incrementCounterWith("valid", 3, WriteConsistency.WriteAll(CONVERGE)).get(CONVERGE)
+            @Expect(a.counterValue("valid"), 3)
+        } finally {
+            outsider.shutdown()
+            a.stop()
+            b.stop()
+            closeAll(nodes)
+        }
     }
 
     /** 集群绑定端到端：节点优雅离开后，Leader 自动清理它的数据，计数不变 */

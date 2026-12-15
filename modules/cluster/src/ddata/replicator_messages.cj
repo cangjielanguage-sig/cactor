@@ -315,6 +315,8 @@ class ReplicaStore {
     let pruning = HashMap<String, HashMap<String, PruningMarker>>()
     let removedNodes = HashMap<String, Int64>()
     var membership: Option<PruningMembership> = None
+    var acceptsReplica: Option<(String, UInt64) -> Bool> = None
+    var rejectedFrames: Int64 = 0
     var pruningTtl: Duration = DEFAULT_PRUNING_MARKER_TTL
     var pruningInterval: Duration = DEFAULT_PRUNING_INTERVAL
     var pruningDissemination: Duration = DEFAULT_PRUNING_DISSEMINATION

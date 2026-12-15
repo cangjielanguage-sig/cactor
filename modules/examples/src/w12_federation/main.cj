@@ -1,0 +1,323 @@
+/*
+ * CActor - W12 联邦路由端到端演示（独立进程证据）
+ *
+ *   cactor_examples.w12_federation directory <port> <mode>
+ *       起一个区域目录服务（真实 TCP），打印 `DIRECTORY <mode> <地址>`，驻留直到被杀。
+ *   cactor_examples.w12_federation register <directoryPort> <domain> <region> <epoch> <low> <high>
+ *       向目录登记本域，打印 `REGISTERED <domain> e<epoch>`。
+ *   cactor_examples.w12_federation resolve <directoryPort> <realm> <tenant> <kind> <id> <minEpoch>
+ *       解析实体路由，打印 `ROUTE <domain> <region> e<epoch>` / `MOVED ...` / `NONE <原因>`。
+ *   cactor_examples.w12_federation delta <directoryPort> <sinceRevision>
+ *       取目录增量，打印 `DELTA <from>..<to> <项数>` / `SNAPSHOT_REQUIRED <r>` / `UP_TO_DATE`。
+ *   cactor_examples.w12_federation forward <targetPort> <realm> <tenant> <kind> <id> <payload>
+ *       向目标域的联邦服务转发一条跨域消息，打印 `DELIVERED <payload>`。
+ *   cactor_examples.w12_federation gateway <hops> <budgetMs> <opId> <realm> <tenant> <kind> <id>
+ *       用受限委托令牌经网关转发（令牌在进程内签发与校验），打印 `GATEWAY <结果>`。
+ *   cactor_examples.w12_federation migrate <from> <to> <low> <high> <oldEpoch> <newEpoch>
+ *       走一遍按域迁移状态机，打印每一步状态：`MIGRATE <阶段> <状态>`。
+ *   cactor_examples.w12_federation migrate-tcp <directoryPort> <from> <to> <low> <high> <newEpoch>
+ *       经真实 TCP 请求目录执行按域迁移，打印 `MIGRATED <to> e<epoch>`。
+ *   cactor_examples.w12_federation scale <domains> <partitions>
+ *       规模化本地测量：建 N 个域摘要、解析 M 次，报告实测耗时与内存口径（不含 S2 规模验收）。
+ *   cactor_examples.w12_federation topology <configPath>
+ *       用同一应用二进制按 TOML 配置装配并启动一种拓扑（local/managed/mesh/federated）。
+ *
+ * 诚实说明：目录与网关是本仓库自研协议（明文 TCP 文本协议），不含共识算法。
+ */
+package cactor_examples.w12_federation
+
+import std.collection.*
+import std.convert.*
+import std.fs.*
+import std.sync.*
+import std.time.*
+import cactor_cluster.federation.*
+import cactor_foundation.network.{NetworkAddress}
+import cactor_bootstrap.*
+
+/** 目录模式 */
+func directoryMode(port: Int32, modeText: String): Int64 {
+    let mode = match (modeText) {
+        case "managed" => FederationMode.Managed
+        case "mesh" => FederationMode.Mesh
+        case "federated" => FederationMode.Federated
+        case _ =>
+            eprintln("未知模式 ${modeText}")
+            return 2
+    }
+    let dir = FederationDirectory(mode, settings: DirectorySettings(numberOfPartitions: 64))
+    let service = FederationService(dir)
+    service.start(NetworkAddress("127.0.0.1", port))
+    eprintln("DIRECTORY ${mode.toString()} ${service.localAddress().toString()}")
+    while (true) {
+        sleep(Duration.second)
+    }
+    0
+}
+
+/** 登记模式 */
+func registerMode(directoryPort: Int32, domain: String, region: String, epoch: Int64, low: Int64, high: Int64): Int64 {
+    let client = FederationClient(NetworkAddress("127.0.0.1", directoryPort))
+    try {
+        if (client.register(DomainId(domain), RegionId(region), epoch, PartitionRange(low, high))) {
+            eprintln("REGISTERED ${domain} e${epoch}")
+            0
+        } else {
+            eprintln("REGISTER FAILED ${domain}")
+            1
+        }
+    } catch (e: Exception) {
+        eprintln("REGISTER ERROR ${e.message}")
+        1
+    }
+}
+
+/** 解析模式 */
+func resolveMode(directoryPort: Int32, realm: String, tenant: String, kind: String, id: String, minEpoch: Int64): Int64 {
+    let client = FederationClient(NetworkAddress("127.0.0.1", directoryPort))
+    try {
+        let key = EntityKey(RealmId(realm), tenant, kind, id)
+        let reply = client.resolve(key, minEpoch)
+        eprintln(reply)
+        0
+    } catch (e: Exception) {
+        eprintln("RESOLVE ERROR ${e.message}")
+        1
+    }
+}
+
+/** 增量模式 */
+func deltaMode(directoryPort: Int32, since: Int64): Int64 {
+    let client = FederationClient(NetworkAddress("127.0.0.1", directoryPort))
+    try {
+        let reply = client.delta(since)
+        let parts = reply.split(" ")
+        if (parts.size > 0 && parts[0] == "DELTA") {
+            // 每个摘要占 8 个字段（域、区域、代数、修订号、范围下界、范围上界、主机、端口）
+            eprintln("DELTA ${parts[1]}..${parts[2]} ${(parts.size - 3) / 8}")
+        } else {
+            eprintln(reply)
+        }
+        0
+    } catch (e: Exception) {
+        eprintln("DELTA ERROR ${e.message}")
+        1
+    }
+}
+
+/** 转发模式 */
+func forwardMode(targetPort: Int32, realm: String, tenant: String, kind: String, id: String, payload: String): Int64 {
+    let client = FederationClient(NetworkAddress("127.0.0.1", targetPort))
+    try {
+        let key = EntityKey(RealmId(realm), tenant, kind, id)
+        let msg = CrossDomainMessage(key, "demo-token", 0, 5000, payload, "op-demo")
+        let reply = client.forward(msg)
+        eprintln(reply)
+        0
+    } catch (e: Exception) {
+        eprintln("FORWARD ERROR ${e.message}")
+        1
+    }
+}
+
+/** 网关模式：受限委托令牌 + 跳数与预算 */
+func gatewayMode(hops: Int64, budget: Int64, opId: String, realm: String, tenant: String, kind: String, id: String): Int64 {
+    let secret = Array<UInt8>(32, repeat: 0x21u8)
+    let r = RealmId(realm)
+    let token = DelegationToken(secret, r, r, [], wallClockMillis() + 60000)
+    let gw = Gateway(DomainId("d-local"), r, token)
+    let forwarded = AtomicInt64(0)
+    gw.setDomainResolver({ _ => Some(DomainId("d-remote")) })
+    gw.setRoute(DomainId("d-remote"), NetworkAddress("127.0.0.1", 1))
+    gw.setForwarder({ addr: NetworkAddress, m: CrossDomainMessage =>
+        forwarded.fetchAdd(1)
+        true
+    })
+    let key = EntityKey(r, tenant, kind, id)
+    let msg = CrossDomainMessage(key, token.issue(), hops, budget, "gateway-payload", opId)
+    let result = gw.handle(msg, wallClockMillis())
+    eprintln("GATEWAY ${result.toString()} forwarded=${forwarded.load()}")
+    0
+}
+
+/** 目录迁移模式：经真实 TCP 请求目录把 [low,high] 从 from 切到 to（新代） */
+func migrateTcpMode(directoryPort: Int32, from: String, to: String, low: Int64, high: Int64, newEpoch: Int64): Int64 {
+    let client = FederationClient(NetworkAddress("127.0.0.1", directoryPort))
+    try {
+        let reply = client.migrate(DomainId(from), DomainId(to), PartitionRange(low, high), newEpoch)
+        eprintln(reply)
+        if (reply.startsWith("MIGRATED")) {
+            0
+        } else {
+            1
+        }
+    } catch (e: Exception) {
+        eprintln("MIGRATE-TCP ERROR ${e.message}")
+        1
+    }
+}
+
+/** 迁移模式 */
+func migrateMode(from: String, to: String, low: Int64, high: Int64, oldEpoch: Int64, newEpoch: Int64): Int64 {
+    let ctx = try {
+        DomainMigrationContext(DomainId(from), DomainId(to), PartitionRange(low, high), oldEpoch, newEpoch, "扩容")
+    } catch (e: Exception) {
+        eprintln("MIGRATE ERROR ${e.message}")
+        return 1
+    }
+    let mig = DomainMigration(ctx)
+    eprintln("MIGRATE 初始 ${mig.state().toString()} 域=${mig.activeDomain().value} 代数=${mig.activeEpoch()}")
+    mig.freeze()
+    eprintln("MIGRATE 冻结 ${mig.state().toString()} 重定向=${mig.shouldRedirect(low)}")
+    mig.checkpoint()
+    eprintln("MIGRATE 交接点 ${mig.state().toString()}")
+    mig.grant()
+    mig.beginRestore()
+    mig.confirmRestored()
+    eprintln("MIGRATE 切换 ${mig.state().toString()} 域=${mig.activeDomain().value} 代数=${mig.activeEpoch()}")
+    mig.drainOld()
+    mig.complete()
+    eprintln("MIGRATE 完成 ${mig.state().toString()}")
+    0
+}
+
+/** 读文件全部内容 */
+func readAll(path: String): String {
+    let f = File(path, OpenMode.Read)
+    let out = ArrayList<Byte>()
+    let buf = Array<Byte>(4096, repeat: 0)
+    var n = f.read(buf)
+    while (n > 0) {
+        for (i in 0..n) {
+            out.add(buf[i])
+        }
+        n = f.read(buf)
+    }
+    f.close()
+    String.fromUtf8(out.toArray())
+}
+
+/**
+ * 同一应用二进制按配置启动一种拓扑（计划 §5）：
+ * 解析 TOML → 校验 → 装配 → 启动 → 打印 `TOPOLOGY <mode> <listen>` 后驻留。
+ */
+func topologyMode(configPath: String): Int64 {
+    let text = try {
+        readAll(configPath)
+    } catch (e: Exception) {
+        eprintln("TOPOLOGY ERROR 读取配置失败: ${e.message}")
+        return 2
+    }
+    let config = try {
+        parseConfig(text, source: configPath)
+    } catch (e: ConfigException) {
+        eprintln("TOPOLOGY ERROR ${e.detail()}")
+        return 2
+    }
+    let assembly = try {
+        assemble(config, builtinProviders())
+    } catch (e: ConfigException) {
+        eprintln("TOPOLOGY ERROR ${e.detail()}")
+        return 1
+    }
+    try {
+        assembly.start()
+    } catch (e: Exception) {
+        eprintln("TOPOLOGY ERROR 启动失败: ${e.message}")
+        return 1
+    }
+    let listen = assembly.localAddress().getOrThrow()
+    let dirKind = match (config.directory) {
+        case Some(d) => d
+        case None => "none"
+    }
+    let consistency = match (config.consistency) {
+        case Some(v) => v
+        case None => "none"
+    }
+    let ownership = match (config.ownership) {
+        case Some(v) => v
+        case None => "none"
+    }
+    eprintln("TOPOLOGY ${config.mode.toString()} listen=${listen.toString()} directory=${dirKind} " +
+        "consistency=${consistency} ownership=${ownership}")
+    while (true) {
+        sleep(Duration.second)
+    }
+    0
+}
+
+/** 规模化本地测量：建 N 个域摘要、解析 M 次 */
+func scaleMode(domains: Int64, partitions: Int64): Int64 {
+    let dir = FederationDirectory(FederationMode.Federated,
+        settings: DirectorySettings(numberOfPartitions: partitions))
+    let perDomain = max(1, partitions / max(1, domains))
+    for (i in 0..domains) {
+        let low = i * perDomain
+        let high = if (i == domains - 1) { partitions - 1 } else { low + perDomain - 1 }
+        dir.publish(DomainSummary(DomainId("d${i}"), RegionId("region-a"), 1, 0,
+            wallClockMillis() + 600000, PartitionRange(low, high),
+            NetworkAddress("127.0.0.1", Int32(9000 + i))))
+    }
+    let start = MonoTime.now()
+    let queries: Int64 = 10000
+    var routed: Int64 = 0
+    for (i in 0..queries) {
+        let key = EntityKey(RealmId("realm-a"), "tenant", "kind", "id-${i}")
+        match (dir.resolve(key, 0, wallClockMillis())) {
+            case ResolveResult.Routed(_) => routed++
+            case _ => ()
+        }
+    }
+    let elapsed = (MonoTime.now() - start).toMilliseconds()
+    eprintln("SCALE domains=${domains} partitions=${partitions} queries=${queries} routed=${routed} " +
+        "elapsedMs=${elapsed} perQueryUs=${if (elapsed > 0) { elapsed * 1000 / queries } else { 0 }}")
+    0
+}
+
+main(args: Array<String>): Int64 {
+    if (args.size < 2) {
+        eprintln("用法: w12_federation directory <port> <mode> | register <dirPort> <domain> <region> <epoch> <low> <high> | " +
+            "resolve <dirPort> <realm> <tenant> <kind> <id> <minEpoch> | delta <dirPort> <since> | " +
+            "forward <port> <realm> <tenant> <kind> <id> <payload> | gateway <hops> <budget> <op> <realm> <tenant> <kind> <id> | " +
+            "migrate <from> <to> <low> <high> <oldEpoch> <newEpoch> | scale <domains> <partitions> | " +
+            "topology <configPath>")
+        return 2
+    }
+    let mode = args[0]
+    if (mode == "directory" && args.size >= 3) {
+        return directoryMode(Int32.parse(args[1]), args[2])
+    }
+    if (mode == "register" && args.size >= 7) {
+        return registerMode(Int32.parse(args[1]), args[2], args[3], Int64.parse(args[4]),
+            Int64.parse(args[5]), Int64.parse(args[6]))
+    }
+    if (mode == "resolve" && args.size >= 7) {
+        return resolveMode(Int32.parse(args[1]), args[2], args[3], args[4], args[5], Int64.parse(args[6]))
+    }
+    if (mode == "delta" && args.size >= 3) {
+        return deltaMode(Int32.parse(args[1]), Int64.parse(args[2]))
+    }
+    if (mode == "forward" && args.size >= 7) {
+        return forwardMode(Int32.parse(args[1]), args[2], args[3], args[4], args[5], args[6])
+    }
+    if (mode == "gateway" && args.size >= 8) {
+        return gatewayMode(Int64.parse(args[1]), Int64.parse(args[2]), args[3], args[4], args[5], args[6], args[7])
+    }
+    if (mode == "migrate" && args.size >= 7) {
+        return migrateMode(args[1], args[2], Int64.parse(args[3]), Int64.parse(args[4]),
+            Int64.parse(args[5]), Int64.parse(args[6]))
+    }
+    if (mode == "migrate-tcp" && args.size >= 7) {
+        return migrateTcpMode(Int32.parse(args[1]), args[2], args[3], Int64.parse(args[4]),
+            Int64.parse(args[5]), Int64.parse(args[6]))
+    }
+    if (mode == "scale" && args.size >= 3) {
+        return scaleMode(Int64.parse(args[1]), Int64.parse(args[2]))
+    }
+    if (mode == "topology" && args.size >= 2) {
+        return topologyMode(args[1])
+    }
+    eprintln("未知模式: ${mode}")
+    2
+}

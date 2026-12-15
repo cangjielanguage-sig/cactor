@@ -75,6 +75,28 @@ cactor_persistence :: Command.func getCommandType(): String
 cactor_persistence :: Command.func getTimestamp(): DateTime
 cactor_persistence :: CommandHandler.func canHandle(command: Command): Bool
 cactor_persistence :: CommandHandler.func handle(command: Command, aggregate: Option<AggregateRoot>): Array<EventPayload>
+cactor_persistence :: CommitConflictException.public init(message: String)
+cactor_persistence :: CommitDuplicateException.public init(operationId: String)
+cactor_persistence :: CommitEffect.public init(key: String, payload: String)
+cactor_persistence :: CommitEffect.public let key: String
+cactor_persistence :: CommitEffect.public let payload: String
+cactor_persistence :: CommitReceipt.public func toString(): String
+cactor_persistence :: CommitReceipt.public init(operationId: String, epoch: Int64, revision: Int64)
+cactor_persistence :: CommitReceipt.public let epoch: Int64
+cactor_persistence :: CommitReceipt.public let operationId: String
+cactor_persistence :: CommitReceipt.public let revision: Int64
+cactor_persistence :: CommitRequest.public init(operationId: String, expectedRevision: Int64, effects: Array<CommitEffect>, inboxKey!: Option<String>= None<String>, outbox!: Array<CommitEffect>= Array<CommitEffect>())
+cactor_persistence :: CommitRequest.public let effects: Array<CommitEffect>
+cactor_persistence :: CommitRequest.public let expectedRevision: Int64
+cactor_persistence :: CommitRequest.public let inboxKey: Option<String>
+cactor_persistence :: CommitRequest.public let operationId: String
+cactor_persistence :: CommitRequest.public let outbox: Array<CommitEffect>
+cactor_persistence :: CommitStore.func acknowledgeOutbox(operationId: String): Unit
+cactor_persistence :: CommitStore.func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: CommitStore.func currentOwnership(resource: String): Option<OwnershipGrant>
+cactor_persistence :: CommitStore.func installOwnership(grant: OwnershipGrant): Unit
+cactor_persistence :: CommitStore.func pendingOutbox(): Array<(String, CommitEffect)>
+cactor_persistence :: CommitStore.func receiptOf(operationId: String): Option<CommitReceipt>
 cactor_persistence :: CompletedFuture.public func get(): T
 cactor_persistence :: CompletedFuture.public func isCompleted(): Bool
 cactor_persistence :: CompletedFuture.public func onComplete(callback: (T)->Unit): Unit
@@ -204,6 +226,13 @@ cactor_persistence :: FencedEventStore.public init(inner: EventStore, fence: Fen
 cactor_persistence :: FencedEventStore.public init(inner: EventStore, fence: FencingTokenStore, resource: String, tokenSource: ()->Option<Int64>)
 cactor_persistence :: FencingTokenStore.func fenced(resource: String, token: Int64, write: ()->Unit): Unit
 cactor_persistence :: FencingTokenStore.func highestToken(resource: String): Int64
+cactor_persistence :: FileCommitStore.public func acknowledgeOutbox(operationId: String): Unit
+cactor_persistence :: FileCommitStore.public func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: FileCommitStore.public func currentOwnership(resource: String): Option<OwnershipGrant>
+cactor_persistence :: FileCommitStore.public func installOwnership(grant: OwnershipGrant): Unit
+cactor_persistence :: FileCommitStore.public func pendingOutbox(): Array<(String, CommitEffect)>
+cactor_persistence :: FileCommitStore.public func receiptOf(operationId: String): Option<CommitReceipt>
+cactor_persistence :: FileCommitStore.public init(basePath: String)
 cactor_persistence :: FileDurableStateStore.public func delete(persistenceId: String, revision: Int64): Unit
 cactor_persistence :: FileDurableStateStore.public func get(persistenceId: String): Option<DurableStateRecord>
 cactor_persistence :: FileDurableStateStore.public func persistenceIds(): Array<String>
@@ -252,6 +281,13 @@ cactor_persistence :: JournalConflictException.public let actualSequenceNr: Int6
 cactor_persistence :: JournalConflictException.public let expectedSequenceNr: Int64
 cactor_persistence :: JournalConflictException.public let persistenceId: String
 cactor_persistence :: LeaseNotHeldException.public init(resource: String)
+cactor_persistence :: MemoryCommitStore.public func acknowledgeOutbox(operationId: String): Unit
+cactor_persistence :: MemoryCommitStore.public func commit(grant: OwnershipGrant, request: CommitRequest): CommitReceipt
+cactor_persistence :: MemoryCommitStore.public func currentOwnership(resource: String): Option<OwnershipGrant>
+cactor_persistence :: MemoryCommitStore.public func installOwnership(grant: OwnershipGrant): Unit
+cactor_persistence :: MemoryCommitStore.public func pendingOutbox(): Array<(String, CommitEffect)>
+cactor_persistence :: MemoryCommitStore.public func receiptOf(operationId: String): Option<CommitReceipt>
+cactor_persistence :: MemoryCommitStore.public init()
 cactor_persistence :: MemoryDurableStateStore.public func delete(persistenceId: String, revision: Int64): Unit
 cactor_persistence :: MemoryDurableStateStore.public func get(persistenceId: String): Option<DurableStateRecord>
 cactor_persistence :: MemoryDurableStateStore.public func persistenceIds(): Array<String>
@@ -286,6 +322,12 @@ cactor_persistence :: MemorySnapshotStore.public func getLatestSnapshot(actorId:
 cactor_persistence :: MemorySnapshotStore.public func getSnapshot(actorId: String, sequenceNumber: Int64): Option<Snapshot>
 cactor_persistence :: MemorySnapshotStore.public func saveSnapshot(snapshot: Snapshot): Unit
 cactor_persistence :: MemorySnapshotStore.public init()
+cactor_persistence :: OwnershipGrant.public func toString(): String
+cactor_persistence :: OwnershipGrant.public init(resource: String, epoch: Int64, holder: String, ttlMillis: Int64)
+cactor_persistence :: OwnershipGrant.public let epoch: Int64
+cactor_persistence :: OwnershipGrant.public let holder: String
+cactor_persistence :: OwnershipGrant.public let resource: String
+cactor_persistence :: OwnershipGrant.public let ttlMillis: Int64
 cactor_persistence :: PersistEventMessage.public func getEventData(): String
 cactor_persistence :: PersistEventMessage.public func getEventType(): String
 cactor_persistence :: PersistEventMessage.public func messageType(): String
@@ -447,6 +489,10 @@ cactor_persistence :: public class BaseQueryResult <: QueryResult
 cactor_persistence :: public class BasicEvent <: Event
 cactor_persistence :: public class BasicSnapshot <: Snapshot
 cactor_persistence :: public class CQRSBus
+cactor_persistence :: public class CommitConflictException <: PersistenceException
+cactor_persistence :: public class CommitDuplicateException <: PersistenceException
+cactor_persistence :: public class CommitReceipt
+cactor_persistence :: public class CommitRequest
 cactor_persistence :: public class CompletedFuture<T> <: Future<T>
 cactor_persistence :: public class CounterDecrementedEvent <: EventPayload
 cactor_persistence :: public class CounterIncrementedEvent <: EventPayload
@@ -461,6 +507,7 @@ cactor_persistence :: public class EventStoreFactory
 cactor_persistence :: public class FailedFuture<T> <: Future<T>
 cactor_persistence :: public class FencedDurableStateStore <: DurableStateStore
 cactor_persistence :: public class FencedEventStore <: EventStore
+cactor_persistence :: public class FileCommitStore <: CommitStore
 cactor_persistence :: public class FileDurableStateStore <: DurableStateStore
 cactor_persistence :: public class FileEventStore <: EventStore
 cactor_persistence :: public class FileFencingTokenStore <: FencingTokenStore
@@ -469,11 +516,13 @@ cactor_persistence :: public class FileSnapshotStore <: SnapshotStore
 cactor_persistence :: public class FutureFactory
 cactor_persistence :: public class JournalConflictException <: PersistenceException
 cactor_persistence :: public class LeaseNotHeldException <: PersistenceException
+cactor_persistence :: public class MemoryCommitStore <: CommitStore
 cactor_persistence :: public class MemoryDurableStateStore <: DurableStateStore
 cactor_persistence :: public class MemoryEnhancedEventStore <: EnhancedEventStore
 cactor_persistence :: public class MemoryEventStore <: EventStore
 cactor_persistence :: public class MemoryFencingTokenStore <: FencingTokenStore
 cactor_persistence :: public class MemorySnapshotStore <: SnapshotStore
+cactor_persistence :: public class OwnershipGrant
 cactor_persistence :: public class PersistEventMessage <: Message
 cactor_persistence :: public class PersistenceConfig
 cactor_persistence :: public class PersistenceConfigBuilder
@@ -498,6 +547,7 @@ cactor_persistence :: public func wallClockMillis(): Int64
 cactor_persistence :: public interface AggregateRoot
 cactor_persistence :: public interface Command
 cactor_persistence :: public interface CommandHandler
+cactor_persistence :: public interface CommitStore
 cactor_persistence :: public interface DurableStateStore
 cactor_persistence :: public interface EnhancedEventStore
 cactor_persistence :: public interface Event
@@ -516,6 +566,7 @@ cactor_persistence :: public interface Snapshot
 cactor_persistence :: public interface SnapshotStore
 cactor_persistence :: public open class AbstractPersistentActor <: PersistentActor
 cactor_persistence :: public open class PersistenceException <: Exception
+cactor_persistence :: public struct CommitEffect
 cactor_persistence :: public struct PersistentEvent
 cactor_persistence.reminders :: DurableReminders.public static func behavior(persistenceId: PersistenceId, store: DurableStateStore, deliver: (ReminderDelivery)->Unit, pollInterval!: Duration = Duration.second, nowMillis!: ()->Int64 = { =>DateTime.now().toUnixTimeStamp().toMilliseconds()}): TypedBehavior<ReminderCommand>
 cactor_persistence.reminders :: ReminderCommand.| Acknowledge(String, Int64, Int64, TypedActorRef<Bool>)

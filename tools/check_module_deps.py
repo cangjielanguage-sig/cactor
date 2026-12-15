@@ -19,12 +19,15 @@ LAYERS = {
     "cactor_remote": 2,
     "cactor_persistence": 2,
     "cactor_patterns": 3,
+    # overlay 只依赖 foundation + remote；与 patterns 同层，互不依赖
+    "cactor_overlay": 3,
     "cactor": 4,
     "cactor_streams": 5,
     "cactor_testkit": 5,
     "cactor_cluster": 5,
     "cactor_cstate": 6,
     "cactor_platform": 6,
+    "cactor_bootstrap": 6,
     "cactor_tests": 7,
     "cactor_examples": 7,
 }
