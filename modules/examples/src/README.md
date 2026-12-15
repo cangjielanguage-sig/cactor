@@ -365,6 +365,7 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `micro_benchmark` | — | measurement：仓颉原语微基准，供 bench/compare.sh 使用 |
 | `monitoring_demo` | ✅ 运行 | 自检退出码 0 |
 | `objectpool_performance_comparison` | ✅ 运行 | 自检退出码 0 |
+| `ownership_directory` | — | multi-process：由 tools/w06_ownership_e2e.py 独立进程编排（目录服务与客户端各起进程） |
 | `persistence_demo` | ✅ 运行 | 自检退出码 0 |
 | `real_benchmark` | ✅ 运行 | 自检退出码 0 |
 | `scale_latency` | ✅ 运行 | 自检退出码 0 |
@@ -379,5 +380,12 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `typed_actor_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_persistence_demo` | ✅ 运行 | 自检退出码 0 |
 | `typed_spawn_bench` | — | measurement：类型化 spawn 微基准，数字随负载抖动，单跑不判定 |
+| `w07_migration` | — | multi-process：由 tools/w07_migration_e2e.py 独立进程编排（导出/导入/回退三进程） |
+| `w08_discovery` | — | multi-process：由 tools/w08_discovery_e2e.py 独立进程编排（引导文件 + 真实 TCP 发现） |
+| `w09_mux` | — | multi-process：由 tools/w09_transport_e2e.py 独立进程编排（多路流/数据报/MTU 监听端） |
+| `w10_p2p` | — | multi-process：由 tools/w10_p2p_e2e.py 独立进程编排（中继与 DHT 服务） |
+| `w11_partition` | — | multi-process：由 tools/w11_partition_e2e.py 独立进程编排（多节点副本集） |
+| `w12_federation` | — | multi-process：由 tools/w12_federation_e2e.py 独立进程编排（区域目录 + 域登记/网关/迁移 + 同二进制三拓扑） |
+| `w13_dx` | ✅ 运行 | 自检退出码 0 |
 
 <!-- END:example-index -->

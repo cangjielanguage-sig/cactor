@@ -17,4 +17,5 @@ cactor_macros.common :: public func parseActorAttr(attr: Tokens, className: Stri
 cactor_macros.common :: public func stripNewlines(tokens: Tokens): Tokens
 cactor_macros.message :: public macro Message(attr: Tokens, input: Tokens): Tokens
 cactor_macros.message :: public macro Message(input: Tokens): Tokens
+cactor_macros.protocol :: public macro Protocol(attr: Tokens, input: Tokens): Tokens
 cactor_macros.statemachine :: public macro StateMachine(attr: Tokens, input: Tokens): Tokens

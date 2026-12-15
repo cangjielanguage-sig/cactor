@@ -696,6 +696,157 @@ cactor_core.message :: public struct StopMessage <: AutoReceivedMessage
 cactor_core.message :: public struct StringMessage <: UserMessage
 cactor_core.message :: public struct SuspendMessage <: SystemMessage
 cactor_core.message :: public struct TerminatedMessage <: SystemMessage
+cactor_core.protocol :: ProtocolCodec.func decode(payload: Array<UInt8>): Message
+cactor_core.protocol :: ProtocolCodec.func decodeWithStats(payload: Array<UInt8>): ProtocolDecoded
+cactor_core.protocol :: ProtocolCodec.func encode(message: Message): Array<UInt8>
+cactor_core.protocol :: ProtocolCodec.func manifest(): ProtocolManifest
+cactor_core.protocol :: ProtocolCodecRegistry.public static func decode(payload: Array<UInt8>): ProtocolDecoded
+cactor_core.protocol :: ProtocolCodecRegistry.public static func encode(protocolId: String, schemaVersion: Int64, message: Message): Array<UInt8>
+cactor_core.protocol :: ProtocolCodecRegistry.public static func lookup(protocolId: String, schemaVersion: Int64): Option<ProtocolCodec>
+cactor_core.protocol :: ProtocolCodecRegistry.public static func register(codec: ProtocolCodec): Unit
+cactor_core.protocol :: ProtocolCodecRegistry.public static func registeredKeys(): Array<String>
+cactor_core.protocol :: ProtocolDecoded.public func toString(): String
+cactor_core.protocol :: ProtocolDecoded.public init(message: Message, skippedExtensions: Int64, protocolId: String, schemaVersion: Int64, typeId: Int64)
+cactor_core.protocol :: ProtocolDecoded.public let message: Message
+cactor_core.protocol :: ProtocolDecoded.public let protocolId: String
+cactor_core.protocol :: ProtocolDecoded.public let schemaVersion: Int64
+cactor_core.protocol :: ProtocolDecoded.public let skippedExtensions: Int64
+cactor_core.protocol :: ProtocolDecoded.public let typeId: Int64
+cactor_core.protocol :: ProtocolDecoder.public func decoded(message: Message): ProtocolDecoded
+cactor_core.protocol :: ProtocolDecoder.public func fields(): ProtocolFieldReader
+cactor_core.protocol :: ProtocolDecoder.public func protocolId(): String
+cactor_core.protocol :: ProtocolDecoder.public func schemaVersion(): Int64
+cactor_core.protocol :: ProtocolDecoder.public func skippedExtensions(): Int64
+cactor_core.protocol :: ProtocolDecoder.public func typeId(): Int64
+cactor_core.protocol :: ProtocolDecoder.public init(payload: Array<UInt8>, manifest: ProtocolManifest)
+cactor_core.protocol :: ProtocolException.public init(message: String)
+cactor_core.protocol :: ProtocolFieldReader.public func readBool(fieldId: Int64): Bool
+cactor_core.protocol :: ProtocolFieldReader.public func readBoolMap(fieldId: Int64): HashMap<String, Bool>
+cactor_core.protocol :: ProtocolFieldReader.public func readBools(fieldId: Int64): Array<Bool>
+cactor_core.protocol :: ProtocolFieldReader.public func readFloat64(fieldId: Int64): Float64
+cactor_core.protocol :: ProtocolFieldReader.public func readFloat64Map(fieldId: Int64): HashMap<String, Float64>
+cactor_core.protocol :: ProtocolFieldReader.public func readFloat64s(fieldId: Int64): Array<Float64>
+cactor_core.protocol :: ProtocolFieldReader.public func readInt64(fieldId: Int64): Int64
+cactor_core.protocol :: ProtocolFieldReader.public func readInt64Map(fieldId: Int64): HashMap<String, Int64>
+cactor_core.protocol :: ProtocolFieldReader.public func readInt64s(fieldId: Int64): Array<Int64>
+cactor_core.protocol :: ProtocolFieldReader.public func readOptionBool(fieldId: Int64): Option<Bool>
+cactor_core.protocol :: ProtocolFieldReader.public func readOptionFloat64(fieldId: Int64): Option<Float64>
+cactor_core.protocol :: ProtocolFieldReader.public func readOptionInt64(fieldId: Int64): Option<Int64>
+cactor_core.protocol :: ProtocolFieldReader.public func readOptionString(fieldId: Int64): Option<String>
+cactor_core.protocol :: ProtocolFieldReader.public func readString(fieldId: Int64): String
+cactor_core.protocol :: ProtocolFieldReader.public func readStringMap(fieldId: Int64): HashMap<String, String>
+cactor_core.protocol :: ProtocolFieldReader.public func readStrings(fieldId: Int64): Array<String>
+cactor_core.protocol :: ProtocolFieldReader.public func skippedExtensions(): Int64
+cactor_core.protocol :: ProtocolFieldSpec.public func toString(): String
+cactor_core.protocol :: ProtocolFieldSpec.public init(fieldId: Int64, name: String, fieldType: ProtocolFieldType, optional!: Bool = false)
+cactor_core.protocol :: ProtocolFieldSpec.public let fieldId: Int64
+cactor_core.protocol :: ProtocolFieldSpec.public let fieldType: ProtocolFieldType
+cactor_core.protocol :: ProtocolFieldSpec.public let name: String
+cactor_core.protocol :: ProtocolFieldSpec.public let optional: Bool
+cactor_core.protocol :: ProtocolFieldType.public func codecSuffix(): String
+cactor_core.protocol :: ProtocolFieldType.public func tag(): UInt8
+cactor_core.protocol :: ProtocolFieldType.public func toString(): String
+cactor_core.protocol :: ProtocolFieldType.public operator func
+cactor_core.protocol :: ProtocolFieldType.public operator func !=(other: ProtocolFieldType): Bool
+cactor_core.protocol :: ProtocolFieldType.public static func fromTag(tag: UInt8): Option<ProtocolFieldType>
+cactor_core.protocol :: ProtocolFieldType.| BoolMapType
+cactor_core.protocol :: ProtocolFieldType.| BoolType
+cactor_core.protocol :: ProtocolFieldType.| BoolsType
+cactor_core.protocol :: ProtocolFieldType.| Float64MapType
+cactor_core.protocol :: ProtocolFieldType.| Float64Type
+cactor_core.protocol :: ProtocolFieldType.| Float64sType
+cactor_core.protocol :: ProtocolFieldType.| Int64MapType
+cactor_core.protocol :: ProtocolFieldType.| Int64Type
+cactor_core.protocol :: ProtocolFieldType.| Int64sType
+cactor_core.protocol :: ProtocolFieldType.| OptionBoolType
+cactor_core.protocol :: ProtocolFieldType.| OptionFloat64Type
+cactor_core.protocol :: ProtocolFieldType.| OptionInt64Type
+cactor_core.protocol :: ProtocolFieldType.| OptionStringType
+cactor_core.protocol :: ProtocolFieldType.| StringMapType
+cactor_core.protocol :: ProtocolFieldType.| StringType
+cactor_core.protocol :: ProtocolFieldType.| StringsType
+cactor_core.protocol :: ProtocolFieldWriter.public func finish(): Array<UInt8>
+cactor_core.protocol :: ProtocolFieldWriter.public func writeBool(fieldId: Int64, value: Bool, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeBoolMap(fieldId: Int64, value: HashMap<String, Bool>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeBools(fieldId: Int64, value: Array<Bool>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeFloat64(fieldId: Int64, value: Float64, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeFloat64Map(fieldId: Int64, value: HashMap<String, Float64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeFloat64s(fieldId: Int64, value: Array<Float64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeInt64(fieldId: Int64, value: Int64, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeInt64Map(fieldId: Int64, value: HashMap<String, Int64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeInt64s(fieldId: Int64, value: Array<Int64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeOptionBool(fieldId: Int64, value: Option<Bool>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeOptionFloat64(fieldId: Int64, value: Option<Float64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeOptionInt64(fieldId: Int64, value: Option<Int64>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeOptionString(fieldId: Int64, value: Option<String>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeString(fieldId: Int64, value: String, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeStringMap(fieldId: Int64, value: HashMap<String, String>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public func writeStrings(fieldId: Int64, value: Array<String>, optional!: Bool = false): ProtocolFieldWriter
+cactor_core.protocol :: ProtocolFieldWriter.public init(manifest: ProtocolManifest, typeId: Int64)
+cactor_core.protocol :: ProtocolHeader.public func toString(): String
+cactor_core.protocol :: ProtocolHeader.public init(protocolId: String, schemaVersion: Int64, typeId: Int64, fieldCount: Int64)
+cactor_core.protocol :: ProtocolHeader.public let fieldCount: Int64
+cactor_core.protocol :: ProtocolHeader.public let protocolId: String
+cactor_core.protocol :: ProtocolHeader.public let schemaVersion: Int64
+cactor_core.protocol :: ProtocolHeader.public let typeId: Int64
+cactor_core.protocol :: ProtocolManifest.public func canonicalBytes(): Array<UInt8>
+cactor_core.protocol :: ProtocolManifest.public func digest(): String
+cactor_core.protocol :: ProtocolManifest.public func toString(): String
+cactor_core.protocol :: ProtocolManifest.public func typeByName(name: String): Option<ProtocolTypeSpec>
+cactor_core.protocol :: ProtocolManifest.public func typeByTypeId(typeId: Int64): Option<ProtocolTypeSpec>
+cactor_core.protocol :: ProtocolManifest.public func typeIdOf(name: String): Option<Int64>
+cactor_core.protocol :: ProtocolManifest.public init(id: String, schemaVersion: Int64, types: Array<ProtocolTypeSpec>)
+cactor_core.protocol :: ProtocolManifest.public let id: String
+cactor_core.protocol :: ProtocolManifest.public let schemaVersion: Int64
+cactor_core.protocol :: ProtocolManifest.public let types: Array<ProtocolTypeSpec>
+cactor_core.protocol :: ProtocolMessage.func protocolId(): String
+cactor_core.protocol :: ProtocolMessage.func protocolSchemaVersion(): Int64
+cactor_core.protocol :: ProtocolMessage.func protocolTypeId(): Int64
+cactor_core.protocol :: ProtocolTypeSpec.public func field(fieldId: Int64): Option<ProtocolFieldSpec>
+cactor_core.protocol :: ProtocolTypeSpec.public func toString(): String
+cactor_core.protocol :: ProtocolTypeSpec.public init(typeId: Int64, name: String, fields: Array<ProtocolFieldSpec>)
+cactor_core.protocol :: ProtocolTypeSpec.public let fields: Array<ProtocolFieldSpec>
+cactor_core.protocol :: ProtocolTypeSpec.public let name: String
+cactor_core.protocol :: ProtocolTypeSpec.public let typeId: Int64
+cactor_core.protocol :: SchemaChange.public func toString(): String
+cactor_core.protocol :: SchemaChange.public init(kind: String, typeId: Int64, typeName: String, fieldId: Int64, fieldName: String, detail: String, breaking: Bool)
+cactor_core.protocol :: SchemaChange.public let breaking: Bool
+cactor_core.protocol :: SchemaChange.public let detail: String
+cactor_core.protocol :: SchemaChange.public let fieldId: Int64
+cactor_core.protocol :: SchemaChange.public let fieldName: String
+cactor_core.protocol :: SchemaChange.public let kind: String
+cactor_core.protocol :: SchemaChange.public let typeId: Int64
+cactor_core.protocol :: SchemaChange.public let typeName: String
+cactor_core.protocol :: SchemaDiff.public func breakingChanges(): Array<SchemaChange>
+cactor_core.protocol :: SchemaDiff.public func compatibleChanges(): Array<SchemaChange>
+cactor_core.protocol :: SchemaDiff.public func format(): String
+cactor_core.protocol :: SchemaDiff.public func isCompatible(): Bool
+cactor_core.protocol :: SchemaDiff.public func isEmpty(): Bool
+cactor_core.protocol :: SchemaDiff.public func toString(): String
+cactor_core.protocol :: SchemaDiff.public init(changes: Array<SchemaChange>)
+cactor_core.protocol :: SchemaDiff.public let changes: Array<SchemaChange>
+cactor_core.protocol :: SchemaDiff.public static func diff(previous: ProtocolManifest, next: ProtocolManifest): SchemaDiff
+cactor_core.protocol :: SchemaMismatchException.public init(message: String)
+cactor_core.protocol :: UnknownRequiredFieldException.public init(message: String)
+cactor_core.protocol :: public class ProtocolCodecRegistry
+cactor_core.protocol :: public class ProtocolDecoded
+cactor_core.protocol :: public class ProtocolDecoder
+cactor_core.protocol :: public class ProtocolFieldReader
+cactor_core.protocol :: public class ProtocolFieldSpec <: ToString
+cactor_core.protocol :: public class ProtocolFieldWriter
+cactor_core.protocol :: public class ProtocolHeader
+cactor_core.protocol :: public class ProtocolManifest <: ToString
+cactor_core.protocol :: public class ProtocolTypeSpec <: ToString
+cactor_core.protocol :: public class SchemaChange <: ToString
+cactor_core.protocol :: public class SchemaDiff
+cactor_core.protocol :: public class SchemaMismatchException <: ProtocolException
+cactor_core.protocol :: public class UnknownRequiredFieldException <: ProtocolException
+cactor_core.protocol :: public enum ProtocolFieldType <: ToString & Equatable<ProtocolFieldType>
+cactor_core.protocol :: public func readProtocolHeader(payload: Array<UInt8>): ProtocolHeader
+cactor_core.protocol :: public interface ProtocolCodec
+cactor_core.protocol :: public interface ProtocolMessage <: Message
+cactor_core.protocol :: public let PROTOCOL_MAX_PAYLOAD: Int64
+cactor_core.protocol :: public open class ProtocolException <: Exception
 cactor_core.supervision :: AdvancedSupervisionStrategyFactory.public static func createBackoffStrategy(initialDelay: Duration, maxDelay: Duration, maxRetries: Int32): BackoffSupervisionStrategy
 cactor_core.supervision :: AdvancedSupervisionStrategyFactory.public static func createCircuitBreakerStrategy(failureThreshold: Int32, timeWindow: Duration): OldCircuitBreakerSupervisionStrategy
 cactor_core.supervision :: AdvancedSupervisionStrategyFactory.public static func createExceptionBasedStrategy(): OneForOneStrategy
