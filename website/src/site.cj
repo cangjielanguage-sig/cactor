@@ -23,17 +23,10 @@ let SITE_TAGLINE = "仓颉 Actor 模型库 · AI Agent 的底层运行时"
 /// 站点 Logo（同时用于导航、页脚与 favicon 路由）
 let LOGO_SVG = """
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="100%" height="100%" role="img" aria-hidden="true">
-  <defs>
-    <linearGradient id="cg" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#4f8cff"/>
-      <stop offset="1" stop-color="#8b5cf6"/>
-    </linearGradient>
-  </defs>
-  <circle cx="32" cy="32" r="26" fill="none" stroke="url(#cg)" stroke-width="4"/>
-  <circle cx="32" cy="14" r="5" fill="#4f8cff"/>
-  <circle cx="14" cy="42" r="5" fill="#8b5cf6"/>
-  <circle cx="50" cy="42" r="5" fill="#22d3ee"/>
-  <path d="M32 19 L18 40 M32 19 L46 40 M18 42 L46 42" stroke="url(#cg)" stroke-width="2.5" fill="none" stroke-linecap="round"/>
+  <path fill="#4263eb" d="M4 32V20Q4 15 8.5 12.5L27 2Q31 0 35 2L57 14.5 45 21.5 31 13.5 16 22V33H4Z"/>
+  <path fill="#6355df" d="M4 32V44Q4 49 8.5 51.5L27 62Q31 64 35 62L57 49.5 45 42.5 31 50.5 16 42V32Z"/>
+  <circle fill="#00aa99" cx="31" cy="32" r="9"/>
+  <path fill="#00aa99" d="M50 27H57A5 5 0 0 1 57 37H50A5 5 0 0 1 50 27Z"/>
 </svg>
 """
 

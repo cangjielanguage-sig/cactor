@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="CActor 标志" width="120" />
-
-# CActor
+<h1><img src="assets/logo-lockup.svg" alt="CActor" width="360" /></h1>
 
 **面向并发应用和 AI Agent 的仓颉 Actor 运行时**
 
-用类型化消息驱动独立状态，用监督树管理失败，按需接入持久化、背压流和多节点集群。
+每个 Actor 独立管理状态，逐条处理类型化消息。多个 Actor 可以并发运行，由监督树处理故障。
 
 [![仓颉 SDK 1.2.0](https://img.shields.io/badge/Cangjie-1.2.0-blue)](https://cangjie-lang.cn/)
 [![开发版本 1.3.0](https://img.shields.io/badge/version-1.3.0-orange)](CHANGELOG.md)

@@ -1,12 +1,10 @@
 <div align="center">
 
-<img src="assets/logo.svg" alt="CActor logo" width="120" />
-
-# CActor
+<h1><img src="assets/logo-lockup.svg" alt="CActor" width="360" /></h1>
 
 **A Cangjie actor runtime for concurrent applications and AI agents**
 
-Use typed messages to drive isolated state, supervise failures, and add persistence, backpressured streams, or clustering as needed.
+Each actor owns its state and handles one typed message at a time. Actors run concurrently, and a supervision tree handles failures.
 
 [![Cangjie SDK 1.2.0](https://img.shields.io/badge/Cangjie-1.2.0-blue)](https://cangjie-lang.cn/)
 [![Development version 1.3.0](https://img.shields.io/badge/version-1.3.0-orange)](CHANGELOG.md)
