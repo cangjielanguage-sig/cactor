@@ -5,10 +5,10 @@
   1. 独立进程运行 `cactor_examples.w17_ops`：有界基数指标/租户分桶（不泄漏原始 tenant）、
      脱敏 Trace 采样（错误/慢必采、提示/令牌摘要化）、组件独立健康与证书到期、伸缩信号
      （下游饱和禁止扩容、缩容要求排空）、发布清单核对。断言 METRICS/TRACE/HEALTH/SCALE/RELEASE/通过；
-  2. 两次运行输出逐字一致（确定性）；
+  2. 两次运行输出逐字一致（确定性）；另以 `calibrate` 模式校验校准 API 实际 Autoscaler 决策；
   3. 依赖边界：cactor_ops 只依赖 foundation，不 import stdx/remote/cluster/platform/agent/adapters/tasks；
      不包含指标服务端/云自动伸缩 SDK/外部 tracing 导出；
-  4. 运行 ops 单元测试二进制：8 例全过、零失败；
+  4. 运行 ops 单元测试二进制：全部通过、零失败（当前 19 例，含校准 6 例）；
   5. 同环境本地基准对比（`typed_spawn_bench` 或 `scale_test` 若可用）：报告本机基线数值，
      不宣称 72 小时 S3 规模验证通过（W17 的 S3/S4 规模条件仍为未验证边界）。
 """
@@ -72,6 +72,15 @@ def main():
     elif len(outputs) == 2:
         print('OK  两次独立进程输出逐字一致（确定性）')
 
+    # 校准模式：真实样本注入后由 Cangjie Autoscaler 直接给出四类决策
+    rc, out = run([BIN, 'calibrate', '1.2', '0.5', '80,82,78,81', '150,160,155,170'])
+    if rc != 0 or 'CALIBRATE ' not in out or 'separationOk=true' not in out or \
+            'baselineNoChange=true' not in out or 'overloadScaleOut=true' not in out or \
+            'lowScaleIn=true' not in out or 'saturatedBlocked=true' not in out:
+        failures.append('校准模式输出异常 rc=%s out=%s' % (rc, out.strip()[-500:]))
+    else:
+        print('OK  校准模式实际 Autoscaler 决策通过（基线不扩/过载扩容/低负载排空缩容/饱和禁扩）')
+
     # 依赖边界
     toml = open(os.path.join(ROOT, 'modules', 'ops', 'cjpm.toml'), encoding='utf-8').read()
     dep_section = False
@@ -102,10 +111,12 @@ def main():
     if os.path.exists(UNIT):
         rc, out = run([UNIT])
         clean = re.sub(r'\x1b\[[0-9;]*m', '', out)
-        if rc != 0 or 'FAILED: 0' not in clean or 'ERROR: 0' not in clean:
+        m = re.search(r'Summary:\s*TOTAL:\s*(\d+)', clean)
+        total = int(m.group(1)) if m else 0
+        if rc != 0 or 'FAILED: 0' not in clean or 'ERROR: 0' not in clean or total < 19:
             failures.append('ops 单元测试失败：%s' % out.strip()[-500:])
         else:
-            print('OK  ops 单元测试全过（13 例）')
+            print('OK  ops 单元测试全过（%d 例，含校准 6 例）' % total)
     else:
         failures.append('缺少 ops 测试二进制（cjpm test --no-run 后应存在）')
 

@@ -328,6 +328,134 @@ func percentileOf(sorted: Array<Int64>, p: Float64): Int64 {
     sorted[idx]
 }
 
+/** 域网关模式：起一个"域"的联邦服务（独立进程），打印 `DOMAIN <域> <地址>`。
+ *
+ *  与目录进程分开：目录只存摘要（不存 Peer/Actor），域网关负责承接转发消息。
+ *  跨域路径因此是"客户端 → 目录进程 → 客户端 → 域网关进程"这样的真实多进程链路。
+ */
+func domainMode(port: Int32, domain: String, region: String): Int64 {
+    let dir = FederationDirectory(FederationMode.Federated, settings: DirectorySettings(numberOfPartitions: 64))
+    let service = FederationService(dir)
+    service.start(NetworkAddress("127.0.0.1", port))
+    // 本域摘要：让直接打向本域的 RESOLVE 也能命中（用于 RTT 采样）
+    dir.publish(DomainSummary(DomainId(domain), RegionId(region), 1, 0,
+        wallClockMillis() + 600000, PartitionRange(0, 63), service.localAddress()))
+    eprintln("DOMAIN ${domain} ${service.localAddress().toString()}")
+    while (true) {
+        sleep(Duration.second)
+    }
+    0
+}
+
+/** 跨域基准：域内一跳 vs 跨域两跳（目录解析 + 域网关转发），并实测网络 RTT。
+ *
+ *  三条链路（每条都是真实独立进程之间的 TCP 连接→请求→应答→关闭）：
+ *    rtt   : 对域网关做一次最小往返（RESOLVE），得到本机网络的实测 RTT
+ *    intra : 直接向"本地域"网关发 FORWARD（一跳，同域）
+ *    inter : 先向目录进程 RESOLVE 拿到目标域地址，再向目标域网关发 FORWARD（两跳，跨域）
+ *
+ *  inter 的 p99 用于核对 S2 的门槛公式：域外 p99 ≤ 实测 RTT×2 + 100ms。
+ *  回环网络的 RTT 极小，该公式在本机必然成立——本测量证明的是**链路与判定逻辑成立**，
+ *  不是 S2 的多域部署验收。
+ */
+func benchCrossMode(dirPort: Int32, localPort: Int32, remotePort: Int32,
+                    requests: Int64, concurrency: Int64): Int64 {
+    if (requests <= 0 || concurrency <= 0 || concurrency > requests) {
+        eprintln("BENCH-ERROR 非法参数 requests/concurrency")
+        return 2
+    }
+    let dirClient = FederationClient(NetworkAddress("127.0.0.1", dirPort))
+    let localClient = FederationClient(NetworkAddress("127.0.0.1", localPort))
+    let remoteClient = FederationClient(NetworkAddress("127.0.0.1", remotePort))
+    let rttStats = BenchStats()
+    let intraStats = BenchStats()
+    let interStats = BenchStats()
+    // 用原子计数：spawn 的闭包不能捕获可变变量（仓颉编译期限制）
+    let crossResolved = AtomicInt64(0)
+    let resolveFailures = AtomicInt64(0)
+    let start = MonoTime.now()
+    let futures = ArrayList<Future<Unit>>()
+    let perWorker = requests / concurrency
+    var remainder = requests % concurrency
+    for (w in 0..concurrency) {
+        let count = if (w < remainder) { perWorker + 1 } else { perWorker }
+        let wIdx = w
+        futures.add(spawn {
+            for (i in 0..count) {
+                let seq = wIdx * perWorker + i
+                // 1) RTT 采样：最小往返
+                let rttLine = "RESOLVE prod-a tenant-1 rtt rtt-${seq} 0"
+                try {
+                    let t0 = MonoTime.now()
+                    let reply = remoteClient.request(rttLine)
+                    let us = (MonoTime.now() - t0).toNanoseconds() / 1000
+                    rttStats.record(us, rttLine.toArray().size, reply.toArray().size)
+                } catch (e: Exception) {
+                    rttStats.recordFail(e.message)
+                }
+                // 2) 域内一跳：直接转发给本地域网关
+                let intraLine = "FORWARD 0 5000 op-intra-${seq} bench-token prod-a tenant-1 orders order-${seq} " +
+                    encodeBase64("bench-payload-${seq}")
+                try {
+                    let t0 = MonoTime.now()
+                    let reply = localClient.request(intraLine)
+                    let us = (MonoTime.now() - t0).toNanoseconds() / 1000
+                    intraStats.record(us, intraLine.toArray().size, reply.toArray().size)
+                } catch (e: Exception) {
+                    intraStats.recordFail(e.message)
+                }
+                // 3) 跨域两跳：先解析（目录进程），再转发（目标域网关进程）
+                let resolveLine = "RESOLVE prod-a tenant-1 orders order-${seq} 0"
+                try {
+                    // 跨域路径计时必须**包含解析这一跳**：客户端真实体验到的跨域时延
+                    // 是"解析 + 转发"两跳之和，不是只算转发。
+                    let t0 = MonoTime.now()
+                    let route = dirClient.request(resolveLine)
+                    let parts = route.split(" ")
+                    if (parts.size >= 6 && parts[0] == "ROUTE") {
+                        let target = FederationClient(NetworkAddress(parts[4], Int32.parse(parts[5])))
+                        let reply = target.request(intraLine)
+                        let us = (MonoTime.now() - t0).toNanoseconds() / 1000
+                        interStats.record(us, intraLine.toArray().size + resolveLine.toArray().size,
+                            reply.toArray().size)
+                        crossResolved.fetchAdd(1)
+                    } else {
+                        resolveFailures.fetchAdd(1)
+                        interStats.recordFail("路由未命中：${route}")
+                    }
+                } catch (e: Exception) {
+                    resolveFailures.fetchAdd(1)
+                    interStats.recordFail(e.message)
+                }
+            }
+            ()
+        })
+    }
+    for (f in futures) {
+        f.get()
+    }
+    let elapsedMs = (MonoTime.now() - start).toMilliseconds()
+    let sb = StringBuilder()
+    sb.append("BENCH-CROSS requests=${requests} concurrency=${concurrency} totalMs=${elapsedMs}")
+    sb.append(" rttP50Us=${percentileOf(rttStats.sortedLatencies(), 50.0)}")
+    sb.append(" rttP99Us=${percentileOf(rttStats.sortedLatencies(), 99.0)}")
+    sb.append(" rttOk=${rttStats.ok.load()} rttFail=${rttStats.fail.load()}")
+    sb.append(" intraP50Us=${percentileOf(intraStats.sortedLatencies(), 50.0)}")
+    sb.append(" intraP99Us=${percentileOf(intraStats.sortedLatencies(), 99.0)}")
+    sb.append(" intraOk=${intraStats.ok.load()} intraFail=${intraStats.fail.load()}")
+    sb.append(" interP50Us=${percentileOf(interStats.sortedLatencies(), 50.0)}")
+    sb.append(" interP99Us=${percentileOf(interStats.sortedLatencies(), 99.0)}")
+    sb.append(" interOk=${interStats.ok.load()} interFail=${interStats.fail.load()}")
+    sb.append(" crossResolved=${crossResolved.load()} resolveFailures=${resolveFailures.load()}")
+    println(sb.toString())
+    if (rttStats.fail.load() == 0 && intraStats.fail.load() == 0 && interStats.fail.load() == 0 &&
+        crossResolved.load() == requests && resolveFailures.load() == 0) {
+        0
+    } else {
+        1
+    }
+}
+
 /** 跨域基准：并发开关闭的 TCP 请求（每条请求建立连接→发一行→读一行→关闭，真实回环进程间延迟） */
 func benchMode(port: Int32, mode: String, requests: Int64, concurrency: Int64): Int64 {
     if (requests <= 0 || concurrency <= 0 || concurrency > requests) {
@@ -441,6 +569,13 @@ main(args: Array<String>): Int64 {
     }
     if (mode == "bench-resolve" && args.size >= 4) {
         return benchMode(Int32.parse(args[1]), "resolve", Int64.parse(args[2]), Int64.parse(args[3]))
+    }
+    if (mode == "domain" && args.size >= 4) {
+        return domainMode(Int32.parse(args[1]), args[2], args[3])
+    }
+    if (mode == "bench-cross" && args.size >= 6) {
+        return benchCrossMode(Int32.parse(args[1]), Int32.parse(args[2]), Int32.parse(args[3]),
+            Int64.parse(args[4]), Int64.parse(args[5]))
     }
     eprintln("未知模式: ${mode}")
     2

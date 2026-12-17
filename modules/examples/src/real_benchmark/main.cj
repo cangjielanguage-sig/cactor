@@ -102,6 +102,26 @@ func perSecond(count: Int64, elapsed: Duration): Int64 {
     if (ns <= 0) { 0 } else { count * 1_000_000_000 / ns }
 }
 
+/** 测量本进程单调时钟的分辨率（相邻两次 now() 的最小非零差）。
+ *
+ * 跨框架对照必须知道每个框架的计时精度：仓颉 MonoTime 在部分平台只有微秒粒度，
+ * 而 Go/Java/Rust 是纳秒级。若不声明，1µs 量级的时延对比会被误读成"框架差异"。
+ * 取 2000 次相邻采样的最小正差值。
+ */
+func clockGranularityNs(): Int64 {
+    var smallest: Int64 = 0
+    var prev = MonoTime.now()
+    for (_ in 0..2000) {
+        let t = MonoTime.now()
+        let d = (t - prev).toNanoseconds()
+        if (d > 0 && (smallest == 0 || d < smallest)) {
+            smallest = d
+        }
+        prev = t
+    }
+    smallest
+}
+
 func percentile(sorted: Array<Int64>, p: Float64): Float64 {
     let idx = Int64(Float64(sorted.size - 1) * p)
     Float64(sorted[idx]) / 1000.0
@@ -553,6 +573,14 @@ func benchClassicBatch(system: CActorSystem, clients: Int64, perClient: Int64, b
 
 main(): Int64 {
     println("=== CActor 真实基准（MonoTime 计时）===")
+    println("[0] 时钟分辨率：${clockGranularityNs()}ns（相邻两次 MonoTime.now() 的最小非零差）")
+    // CACTOR_BENCH_SCENES=core 只跑场景 1–4：与 Akka / protoactor-go / Actix / Tokio 的对照场景
+    // 完全一致（单 Actor 吞吐、扇出吞吐、ping-pong 往返、Ask 往返），用于同环境横向对照
+    // （tools/w17_compare.py）。默认跑全部场景，供纵向回归使用。
+    let coreOnly = match (getVariable("CACTOR_BENCH_SCENES")) {
+        case Some(v) => v == "core"
+        case None => false
+    }
     let system = CActorSystemFactory.create("bench")
     benchSingleActor(system, 1_000_000)
     // 发送方数可用 CACTOR_BENCH_SENDERS 覆盖：用于区分"运行时扇出效率"与"基准自身线程数超过核数"
@@ -560,12 +588,16 @@ main(): Int64 {
     benchFanOut(system, envInt("CACTOR_BENCH_SENDERS", 8), 100, 250_000)
     benchPingPong(system, 20_000)
     benchAsk(system, 20_000)
-    benchInProc(system, 64, 100_000, 100)
-    benchTypedPairs(system, 64, 50_000, 64)
-    benchTypedBatch(system, 64, 100_000, 100)
-    benchClassicBatch(system, 64, 100_000, 100)
+    if (!coreOnly) {
+        benchInProc(system, 64, 100_000, 100)
+        benchTypedPairs(system, 64, 50_000, 64)
+        benchTypedBatch(system, 64, 100_000, 100)
+        benchClassicBatch(system, 64, 100_000, 100)
+    }
     system.terminate()
-    benchRemote(200_000)
+    if (!coreOnly) {
+        benchRemote(200_000)
+    }
     return 0
 }
 

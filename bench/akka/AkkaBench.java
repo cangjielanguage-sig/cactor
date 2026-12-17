@@ -63,6 +63,21 @@ public class AkkaBench {
                 a[(int) ((a.length - 1) * 0.999)] / 1000.0, a[a.length - 1] / 1000.0);
     }
 
+    /** 测量本进程单调时钟的分辨率（相邻两次 nanoTime 的最小非零差）。
+     *  跨框架对照必须知道每个框架的计时精度：仓颉 MonoTime 在部分平台只有微秒粒度，
+     *  而 JVM/Go/Rust 是纳秒级。不声明就会把"计时精度差异"误读成"框架性能差异"。 */
+    static long clockGranularityNs() {
+        long smallest = 0;
+        long prev = System.nanoTime();
+        for (int i = 0; i < 2000; i++) {
+            long t = System.nanoTime();
+            long d = t - prev;
+            if (d > 0 && (smallest == 0 || d < smallest)) smallest = d;
+            prev = t;
+        }
+        return smallest;
+    }
+
     static void single(ActorSystem sys, long n) throws Exception {
         AtomicLong c = new AtomicLong();
         ActorRef ref = sys.actorOf(Props.create(CountActor.class, () -> new CountActor(c)));
@@ -219,20 +234,38 @@ public class AkkaBench {
             sys.terminate();
             System.exit(0);
         }
+        // core 模式：只跑对照场景（1–4），跳过场景 5（远程 TCP）。
+        // 场景 5 会起两个带 remoting 的 ActorSystem，收尾时的连接中止是竞态，
+        // 退出码偶发非 0（实测 35/0 交替）——它不属于跨框架对照口径，
+        // 放进对照只会让整轮结果随机丢失。
+        boolean coreOnly = args.length > 0 && args[0].equals("core");
+        int rounds = 3;
+        int firstArg = 0;
+        if (coreOnly) {
+            rounds = args.length > 1 ? Integer.parseInt(args[1]) : 3;
+            firstArg = 1;
+        } else {
+            rounds = args.length > 0 ? Integer.parseInt(args[0]) : 3;
+        }
         System.out.println("=== Akka 2.6.21 基准 ===");
+        System.out.println("[0] 时钟分辨率：" + clockGranularityNs() + "ns（相邻两次 System.nanoTime() 的最小非零差）");
         Config cfg = ConfigFactory.parseString("akka.loglevel=WARNING").withFallback(ConfigFactory.load());
         ActorSystem sys = ActorSystem.create("bench", cfg);
         // 参数：轮数（默认 3）。JIT 需要预热，取最后一轮作为结果
-        int rounds = args.length > 0 ? Integer.parseInt(args[0]) : 3;
+        // 扇出发送方数可覆盖：20261212 §10.2 要求按 1/4/16/可用核数扫并发度，
+        // 固定 8 无法覆盖该维度。CActor 侧同名变量为 CACTOR_BENCH_SENDERS。
+        int senders = args.length > firstArg + 1 ? Integer.parseInt(args[firstArg + 1]) : 8;
         for (int r = 0; r < rounds; r++) {
             System.out.println("--- 第 " + (r + 1) + " 轮 ---");
             single(sys, 1_000_000);
-            fanOut(sys, 8, 100, 250_000);
+            fanOut(sys, senders, 100, 250_000);
             pingPong(sys, 20_000);
             ask(sys, 20_000);
         }
         sys.terminate();
-        for (int r = 0; r < rounds; r++) remote(200_000);
+        if (!coreOnly) {
+            for (int r = 0; r < rounds; r++) remote(200_000);
+        }
         System.exit(0);
     }
 }

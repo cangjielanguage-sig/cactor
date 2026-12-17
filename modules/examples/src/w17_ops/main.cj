@@ -7,6 +7,7 @@
 package cactor_examples.w17_ops
 
 import std.collection.*
+import std.convert.*
 import cactor_foundation.hashing.{sha256, toHex}
 import cactor_ops.*
 
@@ -16,7 +17,56 @@ func check<T>(actual: T, expected: T): Unit where T <: Equatable<T> & ToString {
     }
 }
 
-main(): Int64 {
+func parseSampleCsv(text: String): Array<Int64> {
+    let out = ArrayList<Int64>()
+    for (p in text.split(",")) {
+        let t = p.trimAscii()
+        if (!t.isEmpty()) {
+            out.add(Int64.parse(t))
+        }
+    }
+    out.toArray()
+}
+
+/** `w17_ops calibrate <triggerRatio> <scaleDownRatio> <baselineCsv> <overloadCsv>`：
+ *  用调用方注入的真实 p99 样本校准伸缩阈值，并打印实际 Autoscaler 决策供工具断言。
+ */
+func runCalibration(args: Array<String>): Int64 {
+    if (args.size < 5) {
+        eprintln("用法: w17_ops calibrate <triggerRatio> <scaleDownRatio> <baselineCsv> <overloadCsv>")
+        return 2
+    }
+    let triggerRatio = Float64.parse(args[1].trimAscii())
+    let scaleDownRatio = Float64.parse(args[2].trimAscii())
+    let baseline = parseSampleCsv(args[3])
+    let overload = parseSampleCsv(args[4])
+    let cal = calibrateLatencyScalePolicy(baseline, overload, triggerRatio: triggerRatio,
+        scaleDownRatio: scaleDownRatio)
+    let scaler = Autoscaler(cal.policy, 2)
+    let base = scaler.propose(ScaleInputs(2, 0, cal.baselineMedianUs, memoryUsedBytes: 100,
+        memoryLimitBytes: 1000, nowMillis: 1000))
+    let over = scaler.propose(ScaleInputs(2, 0, cal.overloadMedianUs, memoryUsedBytes: 100,
+        memoryLimitBytes: 1000, nowMillis: 1000))
+    let lowLatency = max(1, cal.scaleDownThresholdUs / 2)
+    let low = scaler.propose(ScaleInputs(2, 0, lowLatency, memoryUsedBytes: 100,
+        memoryLimitBytes: 1000, nowMillis: 1000))
+    let sat = scaler.propose(ScaleInputs(2, 0, cal.overloadMedianUs, memoryUsedBytes: 100,
+        memoryLimitBytes: 1000, downstreamCreditAvailable: 0, nowMillis: 1000))
+    println("CALIBRATE baselineMedian=${cal.baselineMedianUs} overloadMedian=${cal.overloadMedianUs} " +
+        "noiseBand=${cal.noiseBandUs} overloadRatio=${cal.overloadRatio} separationOk=${cal.separationOk} " +
+        "targetLatency=${cal.targetLatencyUs} scaleDownThreshold=${cal.scaleDownThresholdUs} " +
+        "baselineNoChange=${base.action == ScaleAction.NoChange} " +
+        "overloadScaleOut=${over.action == ScaleAction.ScaleOut} " +
+        "overloadDesired=${over.desiredReplicas} " +
+        "lowScaleIn=${low.action == ScaleAction.ScaleIn && low.drainFirst} " +
+        "saturatedBlocked=${sat.action == ScaleAction.NoChange && sat.blockedBySaturation}")
+    0
+}
+
+main(args: Array<String>): Int64 {
+    if (args.size >= 1 && args[0] == "calibrate") {
+        return runCalibration(args)
+    }
     // 1) 有界基数指标 + 租户分桶
     let metrics = OpsMetrics()
     let labels = MetricLabels(region: "cn-east", role: "gateway", mode: "federated", result: "ok")

@@ -42,6 +42,20 @@ cactor_ops :: HealthStatus.public operator func !=(other: HealthStatus): Bool
 cactor_ops :: HealthStatus.| Degraded
 cactor_ops :: HealthStatus.| Healthy
 cactor_ops :: HealthStatus.| Unhealthy
+cactor_ops :: LatencyCalibration.public func toString(): String
+cactor_ops :: LatencyCalibration.public init(baselineSampleCount: Int64, overloadSampleCount: Int64, baselineMedianUs: Int64, overloadMedianUs: Int64, noiseBandUs: Int64, overloadRatio: Float64, separationOk: Bool, targetLatencyUs: Int64, scaleDownThresholdUs: Int64, baselineNoChange: Bool, overloadTriggers: Bool, policy: ScalePolicy)
+cactor_ops :: LatencyCalibration.public let baselineMedianUs: Int64
+cactor_ops :: LatencyCalibration.public let baselineNoChange: Bool
+cactor_ops :: LatencyCalibration.public let baselineSampleCount: Int64
+cactor_ops :: LatencyCalibration.public let noiseBandUs: Int64
+cactor_ops :: LatencyCalibration.public let overloadMedianUs: Int64
+cactor_ops :: LatencyCalibration.public let overloadRatio: Float64
+cactor_ops :: LatencyCalibration.public let overloadSampleCount: Int64
+cactor_ops :: LatencyCalibration.public let overloadTriggers: Bool
+cactor_ops :: LatencyCalibration.public let policy: ScalePolicy
+cactor_ops :: LatencyCalibration.public let scaleDownThresholdUs: Int64
+cactor_ops :: LatencyCalibration.public let separationOk: Bool
+cactor_ops :: LatencyCalibration.public let targetLatencyUs: Int64
 cactor_ops :: MetricLabels.public func toString(): String
 cactor_ops :: MetricLabels.public init(region!: String = "", role!: String = "", mode!: String = "", result!: String = "")
 cactor_ops :: MetricLabels.public let mode: String
@@ -241,6 +255,7 @@ cactor_ops :: public class DrainTimeoutException <: OpsException
 cactor_ops :: public class DrainingException <: OpsException
 cactor_ops :: public class HealthRegistry <: ToString
 cactor_ops :: public class HealthReport <: ToString
+cactor_ops :: public class LatencyCalibration <: ToString
 cactor_ops :: public class MetricLabels <: ToString
 cactor_ops :: public class NoActiveReplicaException <: OpsException
 cactor_ops :: public class OpsMetrics <: ToString
@@ -264,4 +279,5 @@ cactor_ops :: public enum OpsMetric <: ToString & Equatable<OpsMetric>
 cactor_ops :: public enum ReplicaState <: ToString & Equatable<ReplicaState>
 cactor_ops :: public enum ScaleAction <: ToString & Equatable<ScaleAction>
 cactor_ops :: public enum TraceStage <: ToString & Equatable<TraceStage>
+cactor_ops :: public func calibrateLatencyScalePolicy(baselineP99Samples: Array<Int64>, overloadP99Samples: Array<Int64>, minReplicas!: Int64 = 1, maxReplicas!: Int64 = 16, targetQueueAgeMs!: Int64 = 100, targetGpuQueue!: Int64 = 2, highMemoryRatio!: Float64 = 0.85, lowMemoryRatio!: Float64 = 0.5, triggerRatio!: Float64 = 1.2, scaleDownRatio!: Float64 = 0.5, scaleUpCooldownMs!: Int64 = 1000, scaleDownCooldownMs!: Int64 = 5000, maxStep!: Int64 = 2): LatencyCalibration
 cactor_ops :: public open class OpsException <: Exception

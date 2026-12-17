@@ -69,6 +69,11 @@ NOT_RUN = {
     "w12_federation": "multi-process：由 tools/w12_federation_e2e.py 独立进程编排（区域目录 + 域登记/网关/迁移 + 同二进制三拓扑）",
     "w14_agent": "multi-process：由 tools/w14_agent_e2e.py 独立进程编排（多个崩溃切点 flow/status/resume）",
     "w20_recovery": "multi-process：由 tools/w20_release_acceptance.py 独立进程编排（恢复演练/升级回滚/兼容矩阵）",
+    # ---- W17 规模验收：常驻进程 + 独立进程编排，由 tools/w17_scale_evidence.py 驱动 ----
+    "w17_scale_dir": "multi-process：由 tools/w17_scale_evidence.py 独立进程编排（注册目录服务，供端点持租约）",
+    "w17_scale_node": "multi-process：由 tools/w17_scale_evidence.py 独立进程编排（运行时节点 R，加入真实集群并统计控制流量）",
+    "w17_scale_endpoint": "multi-process：由 tools/w17_scale_evidence.py 独立进程编排（在线端点 E，持租约并响应认证挑战）",
+    "w17_strong_write": "multi-process：由 tools/w17_scale_evidence.py 独立进程编排（强一致写核对：目录租约 + fencing + 重放核验）",
 }
 
 EX_BIN = re.compile(r"cactor_examples\.([a-z0-9_]+)")

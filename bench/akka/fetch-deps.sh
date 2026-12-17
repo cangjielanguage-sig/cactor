@@ -19,10 +19,19 @@ ARTIFACTS=(
 mkdir -p jars
 for a in "${ARTIFACTS[@]}"; do
   f="jars/$(basename "$a")"
-  expected="$(curl -sSf "$REPO/$a.sha1" | cut -c1-40)"
-  if [[ -f "$f" ]] && [[ "$(sha1sum "$f" | cut -c1-40)" == "$expected" ]]; then
-    continue
+  # 期望的 SHA-1 本地缓存一份（jars/<name>.sha1）：只在校验通过后写入。
+  # 之前每次运行都要联网取 .sha1，网络抖动（curl 35 SSL_ERROR_SYSCALL）会让
+  # 整轮对照基准随机失败——对照基准必须在稳定环境里跑，不能被网络可用性左右。
+  cached="jars/$(basename "$a").sha1"
+  if [[ -f "$f" && -f "$cached" ]]; then
+    expected="$(cut -c1-40 < "$cached")"
+    if [[ "$(sha1sum "$f" | cut -c1-40)" == "$expected" ]]; then
+      continue
+    fi
+    # 本地 jar 与缓存摘要不符：jar 损坏或被替换，重新下载。
+    rm -f "$f"
   fi
+  expected="$(curl -sSf "$REPO/$a.sha1" | cut -c1-40)"
   curl -sSf -o "$f.part" "$REPO/$a"
   actual="$(sha1sum "$f.part" | cut -c1-40)"
   if [[ "$actual" != "$expected" ]]; then
@@ -31,6 +40,7 @@ for a in "${ARTIFACTS[@]}"; do
     exit 1
   fi
   mv "$f.part" "$f"
+  printf '%s\n' "$expected" > "$cached"
   echo "已下载 $(basename "$a")"
 done
 echo "依赖就绪: $(ls jars/*.jar | wc -l) 个 jar"

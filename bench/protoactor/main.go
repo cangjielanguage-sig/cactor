@@ -53,6 +53,23 @@ func waitFor(cond func() bool) {
 	}
 }
 
+// clockGranularityNs 测量本进程单调时钟的分辨率（相邻两次 time.Now 的最小非零差）。
+// 跨框架对照必须知道每个框架的计时精度：仓颉 MonoTime 在部分平台只有微秒粒度，
+// 而 Go/JVM/Rust 是纳秒级。不声明就会把"计时精度差异"误读成"框架性能差异"。
+func clockGranularityNs() int64 {
+	var smallest int64
+	prev := time.Now()
+	for i := 0; i < 2000; i++ {
+		t := time.Now()
+		d := int64(t.Sub(prev))
+		if d > 0 && (smallest == 0 || d < smallest) {
+			smallest = d
+		}
+		prev = t
+	}
+	return smallest
+}
+
 func benchSingleActor(sys *actor.ActorSystem, n int64) {
 	var counter int64
 	pid := sys.Root.Spawn(actor.PropsFromFunc(func(ctx actor.Context) {
@@ -297,13 +314,22 @@ func main() {
 	quiet := func(*actor.ActorSystem) *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 	sys := actor.NewActorSystem(actor.WithLoggerFactory(quiet))
 	fmt.Printf("=== protoactor-go 基准（GOMAXPROCS=%d）===\n", runtime.GOMAXPROCS(0))
+	fmt.Printf("[0] 时钟分辨率：%dns（相邻两次 time.Now() 的最小非零差）\n", clockGranularityNs())
 	mode := "all"
 	if len(os.Args) > 1 {
 		mode = os.Args[1]
 	}
 	if mode == "all" || mode == "basic" {
+		// 扇出发送方数可覆盖：20261212 §10.2 要求按 1/4/16/可用核数扫并发度。
+		// 用法：protoactor-bench basic <senders>
+		senders := int64(8)
+		if len(os.Args) > 2 {
+			if v, err := strconv.ParseInt(os.Args[2], 10, 64); err == nil {
+				senders = v
+			}
+		}
 		benchSingleActor(sys, 1_000_000)
-		benchFanOut(sys, 8, 100, 250_000)
+		benchFanOut(sys, senders, 100, 250_000)
 		benchPingPong(sys, 20_000)
 		benchAsk(sys, 20_000)
 	}

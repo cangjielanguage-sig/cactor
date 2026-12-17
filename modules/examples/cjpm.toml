@@ -234,6 +234,18 @@ output-type = "executable"
 [package.package-configuration."cactor_examples.w17_ops"]
 output-type = "executable"
 
+[package.package-configuration."cactor_examples.w17_scale_node"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w17_scale_endpoint"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w17_scale_dir"]
+output-type = "executable"
+
+[package.package-configuration."cactor_examples.w17_strong_write"]
+output-type = "executable"
+
 [package.package-configuration."cactor_examples.w20_recovery"]
 output-type = "executable"
 

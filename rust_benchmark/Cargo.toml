@@ -36,4 +36,10 @@ path = "src/main.rs"
 name = "pure_rust_benchmark"
 path = "src/pure_rust_benchmark.rs"
 
+# 对照基准：与 CActor / Akka / protoactor-go 场景与计时口径一致的 parity 场景
+# （供 tools/w17_compare.py 做同环境横向对照）
+[[bin]]
+name = "parity_benchmark"
+path = "src/parity_benchmark.rs"
+
 

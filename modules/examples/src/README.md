@@ -391,6 +391,10 @@ cjpm run --name cactor_examples.advanced_dispatcher_examples
 | `w15_ports` | ✅ 运行 | 自检退出码 0 |
 | `w16_tasks` | ✅ 运行 | 自检退出码 0 |
 | `w17_ops` | ✅ 运行 | 自检退出码 0 |
+| `w17_scale_dir` | — | multi-process：由 tools/w17_scale_evidence.py 独立进程编排（注册目录服务，供端点持租约） |
+| `w17_scale_endpoint` | — | multi-process：由 tools/w17_scale_evidence.py 独立进程编排（在线端点 E，持租约并响应认证挑战） |
+| `w17_scale_node` | — | multi-process：由 tools/w17_scale_evidence.py 独立进程编排（运行时节点 R，加入真实集群并统计控制流量） |
+| `w17_strong_write` | — | multi-process：由 tools/w17_scale_evidence.py 独立进程编排（强一致写核对：目录租约 + fencing + 重放核验） |
 | `w20_recovery` | — | multi-process：由 tools/w20_release_acceptance.py 独立进程编排（恢复演练/升级回滚/兼容矩阵） |
 
 <!-- END:example-index -->

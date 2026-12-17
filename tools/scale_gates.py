@@ -189,6 +189,7 @@ def make_base(level='S1'):
 
 def self_test():
     failures = []
+    checked = [0]
     # 合法样例通过
     for level in GATES:
         ev = make_base(level)
@@ -204,6 +205,7 @@ def self_test():
         if problems:
             failures.append('%s 合法样例被误拒：%s' % (level, problems))
     def expect_reject(level, mutate, fragment):
+        checked[0] += 1
         ev = make_base(level)
         if level == 'S5':
             for k in ('endpoints_count', 'distinct_endpoint_ids_sha256', 'endpoints_duplicate_count',
@@ -239,13 +241,30 @@ def self_test():
     expect_reject('S3', lambda e: e.update(stale_epoch_writes=1), 'stale_epoch_writes')
     expect_reject('S3', lambda e: e.update(regions=1), 'regions 不足')
     expect_reject('S1', lambda e: e.update(level='S2'), 'level 必须等于 S1')
+    # 本轮补齐的边界负例：进程公约数、摘要格式、过期计数、连接/水位/各级必选布尔
+    expect_reject('S1', lambda e: e['nodes'][0].update(process_count=1), 'process_count 之和')
+    expect_reject('S1', lambda e: e.update(distinct_runtime_ids_sha256='xyz'), 'distinct_runtime_ids_sha256')
+    expect_reject('S1', lambda e: e.update(endpoints_expired_lease_excluded=-1),
+                  'endpoints_expired_lease_excluded')
+    expect_reject('S1', lambda e: e['nodes'].append(None), '不是对象')
+    expect_reject('S2', lambda e: e.update(reconnect_10pct_tested=False), 'reconnect_10pct_tested')
+    expect_reject('S2', lambda e: e.update(inter_domain_rtt_ms=0), 'inter_domain_rtt_ms')
+    expect_reject('S3', lambda e: e.update(watermark_verified=False), 'watermark_verified')
+    expect_reject('S4', lambda e: e.update(reconnect_10pct_within_60s_tested=False),
+                  'reconnect_10pct_within_60s_tested')
+    expect_reject('S4', lambda e: e.update(recovered_99pct_within_5min_tested=False),
+                  'recovered_99pct_within_5min_tested')
+    expect_reject('S5', lambda e: e.update(all_confirmed_strong_writes_verifiable=False),
+                  'all_confirmed_strong_writes_verifiable')
+    expect_reject('S5', lambda e: e.update(cost_report_complete=False), 'cost_report_complete')
+    expect_reject('S5', lambda e: e.update(s2_s4_reverified=False), 's2_s4_reverified')
     if failures:
         print('SELF-TEST FAIL:')
         for f in failures:
             print('  - %s' % f)
         return 1
-    print('SELF-TEST PASS: S1–S5 门槛校验器拒绝缩小规模/短时长/合成/重复身份/冒充物理机/指标不达标/级别互换（%d 类）'
-          % 22)
+    print('SELF-TEST PASS: S1–S5 门槛校验器拒绝缩小规模/短时长/合成/重复身份/冒充物理机/指标不达标/级别互换（%d 类负例 + %d 类合法样例）'
+          % (checked[0], len(GATES)))
     return 0
 
 
